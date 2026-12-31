@@ -4,10 +4,11 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
-import { actions, availableActions, providers, statuses, taskTypes } from '@relaydock/protocol'
+import { actions, cliProviders, availableActions, providers, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, HubSettings } from '@relaydock/protocol'
 import { FollowUpUnavailable } from './CliAdapter.js'
 import { createHub } from './hub.js'
+import { historyIndex, exists } from './history/index.js'
 import { EventStore } from './store.js'
 
 function invalid(message: string): never {
@@ -46,7 +47,7 @@ function settings(input: Record<string, unknown>, configured: readonly AgentProv
 export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.env) {
   const app = new Hono()
   const store = new EventStore(capacity)
-  const { registry, configured, configure, tick, shutdown, track, flush } = createHub(env, store)
+  const { registry, cliFor, configured, configure, tick, shutdown, track, flush } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN
   if (token) {
@@ -70,6 +71,45 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     if (err instanceof FollowUpUnavailable) return c.json({ error: err.message }, 409)
     return c.json({ error: 'Internal error' }, 500)
   })
+
+  if (token) {
+    const history = historyIndex(env)
+    app.get('/api/history', async c => {
+      const { provider, offset = '0', limit = '15' } = c.req.query()
+      if (provider !== undefined && !choice(cliProviders, provider)) invalid('Invalid history source')
+      if (![offset, limit].every(n => /^\d{1,8}$/.test(n)) || Number(limit) < 1 || Number(limit) > 50)
+        invalid('Invalid page')
+      return c.json(await history.page(provider, Number(offset), Number(limit)))
+    })
+    async function load(id: string) {
+      const value = await history.load(id).catch(() => undefined)
+      if (!value) throw new HTTPException(404, { message: 'Conversation unavailable' })
+      return value
+    }
+    app.get('/api/history/:id', async c => {
+      const id = c.req.param('id')
+      const { doc, directory, workspaceMissing } = await load(id)
+      return c.json({ detail: doc.detail(id), directory, workspaceMissing })
+    })
+    app.post('/api/history/:id/resume', async c => {
+      const input = await body(c)
+      const instruction = command(input.instruction, token)
+      const { doc, workspaceMissing } = await load(c.req.param('id'))
+      const cli = cliFor(doc.provider)
+      if (!cli || !store.overview().resources.enabled[doc.provider])
+        throw new HTTPException(409, { message: 'CLI is disabled' })
+      const cwd = workspaceMissing ? input.cwd : doc.directory
+      if (typeof cwd !== 'string' || !await exists(cwd))
+        throw new HTTPException(409, { message: 'Workspace missing. Choose an existing absolute directory.' })
+      const id = 't_' + randomUUID()
+      const detail = doc.detail(id)
+      cli.restore(detail, { cwd, session: doc.session })
+      store.restore(detail)
+      await cli.steer(id, { instruction })
+      flush()
+      return c.json(store.detail(id)!.task, 201)
+    })
+  }
 
   app.get('/api/overview', c => c.json(store.overview()))
   app.get('/api/logs', c => c.json(store.logSnapshot()))
