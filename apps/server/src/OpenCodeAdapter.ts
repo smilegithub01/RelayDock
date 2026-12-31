@@ -1,5 +1,5 @@
 import { CliAdapter } from './CliAdapter.js'
-import { isObject, preview } from './cliProcess.js'
+import { diagnostic, isObject, preview } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
 
 const openCode: CliDriver = {
@@ -14,8 +14,7 @@ const openCode: CliDriver = {
       if (event.type === 'error') {
         const error = event.error
         const data = isObject(error) && isObject(error.data) ? error.data : error
-        const diagnostic = isObject(data) ? preview(data.statusCode === 429 ? 429 : data.message) : preview(data)
-        return { failure: 'OpenCode turn failed', diagnostic }
+        return { failure: 'OpenCode turn failed', diagnostic: diagnostic(data) ?? diagnostic(error) ?? diagnostic(event) }
       }
       if (!isObject(event.part)) return
       const part = event.part

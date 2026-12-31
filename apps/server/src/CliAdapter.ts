@@ -41,7 +41,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   private readonly max: number
   private readonly timeout: number
   private readonly env: NodeJS.ProcessEnv
-  private readonly token?: string
+  private readonly secrets: string[]
   private readonly jobs = new Map<string, Job>()
   private readonly active = new Set<Job>()
   private readonly queue: Job[] = []
@@ -59,7 +59,9 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.max = setting(env[prefix + '_MAX'], 2)
     this.timeout = setting(env[prefix + '_TIMEOUT_MS'], 30 * 60 * 1000)
     this.env = childEnvironment(env)
-    this.token = env.RELAYDOCK_TOKEN
+    this.secrets = Object.entries(env).flatMap(([key, value]) =>
+      value && /(?:^|_)(?:TOKEN|API_?KEY|SECRET|PASSWORD)$/i.test(key) ? [value] : [])
+      .sort((a, b) => b.length - a.length)
   }
 
   get activeSlots() { return this.active.size }
@@ -78,7 +80,8 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   private redact(text: string) {
-    return this.token ? text.replaceAll(this.token, '[redacted]') : text
+    for (const secret of this.secrets) text = text.replaceAll(secret, '[redacted]')
+    return text.replace(/(\bBearer\s+)[^\s"',]+/gi, '$1[redacted]')
   }
 
   private state(job: Job, status: TaskStatus = job.card.status) {

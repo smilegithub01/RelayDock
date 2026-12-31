@@ -21,8 +21,11 @@ const use = status => emit('tool_use', {
 })
 if (['wait', 'fail'].includes(prompt)) use('running')
 if (prompt === 'wait') await delay(30000)
-if (prompt === 'fail') {
-  console.log(JSON.stringify({ type: 'error', error: { data: { message: 'fixture denied' } } }))
+if (prompt === 'limit') {
+  console.log(JSON.stringify({ type: 'error', error: { data: { statusCode: 429 } } }))
+  await delay(30000)
+} else if (prompt === 'fail') {
+  console.log(JSON.stringify({ type: 'error', error: { data: { message: 'fixture denied ' + process.env.FIXTURE_API_KEY } } }))
 } else {
   writeFileSync('sample.txt', prompt + '\n')
   use('completed')

@@ -1,5 +1,5 @@
 import { CliAdapter } from './CliAdapter.js'
-import { isObject, preview } from './cliProcess.js'
+import { diagnostic, isObject, preview } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
 
 const antigravity: CliDriver = {
@@ -14,11 +14,11 @@ const antigravity: CliDriver = {
       if (event.event === 'init' && typeof event.conversation_id === 'string') {
         return { session: event.conversation_id }
       }
-      if (event.event === 'error') return { failure: 'Antigravity error', diagnostic: preview(event.error ?? event.message) }
+      if (event.event === 'error') return { failure: 'Antigravity error', diagnostic: diagnostic(event.error ?? event) }
       if (event.event === 'result' && isObject(event.result)) {
         const result = event.result
         if (result.status !== 'SUCCESS') {
-          return { failure: 'Antigravity turn failed', diagnostic: preview(result.error ?? result.message ?? result.status) }
+          return { failure: 'Antigravity turn failed', diagnostic: diagnostic(result.error ?? result) ?? diagnostic(result.status) }
         }
         // Result usage already includes every agent_response step in this turn.
         const usage = isObject(result.usage) ? result.usage : {}
