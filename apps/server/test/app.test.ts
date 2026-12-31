@@ -16,8 +16,8 @@ function setup(capacity?: number) {
 test('six bots, provider/status filters and a complete snapshot contract', async () => {
   const { store, request, tick } = setup()
   const { tasks, resources } = store.overview()
-  assert.ok(tasks.every(task => task.executor === 'mock' && 'ctx_pct' in task.metrics))
-  assert.equal(resources.providerQuotas.codex.executor, 'mock')
+  assert.ok(tasks.every(task => task.executor === 'mock' && !Object.keys(task.metrics).length))
+  assert.deepEqual(resources.providerQuotas, {})
   assert.equal(new Set(tasks.map(t => resolveBotState(t.taskType, t.status))).size, 6)
   const task = tasks.find(t => t.status === 'running')!
   const filtered = await request(`tasks?provider=${task.provider}&status=running`)
@@ -26,11 +26,12 @@ test('six bots, provider/status filters and a complete snapshot contract', async
   const detail: TaskDetail = await (await request('tasks/' + task.id)).json()
   assert.equal(detail.steps.length, task.stepTotal)
   assert.equal(detail.steps[task.stepCurrent - 1]?.label, task.stepLabel)
-  assert.ok(task.createdAt && detail.tools[0]?.startedAt && resources.global.ramTotalMb)
-  assert.ok(detail.diffs.length && detail.tools.length && detail.history.length)
+  assert.ok(task.createdAt && detail.tools[0]?.startedAt)
+  assert.ok(detail.diffs.length && detail.tools.length)
   assert.ok(detail.logs.length > detail.task.recentLogs.length)
   assert.deepEqual(detail.task.recentLogs, detail.logs.slice(-2).map(log => log.line))
-  assert.ok(store.overview().resources.providerQuotas[task.provider].usedTokens > resources.providerQuotas[task.provider].usedTokens)
+  assert.deepEqual(detail.history, [])
+  assert.equal(store.overview().resources.global.activeSlots, 3)
 })
 
 test('dispatch, pause, resume, steer, review and terminal action guards', async () => {
@@ -48,7 +49,7 @@ test('dispatch, pause, resume, steer, review and terminal action guards', async 
   await action('pause')
   for (let i = 0; i < 10; i++) tick()
   assert.equal(current().paused, true)
-  assert.equal(current().metrics.tok_per_sec, 0)
+  assert.deepEqual(current().metrics, {})
   await action('resume')
   assert.equal(current().status, 'running')
   assert.equal((await request(path + '/steer', { instruction: 'Change scope' })).status, 200)
@@ -79,7 +80,7 @@ test('validation, stop, reject and slot and adapter switches', async () => {
   await request(`tasks/${review.id}/action`, { action: 'reject' })
   assert.equal(store.detail(review.id)?.task.status, 'failed')
   const enabled = Object.fromEntries(providers.map(p => [p, true])) as HubSettings['enabled']
-  const config = { maxSlots: 1, sessionBudgetUsd: 1, enabled }
+  const config = { maxSlots: 1, enabled }
   assert.equal((await request('settings', config)).status, 200)
   const task: TaskCardState = await (await dispatch()).json()
   tick()
@@ -162,13 +163,13 @@ test('credentials pasted in prompts or steer cannot enter cards or the event str
 test('Antigravity is a filterable mock seed and a required settings switch', async () => {
   const { store, request } = setup()
   const { resources, tasks } = store.overview()
-  assert.deepEqual(Object.keys(resources.providerQuotas).sort(), [...providers].sort())
-  assert.equal(resources.providerQuotas.antigravity.executor, 'mock')
+  assert.deepEqual(Object.keys(resources.enabled).sort(), [...providers].sort())
+  assert.deepEqual(resources.providerQuotas, {})
   const seeds = tasks.filter(task => task.provider === 'antigravity')
   assert.ok(seeds.length)
   assert.deepEqual(await (await request('tasks?provider=antigravity')).json(), seeds)
   const enabled = Object.fromEntries(providers.map(key => [key, true]))
-  const config = { maxSlots: 6, sessionBudgetUsd: 20, enabled }
+  const config = { maxSlots: 6, enabled }
   const input = { provider: 'antigravity', taskType: 'coding', prompt: 'Test' }
   const task: TaskCardState = await (await request('tasks/dispatch', input)).json()
   assert.equal(task.executor, 'mock')
@@ -185,7 +186,7 @@ test('mock review queues under load, cancellation restores review and a revision
   const steer = (instruction: string) => request(`tasks/${task.id}/steer`, { instruction })
   const detail = () => store.detail(task.id)!
   const enabled = Object.fromEntries(providers.map(p => [p, true]))
-  const slots = (maxSlots: number) => request('settings', { enabled, maxSlots, sessionBudgetUsd: 10 })
+  const slots = (maxSlots: number) => request('settings', { enabled, maxSlots })
   await slots(3)
   assert.equal((await steer('first')).status, 200)
   tick()

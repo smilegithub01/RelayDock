@@ -66,6 +66,12 @@ main { padding: 16px 20px 24px; }
 .meter { height: 4px; background: #2a2a32; border-radius: 4px; overflow: hidden; }
 .meter > div { height: 100%; background: var(--tone, var(--accent)); border-radius: inherit; transition: width .3s; }
 .overview-body { display: grid; grid-template-columns: minmax(0,1fr) clamp(205px,16.5vw,270px); gap: 12px; margin-block: 14px; }
+.overview-body:has(.summary-rail:empty) { grid-template-columns: minmax(0,1fr); }
+.summary-rail:empty { display: none; }
+.first-task { display: grid; justify-items: center; align-content: center; gap: 12px; text-align: center; min-height: clamp(260px, 42dvh, 420px); }
+.first-task svg { color: var(--accent); }
+.first-task h2 { font-size: 20px; }
+.first-task p { color: var(--muted); max-width: 34ch; margin-bottom: 6px; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 10px; }
 .toolbar h2 { font-size: 18px; }
 .count { display: inline-block; padding: 1px 7px; background: #202026; color: #c7c7d3; border-radius: 6px; margin-left: 5px; font-size: 12px; vertical-align: 2px; }
@@ -118,6 +124,7 @@ nav a.selected { color: #cec6ff; background: #242039; }
 .mobile-toggle, .backdrop { display: none; }
 .top { position: relative; min-height: 66px; border-bottom: 1px solid var(--line); color: var(--muted); padding: 12px 20px; display: flex; align-items: center; gap: 14px; font-size: 13px; }
 .crumb { flex: 1 1 180px; }
+.demo { font-size: 11px; color: var(--amber); border: 1px solid #584629; border-radius: 5px; padding: 1px 5px; }
 .crumb span { color: white; font-weight: 500; overflow-wrap: anywhere; }
 .search, .hub, .rate { background: var(--card); border-radius: 20px; padding: 6px 10px; border: 1px solid var(--line); font-size: 12px; }
 .hub, .rate { white-space: nowrap; }
@@ -130,7 +137,7 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid #ffffff33; padding: 
 .bell .dot { position: absolute; top: 4px; right: 4px; color: var(--sky); }
 .notices { position: absolute; top: 53px; z-index: 5; right: 15px; width: min(310px,90vw); max-height: 65dvh; overflow: auto; }
 .notices a { display: block; color: var(--accent); overflow-wrap: anywhere; margin-top: 10px; }
-.metric > small { display: block; margin-top: 6px; font-size: 11px; }
+
 .task-card { display: flex; flex-direction: column; padding: 12px; transition: border-color .2s, box-shadow .2s; }
 .task-card:hover { border-color: color-mix(in srgb, var(--tone) 45%, var(--line)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone) 12%, transparent); }
 .card-link { display: flex; flex: 1; flex-direction: column; }
@@ -142,6 +149,7 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid #ffffff33; padding: 
 .step b { color: var(--tone); }
 .step .meter { margin-top: 6px; height: 5px; }
 .card-metrics { margin-block: 8px; }
+.card-metrics:empty { margin-top: 0; }
 .card-footer button, .card-footer .button { font-size: 11.5px; padding: 4px 8px; border-radius: 6px; }
 button.stop { color: var(--red); border-color: #57343d; background: #26181e; }
 button.accept { color: var(--green); border-color: #234a3b; }
@@ -149,7 +157,7 @@ button.accept { color: var(--green); border-color: #234a3b; }
 .summary-rail .panel { padding: 15px; }
 .icon-link { color: var(--muted); padding: 4px; }
 .quota { margin-top: 15px; }
-.quota .meter { margin-top: 7px; height: 5px; }
+
 .stack { display: flex; border-radius: 4px; overflow: hidden; height: 7px; }
 .activity { display: block; padding-block: 7px; border-top: 1px solid var(--line); color: var(--muted); overflow-wrap: anywhere; }
 @media(max-width: 1210px) {
@@ -174,9 +182,8 @@ button.accept { color: var(--green); border-color: #234a3b; }
 @media(max-width: 760px) {
   .top { flex-wrap: wrap; padding: 12px 15px; }
   .crumb { flex: 1 1 75px; }
-  .crumb svg, .crumb span { display: none; }
+  .crumb svg, .crumb span, .rate { display: none; }
   .search { flex-basis: 100%; order: 5; }
-  .rate { font-size: 11px; padding: 5px 7px; }
 }
 @media(max-width: 610px) {
   main { padding: 14px; }
@@ -185,7 +192,6 @@ button.accept { color: var(--green); border-color: #234a3b; }
   .metric .row { flex-wrap: wrap; }
   .metric-value { font-size: 20px; }
   .metric-value span { font-size: 11px; }
-  .metric .row small { display: none; }
   .kpis { gap: 9px; }
   .task-card { padding: 15px; }
   .card-center h3 { font-size: 17px; }

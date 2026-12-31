@@ -40,8 +40,6 @@ export class AdapterRegistry {
   }
 
   resolve(provider: AgentProvider) {
-    const adapter = this.adapters.get(provider) ?? this.adapters.get('mock')
-    if (!adapter) throw new Error('No adapter registered')
-    return adapter
+    return this.adapters.get(provider) ?? this.adapters.get('mock')
   }
 }

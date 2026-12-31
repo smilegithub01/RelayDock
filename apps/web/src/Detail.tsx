@@ -8,7 +8,7 @@ import { api } from './feed'
 import { Bot } from './Bot'
 import { Steer } from './Steer'
 import { LogList } from './Logs'
-import { botKey, MetricSummary, money, Panel, ProviderIcon, providerNames, Status, statusNames, time, duration, elapsed, StepProgress, Progress, useCommand } from './shared'
+import { botKey, MetricSummary, Panel, ProviderIcon, providerNames, Status, statusNames, time, duration, elapsed, StepProgress, useCommand } from './shared'
 
 const Chart = lazy(() => import('./Chart'))
 
@@ -49,7 +49,7 @@ function Timeline({ detail, selected, select }: {
       {turn.prompt.length > 100 && <p className="turn-prompt">{turn.prompt}</p>}
       <div className="row flex-wrap gap-2 mt-2">
         {turn.finishedAt && <small>{duration(turn.startedAt, turn.finishedAt)}</small>}
-        {turn.usage && <small>{turn.usage.input_tokens} in · {turn.usage.output_tokens} out</small>}
+        {turn.usage && <small className="row flex-wrap gap-2"><MetricSummary metrics={turn.usage}/></small>}
       </div>
       <Steps steps={steps.filter(step => step.turnIndex === turn.index)}/>
     </details>)}
@@ -94,22 +94,26 @@ function Outputs({ detail }: { detail: TaskDetail }) {
 
 function Resources({ detail, now, turn }: { detail: TaskDetail; now: string; turn?: TaskTurn }) {
   const { metrics } = detail.task
-  const usage = turn?.usage ?? metrics
+  const usage = turn ? turn.usage : metrics
+  const rate = !turn || turn.index === detail.task.turn.index ? metrics.tok_per_sec : undefined
   return <>
-    <Panel>
+    {(rate !== undefined || usage?.input_tokens !== undefined || usage?.output_tokens !== undefined) && <Panel>
       <h2>Resource usage</h2>
-      <div className="row justify-between mt-3"><small>Token rate</small><b>{metrics.tok_per_sec} tok/s</b></div>
-      <Suspense fallback={<div className="empty">Loading chart…</div>}><Chart history={detail.history}/></Suspense>
-      {'input_tokens' in usage ? <>
-        <small>{turn?.usage ? 'Turn ' + turn.index : 'Task total'}</small>
-        <div className="row justify-between mb-2"><small>Input tokens</small>{usage.input_tokens.toLocaleString()}</div>
-        <div className="row justify-between"><small>Output tokens</small>{usage.output_tokens.toLocaleString()}</div>
-      </> : <>
-        <div className="row justify-between mb-2"><small>Context window</small>{Math.round(usage.ctx_pct)}%</div>
-        <Progress percent={usage.ctx_pct} color="var(--accent)"/>
-        <div className="row justify-between mt-3"><small>Session cost</small>{money(usage.cost_usd)}</div>
+      {rate !== undefined && <div className="row justify-between flex-wrap gap-2 my-3">
+        <small>Turn {detail.task.turn.index} avg. output</small><b>{rate} tok/s</b>
+      </div>}
+      {rate !== undefined && detail.history.length > 1 && <>
+        <small>Task rate history</small>
+        <Suspense fallback={<div className="empty">Loading chart…</div>}><Chart history={detail.history}/></Suspense>
       </>}
-    </Panel>
+      <small>{turn ? 'Turn ' + turn.index : 'Task total'}</small>
+      {usage?.input_tokens !== undefined && <div className="row justify-between flex-wrap gap-2 mt-2">
+        <small>Input tokens</small>{usage.input_tokens.toLocaleString()}
+      </div>}
+      {usage?.output_tokens !== undefined && <div className="row justify-between flex-wrap gap-2 mt-2">
+        <small>Output tokens</small>{usage.output_tokens.toLocaleString()}
+      </div>}
+    </Panel>}
     <Panel>
       <h2>Tool calls <span className="count">{detail.tools.length}</span></h2>
       {detail.tools.length === 0 && <p className="mt-3 muted">No calls yet.</p>}
@@ -124,7 +128,9 @@ function Resources({ detail, now, turn }: { detail: TaskDetail; now: string; tur
   </>
 }
 
-export function Detail({ task, detail, now }: { task: TaskCardState; detail?: TaskDetail; now: string }) {
+export function Detail({ task, detail, now, readOnly }: {
+  task: TaskCardState; detail?: TaskDetail; now: string; readOnly?: boolean
+}) {
   const { run, busy, message } = useCommand()
   const [filter, select] = useState<Selection>()
   const selected = filter === 'all' || (filter !== undefined && detail?.turns.some(turn => turn.index === filter))
@@ -146,7 +152,7 @@ export function Detail({ task, detail, now }: { task: TaskCardState; detail?: Ta
         <h1>{task.title}</h1>
       </div>
       <div className="row flex-wrap gap-2">
-        {availableActions(task).map(action =>
+        {readOnly ? <small>CLI disabled · Read only</small> : availableActions(task).map(action =>
           <button key={action} disabled={busy} className={action === 'approve' ? 'primary' : action === 'stop' ? 'danger' : ''} onClick={() => void run(async () => {
             await api.act(task.id, { action })
             if (action === 'reject') document.querySelector<HTMLTextAreaElement>('.steer textarea')?.focus()
@@ -157,7 +163,6 @@ export function Detail({ task, detail, now }: { task: TaskCardState; detail?: Ta
       <div className="detail-progress">
         <StepProgress task={task}/>
         <div className="row flex-wrap gap-2 mt-3">
-          <span>{task.metrics.tok_per_sec} tok/s</span>
           <MetricSummary metrics={task.metrics}/>
           <span>Elapsed {elapsed(task, now)}</span>
         </div>
@@ -168,7 +173,7 @@ export function Detail({ task, detail, now }: { task: TaskCardState; detail?: Ta
       <Outputs detail={visible}/>
       <aside className="flex flex-col gap-4">
         <Resources detail={visible} now={now} turn={turn}/>
-        <Steer detail={detail}/>
+        {!readOnly && <Steer detail={detail}/>}
       </aside>
     </div> : <p className="empty">Loading task…</p>}
   </>

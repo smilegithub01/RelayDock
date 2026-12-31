@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
-import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -42,7 +42,7 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
     const response = await post('tasks/dispatch', { provider, prompt, taskType })
     assert.equal(response.status, 201)
     const task: TaskCardState = await response.json()
-    assert.equal(task.executor, enabled.includes(provider) ? provider : 'mock')
+    assert.equal(task.executor, provider)
     return task.id
   }
   async function action(id: string, action: string) {
@@ -67,7 +67,7 @@ for (const [provider, tool, input, output] of [
   test(provider + ' maps real event shapes, exact usage, literal argv and same-session review', async t => {
     const { dispatch, root, resources, post, until, action, tick } = await setup(t, [provider])
     const other = provider === 'opencode' ? 'antigravity' : 'opencode'
-    await dispatch(other, 'simulated')
+    assert.equal((await post('tasks/dispatch', { provider: other, prompt: 'Test', taskType: 'general' })).status, 409)
     const prompt = '--literal "$(touch injected)"; touch injected'
     const id = await dispatch(provider, prompt, 'review')
     const file = join(root, id, 'sample.txt')
@@ -81,7 +81,8 @@ for (const [provider, tool, input, output] of [
     assert.match(result.tools[0]!.inputPreview, /sample.txt/)
     assert.deepEqual(result.logs.map(log => log.line), ['OK'])
     assert.equal(result.diffs[0]?.filePath, 'sample.txt')
-    assert.deepEqual(result.task.metrics, { input_tokens: input, output_tokens: output, tok_per_sec: 0 })
+    assert.deepEqual(result.task.turn.usage, { input_tokens: input, output_tokens: output })
+    assert.ok(result.task.metrics.tok_per_sec !== undefined && result.task.metrics.tok_per_sec > 0)
     assert.equal((await post('tasks/' + id + '/steer', { instruction: 'revision' })).status, 200)
     const revised = await until(id, data => data.task.status === 'needs_review')
     assert.equal(await readFile(file, 'utf8'), 'revision\n')
@@ -90,12 +91,12 @@ for (const [provider, tool, input, output] of [
     assert.equal(revised.logs.at(-1)?.line, 'Revised')
     await action(id, 'approve')
     tick()
-    assert.equal(resources().providerQuotas[provider].usedTokens, 2 * (input + output))
-    assert.equal(resources().providerQuotas[other].executor, 'mock')
-    assert.equal(resources().taskMetrics[id]?.tok_per_sec, 0)
+    assert.equal(resources().providerQuotas[provider]?.usedTokens, 2 * (input + output))
+    assert.equal(resources().providerQuotas[other], undefined)
+    assert.deepEqual(resources().taskMetrics[id], revised.task.metrics)
   })
 
-  test(provider + ' stops paused work, fails on error or incomplete turns, leaves missing usage at zero', async t => {
+  test(provider + ' stops paused work, fails on error or incomplete turns, omits missing usage', async t => {
     const { dispatch, action, detail, until, resources, secret } = await setup(t, [provider])
     const id = await dispatch(provider, 'wait')
     await until(id, data => data.tools[0]?.status === 'running')
@@ -111,19 +112,22 @@ for (const [provider, tool, input, output] of [
     assert.ok(!JSON.stringify(failed).includes(secret))
     const limited = await until(await dispatch(provider, 'limit'), data => data.task.status === 'failed')
     assert.match(limited.logs.at(-1)!.line, /429/)
-    await until(await dispatch(provider, 'no usage'), data => data.task.status === 'completed')
-    assert.equal(resources().providerQuotas[provider].usedTokens, 0)
+    const missing = await until(await dispatch(provider, 'no usage'), data => data.task.status === 'completed')
+    assert.equal(missing.task.turn.usage, undefined)
+    assert.deepEqual(missing.task.metrics, {})
+    assert.deepEqual(missing.history, [])
+    assert.equal(resources().providerQuotas[provider]?.usedTokens, 0)
     const partial = await until(await dispatch(provider, 'partial'), data => data.task.status === 'failed')
     assert.match(partial.logs.at(-1)!.line, /did not report completion/)
   })
 }
 
-test('three independent queues share global capacity and retain all CLI metrics across mock ticks', async t => {
+test('three independent queues share global capacity and retain all CLI metrics across hub ticks', async t => {
   const { resources, dispatch, detail, post, action, tick, until } = await setup(t, cliProviders)
-  const enabled = Object.fromEntries(providers.map(key => [key, true]))
-  const configure = () => post('settings', { enabled, maxSlots: 6, sessionBudgetUsd: 20 })
+  const enabled = Object.fromEntries(cliProviders.map(key => [key, true]))
+  const configure = () => post('settings', { enabled, maxSlots: 3 })
   const base = resources().global.activeSlots
-  assert.equal(base, 3)
+  assert.equal(base, 0)
   const first = await Promise.all(cliProviders.map(p => dispatch(p, 'wait')))
   const next = await Promise.all(cliProviders.map(p => dispatch(p, 'next')))
   const queued = (provider: CliProvider) => next.find(id => detail(id).task.provider === provider)!
@@ -141,17 +145,17 @@ test('three independent queues share global capacity and retain all CLI metrics 
   tick()
   const { providerQuotas, taskMetrics, global } = resources()
   assert.equal(global.activeSlots, base)
-  assert.equal(providerQuotas.antigravity.usedTokens, 14)
-  assert.equal(providerQuotas.opencode.usedTokens, 35)
-  assert.equal(providerQuotas.codex.usedTokens, 20)
+  assert.equal(providerQuotas.antigravity?.usedTokens, 14)
+  assert.equal(providerQuotas.opencode?.usedTokens, 35)
+  assert.equal(providerQuotas.codex?.usedTokens, 20)
   assert.ok(next.every(id => taskMetrics[id] && 'input_tokens' in taskMetrics[id]))
 })
 
 test('a single free global slot cannot be claimed by two different providers', async t => {
   const { dispatch, action, resources, detail, post, until } = await setup(t, cliProviders)
-  const enabled = Object.fromEntries(providers.map(key => [key, true]))
+  const enabled = Object.fromEntries(cliProviders.map(key => [key, true]))
   const maxSlots = resources().global.activeSlots + 1
-  assert.equal((await post('settings', { enabled, maxSlots, sessionBudgetUsd: 20 })).status, 200)
+  assert.equal((await post('settings', { enabled, maxSlots })).status, 200)
   const first = await dispatch('opencode', 'wait')
   const second = await dispatch('antigravity', 'next')
   assert.equal(resources().global.activeSlots, maxSlots)
@@ -175,7 +179,7 @@ test('CLI retries failed and stopped turns in place, including immediate Stop â†
   assert.deepEqual(result.turns.map(turn => turn.status), ['failed', 'stopped', 'completed'])
   assert.ok(result.turns.every(turn => turn.startedAt && turn.finishedAt))
   assert.equal(result.logs.at(-1)?.line, 'Revised')
-  assert.equal(resources().providerQuotas.opencode.usedTokens, 35)
+  assert.equal(resources().providerQuotas.opencode?.usedTokens, 35)
 })
 
 test('FIFO follow-ups merge, remove one or cancel all, and never charge for cancelled prompts', async t => {
@@ -205,8 +209,9 @@ test('FIFO follow-ups merge, remove one or cancel all, and never charge for canc
   const result = await until(second, data => data.task.status === 'completed')
   assert.equal(await readFile(join(root, second, 'sample.txt'), 'utf8'), 'a\nc\n')
   assert.deepEqual(result.turns.map(turn => turn.usage), Array(2).fill({ input_tokens: 30, output_tokens: 5 }))
-  assert.deepEqual(result.task.metrics, { input_tokens: 60, output_tokens: 10, tok_per_sec: 0 })
-  assert.equal(resources().providerQuotas.opencode.usedTokens, 105)
+  assert.equal(result.task.metrics.input_tokens, 60)
+  assert.equal(result.task.metrics.output_tokens, 10)
+  assert.equal(resources().providerQuotas.opencode?.usedTokens, 105)
 })
 
 for (const [provider, tokens, session, filename] of [
@@ -225,7 +230,7 @@ for (const [provider, tokens, session, filename] of [
     const store = restart()
     assert.equal(store.next(before.cursor), null)
     assert.deepEqual(detail(id).turns, before.turns)
-    assert.equal(resources().providerQuotas[provider].usedTokens, tokens)
+    assert.equal(resources().providerQuotas[provider]?.usedTokens, tokens)
     assert.equal((await post('tasks/' + id + '/steer', { instruction: 'after' })).status, 200)
     const after = await until(id, data => data.task.status === 'completed')
     assert.deepEqual(after.turns.map(turn => turn.prompt), ['before', 'after'])
@@ -237,11 +242,11 @@ for (const [provider, tokens, session, filename] of [
     assert.equal(total.deletions, 0)
     assert.match(total.patch, /\+after/)
     assert.doesNotMatch(total.patch, /before/)
-    assert.equal(resources().providerQuotas[provider].usedTokens, tokens * 2)
+    assert.equal(resources().providerQuotas[provider]?.usedTokens, tokens * 2)
     assert.ok(!JSON.stringify(after).includes(session))
     assert.ok(!JSON.stringify(after).includes(root))
     restart()
-    assert.equal(resources().providerQuotas[provider].usedTokens, tokens * 2)
+    assert.equal(resources().providerQuotas[provider]?.usedTokens, tokens * 2)
   })
 }
 
@@ -271,20 +276,29 @@ test('restart never auto-executes queued work and restores mock review turns', a
   const active = await dispatch('opencode', 'wait')
   await until(active, data => data.tools.length === 1)
   const queued = await dispatch('opencode', 'pending')
-  const mock = await dispatch('codex', 'demo')
+  restart({ RELAYDOCK_OPENCODE: '0' })
+  const response = await post('tasks/dispatch', { provider: 'codex', prompt: 'demo', taskType: 'general' })
+  const { id: mock }: TaskCardState = await response.json()
   for (let i = 0; i < 12; i++) tick()
   assert.equal(detail(mock).task.status, 'needs_review')
-  restart()
+  const live = restart()
   tick()
+  assert.equal(live.detail(mock), undefined)
+  assert.equal(live.detail('t_106'), undefined)
+  assert.ok(live.logSnapshot().logs.every(event => event.taskId === active || event.taskId === queued))
   assert.equal(detail(active).task.status, 'stopped')
   assert.equal(detail(queued).task.paused, true)
   assert.equal(existsSync(join(root, queued)), false)
+  await action(queued, 'resume')
+  await until(queued, data => data.task.status === 'completed')
+  restart({ RELAYDOCK_OPENCODE: '0' })
   await action(mock, 'approve')
   await post('tasks/' + mock + '/steer', { instruction: 'again' })
   tick()
   assert.equal(detail(mock).turns[1]?.status, 'running')
-  await action(queued, 'resume')
-  await until(queued, data => data.task.status === 'completed')
+  const real = restart()
+  assert.ok(real.overview().tasks.every(task => task.executor === 'opencode'))
+  assert.equal(real.overview().resources.providerQuotas.opencode?.usedTokens, 35)
 })
 
 test('duplicate CLI results count once and structured upstream overload stops the fixture without retry', async t => {
@@ -294,5 +308,64 @@ test('duplicate CLI results count once and structured upstream overload stops th
   const stop = await until(await dispatch('antigravity', 'overload'), data => data.task.status === 'failed')
   assert.match(stop.logs.at(-1)!.line, /overloaded/)
   assert.equal(stop.turns.length, 1)
-  assert.equal(resources().providerQuotas.antigravity.usedTokens, 14)
+  assert.equal(resources().providerQuotas.antigravity?.usedTokens, 14)
+})
+
+test('explicit zero survives restart, missing fields and legacy zero placeholders stay hidden', async t => {
+  const { root, dispatch, restart, until, detail, resources } = await setup(t, ['codex'], true)
+  const id = await dispatch('codex', 'partial usage')
+  const done = await until(id, data => data.task.status === 'completed')
+  assert.deepEqual(done.task.metrics, { input_tokens: 0 })
+  restart()
+  assert.deepEqual(detail(id).turns[0]?.usage, { input_tokens: 0 })
+  const file = join(root, 'state', id + '.json')
+  const snapshot = JSON.parse(await readFile(file, 'utf8'))
+  snapshot.version = 1
+  snapshot.detail.task.metrics = { input_tokens: 17, output_tokens: 0, tok_per_sec: 0 }
+  snapshot.detail.task.turn.usage = { input_tokens: 17, output_tokens: 0 }
+  await writeFile(file, JSON.stringify(snapshot))
+  restart()
+  assert.deepEqual(detail(id).task.metrics, { input_tokens: 17 })
+  assert.deepEqual(detail(id).turns[0]?.usage, { input_tokens: 17 })
+  assert.equal(resources().providerQuotas.codex?.usedTokens, 17)
+})
+
+test('every CLI combination starts empty and rejects unconfigured providers without emitting demo events', async t => {
+  for (let mask = 1; mask < 2 ** cliProviders.length; mask++) {
+    const enabled = cliProviders.filter((_, i) => mask & (1 << i))
+    const { app, tick, store, shutdown } = createApp(undefined, Object.fromEntries(
+      enabled.map(p => ['RELAYDOCK_' + p.toUpperCase(), '1'])
+    ))
+    t.after(shutdown)
+    const post = (path: string, body: unknown) => app.request('/api/' + path, {
+      method: 'POST', body: JSON.stringify(body)
+    })
+    const before = store.cursor
+    tick()
+    assert.deepEqual(await (await app.request('/api/tasks')).json(), [])
+    assert.deepEqual(store.logSnapshot().logs, [])
+    const { resources } = store.overview()
+    assert.equal(resources.mode, 'real')
+    assert.deepEqual(resources.global, { activeSlots: 0, maxSlots: 6 })
+    assert.deepEqual(resources.enabled, Object.fromEntries(enabled.map(p => [p, true])))
+    assert.deepEqual(resources.taskMetrics, {})
+    assert.deepEqual(resources.providerQuotas, Object.fromEntries(enabled.map(executor =>
+      [executor, { executor, online: true, usedTokens: 0 }])))
+    const event = store.next(before)
+    assert.ok(event?.type === 'metrics.snapshot')
+    assert.deepEqual(event.payload, resources)
+    for (const provider of providers) {
+      if (resources.enabled[provider]) continue
+      assert.equal((await post('tasks/dispatch', { provider, prompt: 'Test', taskType: 'coding' })).status, 409)
+    }
+    assert.equal(store.next(event.id), undefined)
+    assert.equal((await post('settings', { maxSlots: 2, enabled: { ...resources.enabled, mock: true } })).status, 400)
+    const off = Object.fromEntries(enabled.map(key => [key, false]))
+    assert.equal((await post('settings', { maxSlots: 2, enabled: off })).status, 200)
+    tick()
+    assert.deepEqual(store.overview().resources.providerQuotas, {})
+    assert.equal(store.overview().resources.mode, 'real')
+    assert.deepEqual(store.overview().tasks, [])
+    assert.equal((await post('tasks/dispatch', { provider: enabled[0], prompt: 'Test', taskType: 'coding' })).status, 409)
+  }
 })

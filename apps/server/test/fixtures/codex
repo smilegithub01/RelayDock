@@ -47,5 +47,7 @@ if (prompt === 'fail') {
   writeFileSync('hello world.txt', prompt + '\n')
   item('completed', { ...command, aggregated_output: 'hi'.repeat(1500), exit_code: 0, status: 'completed' })
   item('completed', { id: 'item_5', type: 'agent_message', text: 'OK', phase: 'final_answer' })
-  emit('turn.completed', { usage: { input_tokens: 17, cached_input_tokens: 9, output_tokens: 3 } })
+  const usage = prompt === 'partial usage' ? { input_tokens: 0, output_tokens: -1 }
+    : { input_tokens: 17, cached_input_tokens: 9, output_tokens: 3 }
+  emit('turn.completed', { usage })
 }

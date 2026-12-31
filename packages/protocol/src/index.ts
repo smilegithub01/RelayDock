@@ -62,17 +62,15 @@ export function cumulativeDiffs(diffs: DiffHunk[]): DiffHunk[] {
     [{ filePath: diff.filePath, ...(diff.cumulative ?? diff) }])
 }
 
-export interface MockMetrics {
-  tok_per_sec: number;
-  ctx_pct: number;
-  cost_usd: number;
-  ram_mb: number;
+export interface TokenMetrics {
+  tok_per_sec?: number;
+  input_tokens?: number;
+  output_tokens?: number;
 }
 
-export interface TokenMetrics {
-  tok_per_sec: number;
-  input_tokens: number;
-  output_tokens: number;
+export function reportedTokens(metrics: TokenMetrics) {
+  if (metrics.input_tokens === undefined && metrics.output_tokens === undefined) return undefined
+  return (metrics.input_tokens ?? 0) + (metrics.output_tokens ?? 0)
 }
 
 export interface TaskCardState {
@@ -90,37 +88,23 @@ export interface TaskCardState {
   stepTotal: number;
   stepLabel?: string;
   createdAt?: string;
-  metrics: MockMetrics | TokenMetrics;
+  metrics: TokenMetrics;
   recentLogs: string[]; // 仅保留最近 2 行摘要供卡片展示
   paused?: boolean;
   updatedAt: string;
 }
 
-export interface MockQuota {
-  executor: 'mock';
-  usedTokens: number;
-  dailyLimitTokens: number;
-  resetAt: string;
-  online: boolean;
-}
-
 export interface ResourceSnapshot {
-  ts: string;
-  global: {
-    activeSlots: number;
-    maxSlots: number;
-    cpuPct: number;
-    ramMb: number;
-    ramTotalMb?: number;
-    sessionCostUsd: number;
-    sessionBudgetUsd: number;
-  };
-  providerQuotas: Record<AgentProvider, MockQuota | {
-    executor: CliProvider;
-    usedTokens: number;
-    online: boolean;
-  }>;
-  taskMetrics: Record<string, TaskCardState['metrics']>;
+  mode: 'real' | 'demo'
+  ts: string
+  enabled: HubSettings['enabled']
+  global: { activeSlots: number; maxSlots: number }
+  providerQuotas: Partial<Record<CliProvider, {
+    executor: CliProvider
+    usedTokens: number
+    online: boolean
+  }>>
+  taskMetrics: Record<string, TokenMetrics>
 }
 
 export type AgentEvent =
@@ -169,9 +153,8 @@ export interface DispatchInput {
 export type SteerInput = { instruction: string } | { cancel: string[] }
 export interface ActionInput { action: TaskAction }
 export interface HubSettings {
-  enabled: Record<AgentProvider, boolean>
+  enabled: Partial<Record<AgentProvider, boolean>>
   maxSlots: number
-  sessionBudgetUsd: number
 }
 
 export interface Overview {
@@ -224,10 +207,18 @@ export function updateDetail(detail: TaskDetail, event: AgentEvent): TaskDetail 
   const id = detail.task.id
   if ('taskId' in event && event.taskId !== id) return detail
   switch (event.type) {
-    case 'task.state':
-      return event.payload.id === id ? {
-        ...detail, task: event.payload, turns: projectTurns(detail.turns, event.payload)
-      } : detail
+    case 'task.state': {
+      const task = event.payload
+      if (task.id !== id) return detail
+      const { metrics } = task
+      const previous = detail.task.metrics
+      const sample = metrics.tok_per_sec !== undefined && (previous.tok_per_sec !== metrics.tok_per_sec ||
+        previous.input_tokens !== metrics.input_tokens || previous.output_tokens !== metrics.output_tokens)
+      return {
+        ...detail, task, turns: projectTurns(detail.turns, task),
+        history: sample ? [...detail.history, { ...metrics, ts: event.ts }].slice(-historyLimit) : detail.history
+      }
+    }
     case 'task.step': {
       const step = event.payload
       const i = detail.steps.findIndex(s => s.turnIndex === step.turnIndex && s.index === step.index)
@@ -238,11 +229,7 @@ export function updateDetail(detail: TaskDetail, event: AgentEvent): TaskDetail 
     case 'task.log': return { ...detail, logs: [...detail.logs, event].slice(-logLimit) }
     case 'metrics.snapshot': {
       const metrics = event.payload.taskMetrics[id]
-      if (!metrics) return detail
-      return {
-        ...detail, task: { ...detail.task, metrics },
-        history: [...detail.history, { ...metrics, ts: event.ts }].slice(-historyLimit)
-      }
+      return metrics ? { ...detail, task: { ...detail.task, metrics } } : detail
     }
   }
 }
