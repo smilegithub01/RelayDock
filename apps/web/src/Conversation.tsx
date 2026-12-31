@@ -1,8 +1,9 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ChevronRight, FileDiff, RotateCw } from 'lucide-react'
 import type { ConversationBlock, DiffHunk, TaskDetail, TaskTurn, ToolCallRecord } from '@relaydock/protocol'
-import { Markdown } from './Markdown'
 import { statusNames, time } from './shared'
+
+const Markdown = lazy(async () => ({ default: (await import('./Markdown')).Markdown }))
 
 export interface Delivery {
   prompt: string
@@ -112,26 +113,22 @@ function Footer({ turn, diffs, inspect, retry }: {
   </>
 }
 
-// Pre-stream snapshots only retained stdout lines and tool start times.
-function legacy(detail: TaskDetail, turnIndex: number): ConversationBlock[] {
-  const items = detail.logs.filter(log => log.turnIndex === turnIndex && log.stream === 'stdout')
-    .map(log => ({ id: log.id, kind: 'reply' as const, turnIndex, text: log.line, ts: log.ts }))
-  const calls = detail.tools.filter(t => t.turnIndex === turnIndex)
-    .map(t => ({ id: t.id, kind: 'tool' as const, turnIndex, ts: t.startedAt ?? '' }))
-  return [...items, ...calls].sort((a, b) => a.ts.localeCompare(b.ts))
-}
-
 function streamRows(detail: TaskDetail) {
   const tools = new Map(detail.tools.map(tool => [tool.id, tool]))
   const byTurn = groupBlocks(detail.blocks ?? [], tools)
+  const patches = new Map<number, DiffHunk[]>()
+  for (const diff of detail.turnDiffs ?? []) {
+    const list = patches.get(diff.turnIndex) ?? []
+    list.push(diff)
+    patches.set(diff.turnIndex, list)
+  }
   const rows = []
   for (const turn of detail.turns) {
     const { index } = turn
     rows.push({ kind: 'prompt' as const, turn, key: 'p' + index })
-    const pieces = byTurn.get(index) ?? (detail.task.executor !== 'mock' && !detail.imported
-      ? groupBlocks(legacy(detail, index), tools).get(index) : undefined) ?? []
+    const pieces = byTurn.get(index) ?? []
     for (const [i, piece] of pieces.entries()) rows.push({ ...piece, key: index + '-' + i })
-    const diffs = detail.turnDiffs?.filter(d => d.turnIndex === index) ?? (index === detail.task.turn.index ? detail.diffs : [])
+    const diffs = patches.get(index) ?? []
     rows.push({ kind: 'footer' as const, turn, diffs, last: pieces.at(-1), key: 'f' + index })
   }
   return rows
@@ -148,8 +145,8 @@ export function Conversation({ detail, delivery, inspect, resend, disabled }: {
   const before = useRef(0)
   const [jump, setJump] = useState(false)
   const [limit, setLimit] = useState(pageSize)
-  const { task, turns, blocks, tools, turnDiffs, logs } = detail
-  const rows = useMemo(() => streamRows(detail), [turns, blocks, tools, turnDiffs, logs])
+  const { task, turns, blocks, tools, turnDiffs } = detail
+  const rows = useMemo(() => streamRows(detail), [turns, blocks, tools, turnDiffs])
   const pending = delivery && (delivery.error || (task.turn.index <= delivery.turn && task.pending.length <= delivery.pending))
     ? delivery : undefined
 
@@ -159,6 +156,13 @@ export function Conversation({ detail, delivery, inspect, resend, disabled }: {
     el.scrollTop = el.scrollHeight
     previous.current = el.scrollTop
   }
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => { if (following.current && viewport.current) bottom() })
+    observer.observe(viewport.current!)
+    observer.observe(viewport.current!.firstElementChild!)
+    return () => observer.disconnect()
+  }, [])
   useLayoutEffect(() => {
     const el = viewport.current!
     if (before.current) {
@@ -172,7 +176,16 @@ export function Conversation({ detail, delivery, inspect, resend, disabled }: {
   }, [pending])
 
   return <div className="stream-holder">
-    <div className="stream" ref={viewport} tabIndex={0} aria-label="Conversation" onScroll={event => {
+    <div className="stream" onClickCapture={event => {
+      // Let readers expand long blocks without snapping to their end.
+      if ((event.target as Element).closest('[aria-expanded], .code-card button, .raw-toggle, .older')) {
+        const el = event.currentTarget
+        following.current = false
+        window.requestAnimationFrame(() => {
+          if (el.isConnected) follow(el.scrollHeight - el.clientHeight - el.scrollTop < 1)
+        })
+      }
+    }} ref={viewport} tabIndex={0} aria-label="Conversation" onScroll={event => {
       const el = event.currentTarget
       const distance = el.scrollHeight - el.clientHeight - el.scrollTop
       if (el.scrollTop < previous.current && distance > 1) follow(false)
@@ -189,7 +202,9 @@ export function Conversation({ detail, delivery, inspect, resend, disabled }: {
             <div className="divider">Turn {row.turn.index}{row.turn.startedAt && ' · ' + time(row.turn.startedAt).slice(0, 5)}</div>
             <Bubble text={row.turn.prompt}/>
           </div>
-          if (row.kind === 'reply') return <Markdown key={row.key} text={row.text}/>
+          if (row.kind === 'reply') return <Suspense key={row.key} fallback={<pre className="raw">{row.text}</pre>}>
+            <Markdown text={row.text}/>
+          </Suspense>
           if (row.kind === 'tools') return <Operations key={row.key} tools={row.tools}/>
           const current = task.turn.index === row.turn.index
           const active = current && !task.paused && ['running', 'streaming', 'building'].includes(task.status)

@@ -6,7 +6,7 @@ import { content, iso, object, parsed, string, Transcript } from './transcript.j
 
 // agy stores protobuf steps in SQLite. Decode only known, public fields.
 // In particular, never serialize gen_metadata, model traces or raw blobs.
-function fields(bytes = new Uint8Array(0) as Uint8Array) {
+function fields(bytes: Uint8Array = new Uint8Array()) {
   let offset = 0
   function take(n: number) {
     const start = offset

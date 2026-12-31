@@ -29,6 +29,16 @@ function legacyUsage(metrics: TokenMetrics): TokenMetrics {
 
 function recover({ version, detail }: SavedTask) {
   const { task } = detail
+  // Old CLI snapshots kept agent text only in stdout. Migrate once on read.
+  // New snapshots always carry blocks, even before the first model reply.
+  if (!detail.blocks) {
+    const replies = detail.logs.filter(log => task.executor !== 'mock' && log.stream === 'stdout' &&
+      log.line !== 'Paused' && log.line !== 'Resumed').map(log =>
+      ({ id: log.id, kind: 'reply' as const, turnIndex: log.turnIndex, text: log.line, ts: log.ts }))
+    const calls = detail.tools.map(t =>
+      ({ id: t.id, kind: 'tool' as const, turnIndex: t.turnIndex, ts: t.startedAt ?? '' }))
+    detail.blocks = [...replies, ...calls].sort((a, b) => a.ts.localeCompare(b.ts))
+  }
   delete task.queuePosition
   if (version === 1) {
     task.metrics = legacyUsage(task.metrics)
