@@ -243,3 +243,54 @@ git status --porcelain
 - 本轮真实模型只调用 OpenCode 一次。Codex、Antigravity 和多轮续跑使用本地 CLI fixture 回归。浏览器验收为自动测量，未做真机软键盘和人工设计复核。
 - v1 任务文件没有记录零值来源，读取时保留正数并隐藏无法确认的 0。新写入的 v2 保留明确上报的 0，旧版服务无法读取 v2。升级前如需回退，应保留原数据和对应工作区。未启用的真实 CLI 历史只读，历史模拟文件只在 Demo 恢复，均未删除。
 - 配额只累计本 Hub 已收到并保存或正在处理的 CLI 报告，不推断账户上限、费用或外部调用量。tok/s 含 CLI 启动与工具耗时。Web 和 server 需配套升级，设置接口按当前 `resources.enabled` 键集提交。下一步可在独立预览中人工复核后由维护者决定部署。
+
+## Conversation Stream
+
+2026-12-31 · `feat/conversation-stream` · [Conversation Job Card](docs/conversation-job-card.md) · [使用说明](README.md#对话流与本机历史)
+
+**验收范围**　真实历史共列出 68 个会话，三家各打开一个样本，另查一个缺目录的 Antigravity 会话。三家续聊只用本地 CLI 夹具，未向既有真实会话发送指令。真实模型只派发一个 OpenCode 新任务，验证了乐观上屏、SSE 状态和完整回复。同一回复分四次更新的证据来自 Demo。
+
+| Done Check | 实现和验证 |
+| --- | --- |
+| 1 · 对话排版 | Turn 编号与可用的开始时间、右对齐用户气泡（超过 6 行折叠）、全宽无气泡 GFM。轮尾按实显示 in/out、tok/s 和耗时。[UI 测试](apps/web/test/ui.test.tsx)覆盖标题、列表、加粗、表格横滚容器、未闭合的 26 行代码块、语言与复制按钮、展开和原文切换，并检查不加载 HTML 脚本和远程图片。 |
+| 2 · 工具与变更 | `task.reply` 独立于 `task.log`。首次事件决定块位置，完成事件原位更新。单行显示状态、工具名、主要参数和可用耗时。UI 测试核对两个相邻成功调用合并、运行和错误默认展开。[服务端测试](apps/server/test/app.test.ts)验证两轮的工具与回复顺序及独立补丁。轮尾显示文件数和增删行数，点「查看变更」看该轮，「全部变更」恢复累计范围。 |
+| 3 · 收纳 | 吸顶状态条与任务用量弹层。步骤进弹层，工具进对话。桌面左侧切任务、中央看对话、右侧切 Diff / Artifacts / 原始日志。手机用底部抽屉和吸底输入。日志仍用虚拟列表。两档视口实测见下。 |
+| 4 · 发送与重连 | 新任务和追问先显示发送中，失败标红可重发。UI 测试模拟离线失败，核对草稿、重发后恰好两个气泡及思考提示。回复按块更新，SSE 批处理窗口 160 ms。[前端事件测试](apps/web/test/feed.test.ts)验证快照与重放重叠时不重复，游标过期且缺末段时通过 `reset` 重取总览和详情，结果与服务端一致。 |
+| 5 · 导入 | 三家实扫与续聊范围见下表。[历史测试](apps/server/test/history.test.ts)验证无令牌配置时 404、启用后未授权 401、分页、来源筛选、缺路径、损坏跳过及原件逐字节不变。SQLite 在私有 DB/WAL 副本上只读查询。关闭令牌重启后不加载已续聊的导入任务。 |
+| 6 · 上限 | 历史默认 15 条、最多 50 条，索引缓存 60 秒。61 会话夹具验证末页，150 轮夹具验证初次 60 项含 20 轮，加载后 40 轮。工具组每次展示 20 条。Markdown 按需加载。 |
+| 7 · 工程与冒烟 | 56/56 测试通过，0 失败、0 跳过。四项命令均成功，八组红线均零命中。下文分别记录真实历史、Demo 和真实 OpenCode 派发。 |
+| 8 · 文档与推送 | README 说明操作、权限、原生格式、路径、接口和验证范围。自 `632f091` 起的实现提交 `c507a3d`、`f8eb8f5`、`821b456`、`b679f3a` 已在远端本分支。收尾只提交两份文档。推送后以 `git ls-remote` 对照本地 HEAD，并检查 `git status --porcelain`，结果随交付消息提供。未合并 main、未开 PR。 |
+
+### 只读实扫和浏览器证据
+
+原冒烟在 127.0.0.1 的 8799 / 4199 使用隔离目录 `/tmp/rd-conversation.TblhvJkw/history-YTlHPK`，分别设置 HOME、XDG、工作区和 `RELAYDOCK_DATA_DIR`。真实历史只通过三个服务端路径变量指定。临时令牌未写进仓库。通过预览请求 `GET /api/history?limit=15` 返回 200，单次测得 637 ms，首屏 15 / 68，翻页后首项改变。列表标明来源和更新时间。浏览器按来源筛选并打开每家首项，记录 DOM 中的轮次、Markdown 和工具入口。每个折叠工具组计一个入口。浏览结束后 `GET /api/tasks` 仍为空。
+
+| 来源 | 真实历史列表与解析 | 浏览器实际打开的样本 | 本地夹具续聊 |
+| --- | --- | --- | --- |
+| Codex | `~/.codex/sessions` 中 56 个 JSONL 列出 55 个，跳过 1 个只有环境说明、没有用户提问的记录 | 1 轮、12 个回复块、15 个工具或工具组入口 | `codex exec resume` 使用分叉记录开头的线程 ID 和原目录 |
+| OpenCode | `~/.local/share/opencode/opencode.db` 含 WAL，实测 `session_v2/session_message/session_part`，列出 6 个，跳过 0 个 | 2 轮、3 个回复块、1 个工具入口。另用下方真实新任务的独立数据库回读对账 | `opencode run --session` 使用原会话 ID 和原目录 |
+| Antigravity | 默认目录为空。用 `RELAYDOCK_ANTIGRAVITY_CONVERSATIONS` 指向 `~/.gemini/antigravity-cli/conversations`，从 7 个 SQLite 文件读取 Protobuf steps，列出 7 个，跳过 0 个 | 1 轮、1 个回复块、1 个工具入口。另打开缺目录的会话，确认警告和路径输入框 | `agy --conversation` 复用原 ID。缺目录时先返回 409，指定已存在的绝对路径后成功 |
+
+夹具各含一条有效会话和一条损坏样本，分别覆盖损坏的 Codex JSONL、OpenCode 消息 JSON 和 Antigravity 数据库。列表返回 3 条有效记录，三家 `skipped` 各为 1。每条详情都核对用户提问、工具结果和回复顺序。三次有效续聊均返回 201，保留第一轮，第二轮完成，输出文件位于预期目录，原先为空的 `.git` 仍为空。
+
+**限制**　记录数反映扫描当时的内容。没有逐条核验全部 68 个会话，未实扫旧版 OpenCode 表结构和 Antigravity JSON 导出。独立二进制 `.pb`、损坏或无用户内容的会话会跳过。外部目录不采集 Git 快照。索引缓存只保留摘要和定位信息，扫描和打开长会话仍需解析正文，分段渲染只限制初始挂载量。
+
+### 隔离 Demo 与布局
+
+- 8798 / 4198，`/tmp/rd-conversation.TblhvJkw/demo-OtR0pu`。Playwright 暂扣 dispatch 请求时先看到用户气泡和发送中，放行后出现思考中。实测同一条回复从未闭合的加粗片段到最终完整句，共 4 个可区分的渲染版本。切换轮次补丁与虚拟原始日志正常。拦截一次追问返回 503，点重发后共 2 轮、2 个气泡。长气泡展开后，上滑并跨过后续事件仍距底部 1362px，回到底部后误差小于 2px。pause / resume / stop 返回 200，Last-Event-ID 尾号 322 后收到 323。
+- Playwright + Chromium 161.0.8219.4，1280 × 900 和 390 × 844。总览与三家真实历史、Demo 任务详情的文档宽均等于视口宽。桌面详情三栏约 218 / 742 / 320px，手机单列 390px，状态条均 48px，输入区下沿分别位于 900 / 844px。手机抽屉约 456px 高。六种 SVG 有活动动画，运行及完成为绿，流式天蓝、构建琥珀、待审紫、排队灰。自动测量未覆盖真机键盘。
+- 另用 curl 在 8798 / 4198 临时 Demo 核对 overview、dispatch、steer、pause、resume、stop，待处理指令数变为 1、暂停状态 true → false、最后 stopped。Last-Event-ID 123 后补发 124，事件中包含新任务。
+
+### 真实 OpenCode 单次派发
+
+- **原冒烟**　8799 / 4199，独立目录 `/tmp/rd-conversation.TblhvJkw/live-IzoKlC` 下分别设置 HOME、XDG、data 和 work。模型 `opencode/deepseek-v4.1-flash-free`，仅派发一次 `Reply with exactly **OK** in Markdown. Do not use tools or access files.`。没有限流、重试或工具调用。
+- **浏览器与 SSE**　Chromium 暂扣 `POST /api/tasks/dispatch`，页面已出现含 `**OK**` 的用户气泡和「发送中」，此时 `GET /api/tasks` 仍为 0 项。放行后 HTTP 201，任务 `t_5768f327-703d-4fba-8e74-667156253cfb`。DOM 观察到「思考中…」。SSE 收到 running → streaming → streaming → running → completed，1 个 `task.reply`，长度 6。最终一个 Markdown 回复块的 `strong` 节点显示 OK。两档视口均通过。
+- **落盘核对**　任务快照记录 2026-12-31 17:53:16.736 至 17:53:20.031 UTC，共 1 轮、1 个回复块、0 个工具、0 个补丁，状态 completed，平均 1.27 tok/s。收尾时只读核对该隔离实例的 OpenCode 数据库，唯一会话的原生 ID、工作目录、提问、回复 `**OK**`、3,752 in 和 4 out 均与任务快照一致，原生结束状态为 succeeded。
+- **回读核对**　用本次构建的 Hono 应用在进程内读取上述数据库的独立副本。Demo 与真实模式分别用空数据目录。未授权访问返回 401，授权读取列表和详情均为 200。列出 1 条，跳过 0 条。导入后目录、提问、回复、用量和完成状态与原任务一致。浏览前后任务列表不变（Demo 6 条、真实模式 0 条），任务目录仍为空，数据库副本逐字节不变。
+- **流式验证范围**　真实 CLI 一次返回完整短句，未观察到逐 token 增量。四次可见更新由 Demo 的 SSE 事件验证，Antigravity 的 ACTIVE/DONE 拼接另有 CLI 夹具覆盖。Codex 和 Antigravity 本轮未请求真实模型。
+
+### 收尾复核
+
+- Node 26.15.1、pnpm 12.31.0。在仓库实跑 `pnpm typecheck`、`pnpm lint`、`pnpm test`，退出码依次为 0、0、0。测试从 48 项增至 56 项，全部通过，0 跳过。为保留 4173 使用的 dist，将相同源码、配置及锁文件复制到私有临时目录，执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build`，均退出 0。对比保存的隔离构建，protocol、server、web 三个 dist 逐字节一致。
+- 八组 `grep` 均为 0 命中（各退出 1）。检查 apps、packages 源码和测试、Vite 配置及包声明中的 `any` 与 TS/ESLint 绕过、Monaco、应用层重复协议定义、服务端 shell 执行、Web 直连与后端令牌变量、VITE 密钥变量、凭证字面量，以及新构建 Web 产物中的直连和凭证模式。限流分支由离线夹具模拟。
+- 收尾复核使用原冒烟的 `history.log`、`demo.log`、curl 记录、任务快照及隔离 OpenCode 数据库，没有再次派发真实任务或启动监听服务。原冒烟的临时服务均已退出，8787 / 4173 的监听 PID 在冒烟前后分别保持 1246868 / 1246872，未操作 cloudflared。未提交私有会话、数据库或令牌。
