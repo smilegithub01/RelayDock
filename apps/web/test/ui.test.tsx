@@ -14,6 +14,7 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { logLimit } from '@relaydock/protocol'
 import { createApp } from '../../server/src/app.js'
+import { Markdown } from '../src/Markdown.js'
 import { Detail } from '../src/Detail.js'
 import { LogList, Logs } from '../src/Logs.js'
 import { Overview } from '../src/Overview.js'
@@ -54,7 +55,10 @@ test('overview and route panels render data from the same adapter, including all
   assert.match(container.textContent, /Antigravity/)
   await act(() => root.render(<MemoryRouter><Detail now={overview.resources.ts} task={task} detail={detail}/></MemoryRouter>))
   assert.equal(container.querySelectorAll('.detail-grid > *').length, 3)
-  assert.equal(container.querySelectorAll('li').length, task.stepTotal)
+  assert.equal(container.querySelectorAll('.tool').length, detail.tools.length)
+  assert.match(container.querySelector('.info-panel')!.textContent, new RegExp(task.stepLabel!))
+  assert.ok(container.querySelector('.info-panel[hidden]'))
+  assert.match(container.querySelector('.change-summary')!.textContent, /查看变更/)
   assert.equal(container.querySelectorAll('.diff').length, detail.diffs.length)
   assert.match(container.textContent, /Steer agent/)
   await act(() => root.render(<MemoryRouter>
@@ -89,7 +93,7 @@ test('virtual rows stay bounded at full log capacity', async t => {
 
 test('401 locks the dashboard, login restores snapshots, POST and encoded EventSource access', async t => {
   const token = randomUUID() + '+/='
-  const { app } = createApp(undefined, { RELAYDOCK_TOKEN: token })
+  const { app } = createApp(undefined, { RELAYDOCK_TOKEN: token, HOME: join(tmpdir(), randomUUID()) })
   const container = document.getElementById('root')!
   const root = createRoot(container)
   let stream = ''
@@ -135,8 +139,10 @@ test('terminal drafts survive failed POST, clear on success and render a grouped
     window.localStorage.clear()
   })
   let offline = true
+  let reject!: (reason: Error) => void
+  const pending = new Promise<Response>((_, fail) => { reject = fail })
   t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => {
-    if (offline) throw new Error('Offline')
+    if (offline) return pending
     return app.request(path, init)
   })
   async function render() {
@@ -152,18 +158,24 @@ test('terminal drafts survive failed POST, clear on success and render a grouped
   assert.equal(field.placeholder, 'Ask a follow-up... (keeps context)')
   assert.equal(field.value, 'saved question')
   await submit()
+  assert.match(container.querySelector('.outgoing')!.textContent, /saved question.*发送中/)
+  await act(async () => { reject(new Error('Offline')) })
+  assert.match(container.querySelector('.outgoing.failed')!.textContent, /Offline.*重发/)
   assert.equal(field.value, 'saved question')
   assert.equal(window.localStorage.getItem(key), field.value)
   offline = false
-  await submit()
+  await act(() => container.querySelector<HTMLButtonElement>('.outgoing.failed button')!.click())
   assert.equal(window.localStorage.getItem(key), null)
   assert.equal(field.value, '')
   tick()
   await render()
   assert.equal(field.placeholder, 'Steer or queue next turn...')
   assert.equal(container.querySelector('.steer .primary')?.textContent, 'Queue')
-  const turns = Array.from(container.querySelectorAll<HTMLDetailsElement>('details.turn'))
-  assert.deepEqual(turns.map(turn => turn.open), [false, true])
+  const turns = Array.from(container.querySelectorAll('.turn'))
+  assert.equal(turns.length, 2)
+  assert.equal(container.querySelectorAll('.outgoing').length, 0)
+  assert.equal(container.querySelectorAll('.bubble').length, 2)
+  assert.ok(container.querySelector('.thinking'))
   assert.match(turns[1]!.textContent, /saved question/)
   assert.match(container.querySelector('.detail-heading')!.textContent, /Turn 2/)
 })
@@ -192,7 +204,7 @@ test('failed and stopped prompts stay editable, and expired sessions can dispatc
   assert.match(container.textContent, /Session expired/)
   const button = container.querySelector<HTMLButtonElement>('.steer .primary')!
   assert.equal(button.textContent, 'New task with summary')
-  await act(() => button.click())
+  await act(async () => { button.click(); await new Promise(resolve => setTimeout(resolve, 0)) })
   const next = store.overview().tasks[0]!
   assert.notEqual(next.id, running.id)
   assert.ok(next.title.includes(running.title))
@@ -285,8 +297,56 @@ test('CLI overview, filters and detail show only reported usage, including turns
   await steer('revision')
   assert.match(container.querySelector('.quota')!.textContent, /35 tokens/)
   assert.match(container.querySelector('.quota-grid')!.textContent, /35 tokens reported/)
-  assert.match(container.querySelector('.detail-grid aside')!.textContent, /tok\/s.*Input tokens30.*Output tokens5/)
+  assert.match(container.querySelector('.info-panel')!.textContent, /tok\/s.*Input tokens30.*Output tokens5/)
   await steer('no usage')
-  assert.doesNotMatch(container.querySelector('.detail-grid aside')!.textContent, /Resource usage|tok\/s/)
+  assert.doesNotMatch(Array.from(container.querySelectorAll('.turn-meta')).at(-1)!.textContent, /tok\/s| in| out/)
+  assert.match(container.querySelectorAll('.turn-meta')[1]!.textContent, /30 in.*5 out.*tok\/s/)
   assert.match(container.querySelector('.detail-heading')!.textContent, /30 in5 out/)
+})
+
+test('GFM renders safe tables, lists and copyable, expandable unfinished fences', async t => {
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const text = ['# Heading', '- **bold**', '', '| Col | Row |', '| --- | --- |', '| 1 | 2 |', '',
+    '![remote](https://example.com/x)', '<script>hidden()</script>', '', '```ts', ...Array<string>(26).fill('const x = 1')].join('\n')
+  await act(() => root.render(<Markdown text={text}/>))
+  assert.equal(container.querySelector('h1')!.textContent, 'Heading')
+  assert.ok(container.querySelector('li strong'))
+  assert.ok(container.querySelector('.table-scroll td'))
+  assert.ok(!container.querySelector('img, script'))
+  assert.match(container.querySelector('.code-card')!.textContent, /ts.*复制/)
+  assert.equal(container.querySelector('pre.short-code code')!.textContent.trim().split('\n').length, 26)
+  await act(() => container.querySelector<HTMLButtonElement>('.code-card > button')!.click())
+  assert.ok(!container.querySelector('.short-code'))
+  await act(() => container.querySelector<HTMLButtonElement>('.raw-toggle')!.click())
+  assert.equal(container.querySelector('pre')!.textContent, text)
+})
+
+test('tool runs group only adjacent successful calls, keep errors open and separate reply snapshots', async t => {
+  const { store, app, tick } = createApp(undefined, {})
+  const response = await app.request('/api/tasks/dispatch', { method: 'POST',
+    body: JSON.stringify({ provider: 'mock', taskType: 'coding', prompt: 'one\n'.repeat(8) }) })
+  const { id } = await response.json()
+  for (let i = 0; i < 10; i++) tick()
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  async function render() {
+    const detail = store.detail(id)!
+    await act(() => root.render(<MemoryRouter><Detail task={detail.task} detail={detail} now={detail.task.updatedAt}/></MemoryRouter>))
+  }
+  await render()
+  assert.match(container.querySelector('.tool-group')!.textContent, /运行了 2 个工具/)
+  assert.ok(container.querySelector('.tool.running .tool-data'))
+  assert.ok(container.querySelector('.cursor'))
+  assert.match(container.querySelector('.bubble')!.textContent, /展开全部/)
+  await act(() => container.querySelector<HTMLButtonElement>('.tool-group button')!.click())
+  assert.equal(container.querySelectorAll('.tool-group .tool').length, 2)
+
+  await app.request('/api/tasks/' + id + '/action', { method: 'POST', body: JSON.stringify({ action: 'stop' }) })
+  await render()
+  assert.match(container.querySelector('.error .tool-data')!.textContent, /Cancelled/)
+  assert.equal(container.querySelectorAll('.markdown').length, 1)
+  assert.ok(!container.querySelector('.cursor'))
 })
