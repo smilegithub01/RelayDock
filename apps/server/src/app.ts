@@ -105,13 +105,23 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return c.json(detail(task.id).task)
   })
   app.post('/api/tasks/:id/steer', async c => {
-    const instruction = command((await body(c)).instruction, token)
+    const { instruction, cancel } = await body(c)
     const { task } = detail(c.req.param('id'))
-    if (!availableActions(task).length) throw new HTTPException(409, { message: 'Task already closed' })
-    const { global, providerQuotas } = store.overview().resources
-    if (task.status === 'needs_review' && (global.activeSlots >= global.maxSlots || !providerQuotas[task.provider].online))
-      throw new HTTPException(409, { message: 'No slot available for revision' })
-    await registry.resolve(task.executor).steer(task.id, instruction)
+    const adapter = registry.resolve(task.executor)
+    if (cancel !== undefined) {
+      if (instruction !== undefined || !Array.isArray(cancel) || !cancel.length ||
+          !cancel.every(id => typeof id === 'string')) invalid('Expected pending instruction IDs')
+      if (!cancel.every(id => task.pending.some(item => item.id === id)))
+        throw new HTTPException(409, { message: 'Instruction is no longer queued' })
+      await adapter.steer(task.id, { cancel })
+    } else {
+      const text = command(instruction, token)
+      if (task.pending.reduce((n, item) => n + item.instruction.length + 1, text.length) > 2000)
+        invalid('Merged prompt exceeds 2000 characters')
+      if (!store.overview().resources.providerQuotas[task.provider].online)
+        throw new HTTPException(409, { message: 'Provider is disabled' })
+      await adapter.steer(task.id, { instruction: text })
+    }
     return c.json(detail(task.id).task)
   })
   app.post('/api/settings', async c => {

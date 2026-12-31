@@ -1,9 +1,10 @@
-import { providers } from '@relaydock/protocol'
+import { awaitingFollowUp, providers } from '@relaydock/protocol'
 import type {
   AgentProvider, DispatchInput, HubSettings, MockMetrics, MockQuota, ResourceSnapshot,
-  TaskCardState, TaskStatus, TaskStep, TaskType, ToolCallRecord
+  SteerInput, TaskCardState, TaskStatus, TaskStep, TaskType, ToolCallRecord
 } from '@relaydock/protocol'
 import type { AgentAdapter } from './adapter.js'
+import { changePending, setStatus, startFollowUp } from './turns.js'
 import { AdapterEvents } from './adapter.js'
 
 interface Run {
@@ -36,6 +37,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   readonly provider = 'mock'
   private readonly runs = new Map<string, Run>()
   private clock = 0
+  private readonly queue: Run[] = []
   private settings: HubSettings = {
     enabled: { claude_code: true, opencode: true, codex: true, antigravity: true, ollama: true, mock: true },
     maxSlots: 6, sessionBudgetUsd: 20
@@ -88,18 +90,24 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   private create(input: DispatchInput, id: string, file: string, interval: number) {
     const run: Run = {
       ticks: 0, interval, file, readyAt: this.clock,
-      steps: labels.map((label, index) => ({ index: index + 1, label, status: 'pending' })),
+      steps: this.steps(1),
       card: {
         id, executor: 'mock', provider: input.provider, taskType: input.taskType, title: input.prompt,
+        turn: { index: 1, prompt: input.prompt, status: 'queued' }, pending: [],
         stepCurrent: 0, stepTotal: labels.length, status: 'queued', createdAt: now(), updatedAt: now(), recentLogs: [],
         metrics: { tok_per_sec: 0, ctx_pct: 0, cost_usd: 0, ram_mb: 0 }
       }
     }
     this.runs.set(id, run)
+    this.queue.push(run)
     this.state(run)
     for (const payload of run.steps) this.emit({ type: 'task.step', taskId: id, payload })
     this.log(run, `Queued · ${file}`)
     return run
+  }
+
+  private steps(turnIndex: number): TaskStep[] {
+    return labels.map((label, index) => ({ turnIndex, index: index + 1, label, status: 'pending' }))
   }
 
   private state(run: Run) {
@@ -109,7 +117,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
 
   private log(run: Run, line: string, stream: 'stdout' | 'stderr' = 'stdout') {
     run.card.recentLogs = [...run.card.recentLogs, line].slice(-2)
-    this.emit({ type: 'task.log', taskId: run.card.id, line, stream })
+    this.emit({ type: 'task.log', taskId: run.card.id, turnIndex: run.card.turn.index, line, stream })
     this.state(run)
   }
 
@@ -117,11 +125,12 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     const card = run.card
     card.stepCurrent = index
     card.stepLabel = labels[index - 1]
-    card.status = index === 5 ? 'completed' : index === 4 ? 'needs_review' : work[card.taskType]
+    setStatus(card, index === 5 ? 'completed' : index === 4 ? 'needs_review' : work[card.taskType])
+    delete card.queuePosition
     run.ticks = 0
     run.steps = run.steps.map(step => {
       const status = step.index < index || index === 5 ? 'done' : step.index === index ? 'active' : 'pending'
-      const payload: TaskStep = { index: step.index, label: step.label, status }
+      const payload: TaskStep = { ...step, status }
       if (status !== 'pending') payload.startedAt = step.startedAt ?? now()
       if (status === 'done') payload.finishedAt = step.finishedAt ?? now()
       this.emit({ type: 'task.step', taskId: card.id, payload })
@@ -137,7 +146,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     this.emit({
       type: 'task.tool', taskId: run.card.id,
       payload: {
-        id: `${run.card.id}-${step}`, name, status, startedAt: run.steps[step - 1]?.startedAt,
+        turnIndex: run.card.turn.index, id: `${run.card.id}-${run.card.turn.index}-${step}`, name, status, startedAt: run.steps[step - 1]?.startedAt,
         inputPreview: step === 3 ? 'pnpm test' : run.file,
         ...(status !== 'running' && {
           outputPreview: status === 'error' ? 'Cancelled' : step === 3 ? 'Checks passed' : 'Processed 1 file',
@@ -166,21 +175,33 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
 
   tick() {
     this.clock++
+    for (const run of this.queue) {
+      const { card } = run
+      if (card.paused || run.readyAt > this.clock || !this.hasSlot() || !this.settings.enabled[card.provider]) continue
+      if (awaitingFollowUp(card)) {
+        if (card.turn.status === 'needs_review') this.move(run, 5)
+        startFollowUp(card)
+        run.steps = this.steps(card.turn.index)
+      }
+      delete card.queuePosition
+      if (!card.stepCurrent) this.move(run, 1)
+      else {
+        setStatus(card, work[card.taskType])
+        this.log(run, 'Resumed')
+      }
+    }
     for (const run of this.runs.values()) {
       const { card } = run
-      if (card.status === 'queued' && !card.paused && run.readyAt <= this.clock &&
-          this.hasSlot() && this.settings.enabled[card.provider]) {
-        if (!card.stepCurrent) this.move(run, 1)
-        else {
-          card.status = work[card.taskType]
-          this.log(run, 'Resumed')
-        }
-      }
       if (!active(run)) continue
       run.ticks++
       if (run.ticks >= run.interval) {
         this.tool(run, 'ok')
-        this.move(run, card.stepCurrent + 1)
+        if (card.stepCurrent === 3 && card.pending.length) {
+          this.move(run, 5)
+          card.status = 'queued'
+          this.queue.push(run)
+          this.state(run)
+        } else this.move(run, card.stepCurrent + 1)
       } else {
         const script = scripts[card.taskType]
         this.log(run, `${script[run.ticks % script.length]} · ${run.ticks}/${run.interval}`)
@@ -190,6 +211,20 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   snapshot(advance = false) {
+    let position = 0
+    for (const run of [...this.queue]) {
+      const { card } = run
+      if (card.status !== 'queued') {
+        this.queue.splice(this.queue.indexOf(run), 1)
+        continue
+      }
+      const next = card.paused || run.readyAt > this.clock || !this.settings.enabled[card.provider]
+        ? undefined : ++position
+      if (card.queuePosition !== next) {
+        card.queuePosition = next
+        this.state(run)
+      }
+    }
     const taskMetrics: ResourceSnapshot['taskMetrics'] = {}
     let ramMb = 0
     let sessionCostUsd = 0
@@ -238,7 +273,10 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   async pause(id: string) {
     const run = this.runs.get(id)!
     run.card.paused = true
-    run.card.status = 'queued'
+    if (active(run)) {
+      setStatus(run.card, 'queued')
+      this.queue.push(run)
+    }
     this.log(run, 'Paused')
     this.snapshot()
   }
@@ -247,8 +285,8 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     const run = this.runs.get(id)!
     run.card.paused = false
     run.readyAt = this.clock
-    if (run.card.stepCurrent && this.hasSlot() && this.settings.enabled[run.card.provider]) {
-      run.card.status = work[run.card.taskType]
+    if (!awaitingFollowUp(run.card) && run.card.stepCurrent && this.hasSlot() && this.settings.enabled[run.card.provider]) {
+      setStatus(run.card, work[run.card.taskType])
     }
     this.log(run, active(run) ? 'Resumed' : 'Queued to resume')
     this.snapshot()
@@ -261,32 +299,36 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     this.snapshot()
   }
 
-  async stop(id: string) { this.finish(id, 'stopped') }
-  async reject(id: string) { this.finish(id, 'failed') }
+  async stop(id: string) { await this.finish(id, 'stopped') }
+  async reject(id: string) { await this.finish(id, 'failed') }
 
-  private finish(id: string, status: 'stopped' | 'failed') {
+  private async finish(id: string, status: 'stopped' | 'failed') {
     const run = this.runs.get(id)!
+    if (awaitingFollowUp(run.card)) {
+      await this.steer(id, { cancel: run.card.pending.map(item => item.id) })
+      return
+    }
     const step = run.steps.find(item => item.status === 'active')
     if (step) {
       if (step.index <= 3) this.tool(run, 'error')
       this.emit({ type: 'task.step', taskId: id, payload: { ...step, status: 'failed', finishedAt: now() } })
     }
-    run.card.status = status
+    run.card.pending = []
+    delete run.card.queuePosition
+    setStatus(run.card, status)
     run.card.paused = false
     this.log(run, status === 'failed' ? 'Review rejected' : 'Stopped by operator', 'stderr')
     this.snapshot()
   }
 
-  async steer(id: string, instruction: string) {
+  async steer(id: string, input: SteerInput) {
     const run = this.runs.get(id)!
-    if (active(run)) {
-      this.tool(run, 'ok')
-      this.move(run, 2)
-    } else if (run.card.status === 'needs_review') {
-      if (this.hasSlot() && this.settings.enabled[run.card.provider]) this.move(run, 2)
-      else throw new Error('No slot available for revision')
-    } else run.readyAt = this.clock
-    this.log(run, `Steer · ${instruction}`)
+    if (changePending(run.card, input) === 'enqueue') {
+      run.readyAt = this.clock
+      run.interval = 4
+      this.queue.push(run)
+    }
+    this.log(run, 'instruction' in input ? `Steer · ${input.instruction}` : 'Follow-up cancelled')
     this.snapshot()
   }
 }

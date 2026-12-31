@@ -1,7 +1,9 @@
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
+import { awaitingFollowUp } from '@relaydock/protocol'
+import { changePending, setStatus, startFollowUp } from './turns.js'
 import type {
-  CliProvider, DispatchInput, HubSettings, ResourceSnapshot, TaskCardState, TaskStatus, TaskStep,
+  CliProvider, DispatchInput, HubSettings, ResourceSnapshot, SteerInput, TaskCardState, TaskStatus, TaskStep,
   TokenMetrics, ToolCallRecord
 } from '@relaydock/protocol'
 import { AdapterEvents } from './adapter.js'
@@ -16,10 +18,8 @@ interface Job {
   process: CliProcess
   abort: AbortController
   wake?: () => void
-  remainingMs: number
-  turns: number
+  initialized: boolean
   session?: string
-  instructions: string[]
   step?: TaskStep
   tools: Map<string, ToolCallRecord>
 }
@@ -84,8 +84,8 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     return text.replace(/(\bBearer\s+)[^\s"',]+/gi, '$1[redacted]')
   }
 
-  private state(job: Job, status: TaskStatus = job.card.status) {
-    job.card.status = status
+  private state(job: Job, status?: TaskStatus) {
+    if (status) setStatus(job.card, status)
     job.card.updatedAt = now()
     this.metrics[job.card.id] = job.card.metrics
     this.emit({ type: 'task.state', payload: { ...job.card } })
@@ -93,7 +93,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   private log(job: Job, text: string, stream: 'stdout' | 'stderr' = 'stdout') {
     for (const line of this.redact(text).trim().split(/\r?\n/)) {
-      this.emit({ type: 'task.log', taskId: job.card.id, line, stream })
+      this.emit({ type: 'task.log', taskId: job.card.id, turnIndex: job.card.turn.index, line, stream })
       job.card.recentLogs = [...job.card.recentLogs, line.slice(0, 240)].slice(-2)
     }
     this.state(job)
@@ -104,7 +104,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     if (label) {
       card.stepLabel = label
       card.stepTotal = ++card.stepCurrent
-      job.step = { index: card.stepCurrent, label, status, startedAt: now() }
+      job.step = { turnIndex: card.turn.index, index: card.stepCurrent, label, status, startedAt: now() }
     } else if (job.step?.status === 'active') {
       job.step = { ...job.step, status, finishedAt: now() }
     } else return
@@ -115,10 +115,11 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     const { taskId, taskType, prompt } = input
     const job: Job = {
       workspace: new CliWorkspace(this.root, taskId, this.env),
-      process: new CliProcess(this.driver, this.model), abort: new AbortController(), remainingMs: this.timeout,
-      turns: 0, instructions: [prompt], tools: new Map(),
+      process: new CliProcess(this.driver, this.model), abort: new AbortController(),
+      initialized: false, tools: new Map(),
       card: {
         id: taskId, taskType, title: this.redact(prompt), provider: this.provider, executor: this.provider,
+        turn: { index: 1, prompt: this.redact(prompt), status: 'queued' }, pending: [],
         createdAt: now(), updatedAt: now(), status: 'queued', stepCurrent: 0, stepTotal: 1,
         recentLogs: [], metrics: { tok_per_sec: 0, input_tokens: 0, output_tokens: 0 }
       }
@@ -129,72 +130,91 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   private enqueue(job: Job) {
     this.queue.push(job)
-    this.state(job, 'queued')
+    job.card.status = 'queued'
+    this.state(job)
     this.refresh()
   }
 
   drain(freeSlots: number) {
     while (this.enabled && this.activeSlots < this.max && freeSlots > 0) {
-      const next = this.queue.findIndex(job => !job.card.paused)
+      const next = this.queue.findIndex(job => !job.card.paused && !this.active.has(job))
       if (next < 0) break
       const job = this.queue.splice(next, 1)[0]!
       this.active.add(job)
       freeSlots--
       void this.execute(job)
     }
+    let position = 0
+    for (const job of this.queue) {
+      const next = job.card.paused ? undefined : ++position
+      if (next !== job.card.queuePosition) {
+        job.card.queuePosition = next
+        this.state(job)
+      }
+    }
   }
 
   private async execute(job: Job) {
+    const { card } = job
+    delete card.queuePosition
+    if (awaitingFollowUp(card)) {
+      if (card.turn.status === 'needs_review') {
+        this.step(job, 'done')
+        this.state(job, 'completed')
+      }
+      startFollowUp(card)
+      job.step = undefined
+    }
+    job.abort = new AbortController()
     const { signal } = job.abort
-    const start = Date.now()
-    const timer = setTimeout(() => this.terminate(job, 'failed', this.driver.name + ' timeout'), job.remainingMs)
+    const timer = setTimeout(() => this.terminate(job, 'failed', this.driver.name + ' timeout'), this.timeout)
     this.state(job, 'running')
     try {
-      if (!job.step) {
+      if (!job.initialized) {
         this.step(job, 'active', 'Initialize workspace')
         await job.workspace.init(signal)
         signal.throwIfAborted()
+        job.initialized = true
         this.step(job, 'done')
       }
-      while (job.instructions.length) {
-        if (job.card.paused) await new Promise<void>(resolve => { job.wake = resolve })
-        signal.throwIfAborted()
-        const resume = job.turns > 0
-        if (resume && !job.session) {
-          this.finish(job, 'failed', 'No ' + this.driver.name + ' session to resume')
-          return
-        }
-        this.step(job, 'active', (resume ? 'Resume ' : 'Run ') + this.driver.name)
-        job.turns++
-        this.state(job, 'running')
-        const started = Date.now()
-        const error = await job.process.run(job.workspace.cwd, this.env, job.instructions.shift()!, job.session,
-          event => { if (!signal.aborted) this.receive(job, event, started) })
-        signal.throwIfAborted()
-        if (error) {
-          this.finish(job, 'failed', error)
-          return
-        }
-        const changes = await job.workspace.changes(signal)
-        signal.throwIfAborted()
-        for (const diff of changes) {
-          this.emit({ type: 'task.diff', taskId: job.card.id, payload: {
-            ...diff, filePath: this.redact(diff.filePath), patch: this.redact(diff.patch)
-          } })
-        }
-        if (job.card.paused) await new Promise<void>(resolve => { job.wake = resolve })
-        signal.throwIfAborted()
-        this.step(job, 'done')
+      if (card.paused) await new Promise<void>(resolve => { job.wake = resolve })
+      signal.throwIfAborted()
+      this.step(job, 'active', (job.session ? 'Resume ' : 'Run ') + this.driver.name)
+      this.state(job)
+      const started = Date.now()
+      const error = await job.process.run(job.workspace.cwd, this.env, card.turn.prompt, job.session,
+        event => { if (!signal.aborted) this.receive(job, event, started) })
+      signal.throwIfAborted()
+      if (error) {
+        this.finish(job, 'failed', error)
+        return
       }
-      if (job.card.taskType === 'review') {
+      const changes = await job.workspace.changes(signal)
+      signal.throwIfAborted()
+      for (const diff of changes) {
+        this.emit({ type: 'task.diff', taskId: card.id, payload: {
+          ...diff, filePath: this.redact(diff.filePath), patch: this.redact(diff.patch)
+        } })
+      }
+      if (card.paused) await new Promise<void>(resolve => { job.wake = resolve })
+      signal.throwIfAborted()
+      this.step(job, 'done')
+      if (card.taskType === 'review' && !card.pending.length) {
         this.step(job, 'active', 'Operator review')
         this.state(job, 'needs_review')
-      } else this.finish(job, 'completed')
+      } else {
+        this.finish(job, 'completed')
+        if (card.pending.length) {
+          card.status = 'queued'
+          this.queue.push(job)
+          this.state(job)
+        }
+      }
     } catch {
       if (!signal.aborted) this.finish(job, 'failed', this.driver.name + ' execution or Git snapshot failed')
     } finally {
       clearTimeout(timer)
-      job.remainingMs = Math.max(0, job.remainingMs - (Date.now() - start))
+      job.wake = undefined
       this.active.delete(job)
       this.refresh()
     }
@@ -203,7 +223,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   private receive(job: Job, update: CliUpdate, started: number) {
     if (update.session) job.session = update.session
     if (update.log?.trim()) {
-      job.card.status = 'streaming'
+      setStatus(job.card, 'streaming')
       this.log(job, update.log)
     }
     if (update.tool) this.tool(job, update.tool)
@@ -211,6 +231,11 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       const input = tokens(update.usage.input)
       const output = tokens(update.usage.output)
       this.usedTokens += input + output
+      const { turn } = job.card
+      job.card.turn = { ...turn, usage: {
+        input_tokens: (turn.usage?.input_tokens ?? 0) + input,
+        output_tokens: (turn.usage?.output_tokens ?? 0) + output
+      } }
       const previous = job.card.metrics
       job.card.metrics = {
         tok_per_sec: Math.round(1000 * output / Math.max(1, Date.now() - started)),
@@ -223,11 +248,11 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   private tool(job: Job, update: NonNullable<CliUpdate['tool']>) {
-    const id = job.turns + '-' + this.redact(update.id)
+    const id = job.card.turn.index + '-' + this.redact(update.id)
     const previous = job.tools.get(id)
     const startedAt = previous?.startedAt ?? now()
     const tool: ToolCallRecord = {
-      id, startedAt, status: update.status, name: this.redact(update.name),
+      turnIndex: job.card.turn.index, id, startedAt, status: update.status, name: this.redact(update.name),
       inputPreview: update.input === undefined ? previous?.inputPreview ?? '' : this.redact(update.input).slice(0, 512)
     }
     if (tool.status === 'running') job.tools.set(id, tool)
@@ -243,12 +268,14 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   private finish(job: Job, status: 'completed' | 'failed' | 'stopped', reason?: string) {
     const taskId = job.card.id
-    this.jobs.delete(taskId)
+    if (status !== 'completed') job.card.pending = []
+    delete job.card.queuePosition
     const queued = this.queue.indexOf(job)
     if (queued >= 0) this.queue.splice(queued, 1)
     for (const tool of job.tools.values()) {
       this.emit({ type: 'task.tool', taskId, payload: { ...tool, status: 'error', outputPreview: 'Interrupted' } })
     }
+    job.tools.clear()
     job.card.paused = false
     this.step(job, status === 'completed' ? 'done' : 'failed')
     if (reason) this.log(job, reason, 'stderr')
@@ -263,7 +290,12 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.finish(job, status, reason)
   }
 
-  async stop(id: string) { this.terminate(this.jobs.get(id)!, 'stopped', 'Stopped by operator') }
+  async stop(id: string) {
+    const job = this.jobs.get(id)!
+    if (awaitingFollowUp(job.card)) return this.steer(id, { cancel: job.card.pending.map(item => item.id) })
+    this.terminate(job, 'stopped', 'Stopped by operator')
+    this.refresh()
+  }
   async approve(id: string) { this.finish(this.jobs.get(id)!, 'completed') }
   async reject(id: string) { this.finish(this.jobs.get(id)!, 'stopped', 'Review rejected') }
 
@@ -272,6 +304,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     job.process.control('SIGSTOP')
     job.card.paused = true
     this.log(job, 'Paused')
+    this.refresh()
   }
 
   async resume(id: string) {
@@ -284,18 +317,20 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.refresh()
   }
 
-  async steer(id: string, instruction: string) {
+  async steer(id: string, input: SteerInput) {
     const job = this.jobs.get(id)!
-    job.instructions.push(instruction)
-    this.log(job, 'Instruction queued')
-    if (job.card.status === 'needs_review') {
-      this.step(job, 'done')
-      this.enqueue(job)
+    if ('instruction' in input) input = { instruction: this.redact(input.instruction) }
+    const change = changePending(job.card, input)
+    if (change === 'enqueue') this.enqueue(job)
+    else {
+      if (change === 'dequeue') this.queue.splice(this.queue.indexOf(job), 1)
+      this.state(job)
+      this.refresh()
     }
   }
 
   shutdown() {
     this.enabled = false
-    for (const job of this.jobs.values()) this.terminate(job, 'stopped', 'Server shutdown')
+    for (const job of this.active) this.terminate(job, 'stopped', 'Server shutdown')
   }
 }

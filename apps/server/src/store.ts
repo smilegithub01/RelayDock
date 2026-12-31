@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { logLimit, updateDetail } from '@relaydock/protocol'
+import { logLimit, projectTurns, updateDetail } from '@relaydock/protocol'
 import type { AgentEvent, LogEntry, Overview, ResourceSnapshot, TaskDetail } from '@relaydock/protocol'
 
 export class EventStore {
@@ -29,7 +29,7 @@ export class EventStore {
       const task = event.payload
       const prev = this.details.get(task.id)
       this.details.set(task.id, prev ? updateDetail(prev, event) : {
-        cursor: event.id, task, steps: [], logs: [], history: [], tools: [], diffs: []
+        cursor: event.id, task, turns: projectTurns([], task), steps: [], logs: [], history: [], tools: [], diffs: []
       })
     } else {
       const prev = this.details.get(event.taskId)
