@@ -194,3 +194,52 @@ git status --porcelain
 - Playwright 与 Chromium 161.0.8219.4 实测总览和两轮详情。1280px 两页均三列、滚动宽度 1280px，390px 两页均单列、滚动宽度 390px。卡片和主面板无重叠，标题、按钮与轮头无横向溢出。六种 SVG 的颜色变量与活动动画均通过检查。以上为浏览器自动测量，未做真机软键盘或人工设计复核。
 - 仅启动并关闭临时 8799 / 4199 实例。演示 8787 和 4173 的监听 PID 始终分别为 1202040 和 1200840。未对 cloudflared、Alma 或 sing-box 执行操作。
 - 适用单机、单写入进程。JSON 是私有明文，需保护数据目录、工作区和 CLI 自身会话。重启不会自动执行命令，运行中的任务转 stopped，队列暂停等待恢复。高频状态按秒刷盘，异常断电可能丢失最后一个窗口。超时按轮计算。真实冒烟只使用 OpenCode，其他两路由 fixture 验证。本期不含按轮 Diff、多用户、完整事件回放或真实计费。
+
+## Real-Only UI（2026-12-31，Oracle）
+
+**结论**　[Real-Only UI Job Card](docs/real-only-job-card.md) 7 项通过。任一真实 CLI 开启时，Hub 只启动真实执行器。单次真实 OpenCode 任务的轮次、任务、配额与重启恢复结果都是 **3,755 tokens**。基线 `2a24d09`，只向 `feat/real-only-ui` 推送。未合并 main、未开 PR、未改仓库设置，未部署到演示实例。
+
+### 逐项验收
+
+| Done Check | 结果与证据 |
+| --- | --- |
+| 1 · 无种子 | 通过。`createHub` 仅在三个开关全关时构造和注册 MockAdapter。真实模式恢复时跳过所有 `executor=mock` 快照及其日志，保留原文件。遍历三种 CLI 的 7 种非空开关组合，启动和 tick 后任务与日志均为空。切换同一临时目录的模式验证了模拟审批记录只在 Demo 恢复。桌面和手机顶栏都显示 Demo 标记。 |
+| 2 · 真实配额 | 通过。`ResourceSnapshot` 将 `mode` 和通道开关与配额分开。只为开启的 CLI 发布 `providerQuotas`，两处配额视图都没有日上限、重置时间或进度条。Demo 配额为空。累计只计 CLI 上报的输入和输出，缺失用量不显示数字。三路 fixture 的重启、续跑、再次重启分别验证 Codex 40、Antigravity 28、OpenCode 70 tokens，没有重复累加。 |
+| 3 · 派发和筛选 | 通过。选择隐藏未接入或已关闭的通道。Dispatch、总览筛选和侧栏共用 `resources.enabled`，Settings 仅列启动时配置的通道。全部临时关闭时引导去 Settings，保持真实模式。浏览器验证单开 OpenCode 时仅有 opencode，输入 `@mock` 被拦截，任务数仍为 0。直接向未开启的 Ollama 派发返回 409。 |
+| 4 · 指标 | 通过。删除模拟费用、预算、CPU、内存、上下文和用量生成逻辑。四项统计取实际槽位和任务状态。CLI 步骤没有可预测总数，只显示已执行到的步骤。卡片和详情只展示有来源的计数与本轮平均输出速率，曲线只记录有变化的速率采样。实测三轮 fixture 从无用量到 30 输入、5 输出，再到无用量，末轮没有借用上轮数字，任务头仍正确累计。 |
+| 5 · 空状态 | 通过。无任务显示 No tasks yet 和 Dispatch a task，点击聚焦提示输入框。无筛选结果有单独提示。真实空页、总览、详情、Quotas、Settings 在 1280 和 390 两档的页面滚动宽度都等于视口宽度。 |
+| 6 · 回归和冒烟 | 通过。原 44 项保留并按新契约调整，新增 4 项，48/48 通过，0 跳过。四项命令退出码均为 0，七组红线检查均为 0 命中。真实冒烟和临时目录重启的 API 对账见下。 |
+| 7 · 文档与推送 | 通过。README 补充两种模式、API、用量及兼容性说明。实现分步推送，最后一个代码提交已核对本地和远端同为 `85cccd4bd85462cd894167b36f722d8089f826c4`。本章所在文档提交的最终 SHA 和工作区检查结果见交付消息。 |
+
+### 真实 OpenCode 冒烟
+
+- 使用临时目录 `/tmp/relaydock-real.OXmpcXwH/live` 下独立的 `data`、`work`、HOME 和 XDG 目录。只开启 `RELAYDOCK_OPENCODE=1`，模型为 `opencode/deepseek-v4.1-flash-free`。临时令牌仅用于本轮本机鉴权，未使用线上令牌或数据。服务和 preview 只监听 127.0.0.1，以下 HTTP 验证均经过对应 preview。
+- 19484 / 19485 启动后，未授权访问返回 401，授权 `GET /api/tasks` 返回 `[]`。`GET /api/overview` 的 `mode=real`，活跃槽位 0，配额只有 opencode，初始累计 0。curl 派发一次，HTTP 201。无害提示为 `Reply with exactly OK. Do not use tools or access files.`，未遇到 429 或过载，未重试。任务 `t_d72e2e53-7f62-4e89-9b62-abebd1a60c4d` 最终 completed。通过 SSE 看到新卡片，Last-Event-ID 补发从尾号 2 后的 3 开始，含 state、step、log、metrics.snapshot。
+- 停止本轮自启实例后，以 19486 / 19487 使用同一临时数据和工作区恢复。仍需鉴权，只有原任务，文件权限 0600，未发起第二次模型调用。
+
+| 核对点 | 任务数 | `turns[0].usage` 输入 + 输出 | `task.metrics` 输入 + 输出 | `providerQuotas.opencode.usedTokens` |
+| --- | ---: | ---: | ---: | ---: |
+| 首次完成 | 1 | 3,753 + 2 | 3,753 + 2 | 3,755 |
+| 重启恢复 | 1 | 3,753 + 2 | 3,753 + 2 | 3,755 |
+
+### 回归、红线与浏览器
+
+- Node 26.15.1、pnpm 12.31.0。仓库执行 `pnpm typecheck`、`pnpm lint`、`pnpm test`，退出码分别为 0、0、0。因 4173 从当前检出的 dist 提供页面，将源码、配置、包声明和同一锁文件同步至独立目录，`pnpm install --offline --frozen-lockfile` 后执行 `pnpm build`，退出码 0。浏览器和服务冒烟均用隔离构建。
+- 修改前实跑 44/44。原 Demo 合约由模拟配额、RAM、曲线和重置倒计时改验真实槽位、空配额和无资源数字，保留六种机器人、审批、日志、轮次及令牌门禁。原 Codex、Antigravity、OpenCode 混合模式用例改验未配置通道拒绝派发，CLI 并发基数从 3 个模拟槽位改为 0。原“同进程恢复模拟审批与真实队列”改成同目录分模式重启。用量断言区分缺失、实报零值与真实速率。未删除或跳过原用例。
+- 新增两项服务端测试，覆盖七种开关组合与派发保护、旧文件占位和明确上报 0 的恢复。两项 Web 测试覆盖空状态、侧栏、动态切换、Settings、筛选和真实 CLI 协议下的逐轮指标显示。命令行 fixture 仅用于回归验证，限流和过载分支均由本地 fixture 模拟。
+- `rg` 七组均零命中。检查 apps、packages 的源码和测试及 Vite 配置中的 `any`、TS 与 ESLint 绕过，另查包声明与代码中的 Monaco，应用内重复协议类型与机器人映射，服务端 shell 执行，前端源码、测试、Vite 配置及构建产物中的密钥字面量和 VITE 密钥，浏览器运行路径的后端令牌变量及直连执行器，生产源码中的旧模拟指标字段和配额常量。
+- Playwright + Chromium 161.0.8219.4，1280 × 900 和 390 × 844。真实 OpenCode 与三路 CLI fixture 的空页和有任务页面均通过。任务网格和详情桌面三列、移动单列，页面 scrollWidth 依次为 1280、390，卡片、主面板、标题、选择器和按钮未检测到横向溢出或网格重叠。Demo 六种 SVG 状态均有活动动画，打字与完成为绿、流式天蓝、构建琥珀、待审紫、排队灰。
+- 19480 / 19481 临时 Demo 实例另用 curl 核对 dispatch、pause、steer、resume、stop，Last-Event-ID 130 → 131。19482 / 19483 三路 fixture 验证全部六种 SSE 事件。19480–19487 的本轮实例均已关闭。原 8787、4173 监听 PID 前后均为 1226652、1226656。未操作 cloudflared、Alma 或 sing-box。
+
+### 提交、未验与风险
+
+| 提交 | 内容 |
+| --- | --- |
+| `c0732d2` | refactor(metrics): replace simulated quotas and resource figures with reported CLI usage |
+| `761b6f0` | fix(hub): isolate CLI scheduling and restored tasks from demo seeds |
+| `85cccd4` | feat(web): filter providers by hub mode and guide the first dispatch |
+| 本文档提交 | docs: document real-only behavior and verification |
+
+- 本轮真实模型只调用 OpenCode 一次。Codex、Antigravity 和多轮续跑使用本地 CLI fixture 回归。浏览器验收为自动测量，未做真机软键盘和人工设计复核。
+- v1 任务文件没有记录零值来源，读取时保留正数并隐藏无法确认的 0。新写入的 v2 保留明确上报的 0，旧版服务无法读取 v2。升级前如需回退，应保留原数据和对应工作区。未启用的真实 CLI 历史只读，历史模拟文件只在 Demo 恢复，均未删除。
+- 配额只累计本 Hub 已收到并保存或正在处理的 CLI 报告，不推断账户上限、费用或外部调用量。tok/s 含 CLI 启动与工具耗时。Web 和 server 需配套升级，设置接口按当前 `resources.enabled` 键集提交。下一步可在独立预览中人工复核后由维护者决定部署。
