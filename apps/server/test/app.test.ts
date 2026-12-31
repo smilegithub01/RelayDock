@@ -152,3 +152,23 @@ test('credentials pasted in prompts or steer cannot enter cards or the event str
   }
   assert.equal(store.cursor, start)
 })
+
+test('Antigravity is a filterable mock seed and a required settings switch', async () => {
+  const { store, request } = setup()
+  const { resources, tasks } = store.overview()
+  assert.deepEqual(Object.keys(resources.providerQuotas).sort(), [...providers].sort())
+  assert.equal(resources.providerQuotas.antigravity.executor, 'mock')
+  const seeds = tasks.filter(task => task.provider === 'antigravity')
+  assert.ok(seeds.length)
+  assert.deepEqual(await (await request('tasks?provider=antigravity')).json(), seeds)
+  const enabled = Object.fromEntries(providers.map(key => [key, true]))
+  const config = { maxSlots: 6, sessionBudgetUsd: 20, enabled }
+  const input = { provider: 'antigravity', taskType: 'coding', prompt: 'Test' }
+  const task: TaskCardState = await (await request('tasks/dispatch', input)).json()
+  assert.equal(task.executor, 'mock')
+  enabled.antigravity = false
+  assert.equal((await request('settings', config)).status, 200)
+  assert.equal((await request('tasks/dispatch', input)).status, 409)
+  Reflect.deleteProperty(enabled, 'antigravity')
+  assert.equal((await request('settings', config)).status, 400)
+})

@@ -15,11 +15,15 @@ const nav = [
   { path: '/settings', name: 'Settings', icon: Settings2 },
 ]
 
+function hasCli(overview?: Overview) {
+  return overview && providers.some(p => overview.resources.providerQuotas[p].executor !== 'mock')
+}
+
 function Sidebar({ overview, connection, close }: { overview?: Overview; connection: Connection; close: () => void }) {
   const [params] = useSearchParams()
   const { pathname } = useLocation()
   const tasks = overview?.tasks ?? []
-  const live = overview?.resources.providerQuotas.codex.executor === 'codex'
+  const live = hasCli(overview)
   const filter = params.get('provider')
   const queue = params.get('status') === 'queued'
   return <aside className="navigation" onClick={event => {
@@ -31,7 +35,7 @@ function Sidebar({ overview, connection, close }: { overview?: Overview; connect
       </Link>
       <button className="mobile-toggle" onClick={close} aria-label="Close menu"><X size={16}/></button>
     </div>
-    <small className="phase">{live ? 'Phase 2a · Codex CLI' : 'Phase 1 · MVP'}</small>
+    <small className="phase">{live ? 'Phase 2b · CLI' : 'Phase 1 · MVP'}</small>
     <Link to="/#dispatch" className="button launch" onClick={() =>
       requestAnimationFrame(() => document.getElementById('dispatch')?.focus())}><Plus size={16}/>Dispatch Task</Link>
     <nav>
@@ -57,7 +61,7 @@ function Sidebar({ overview, connection, close }: { overview?: Overview; connect
       <i className={'dot ' + connection}/>Local Node · {connection === 'Live' ? 'Online' : connection}
     </div>
     <Link to="/settings" className="operator row gap-2">
-      <CircleUserRound size={26}/><div>Local operator<small>{live ? 'Codex CLI enabled' : 'Mock workspace'}</small></div>
+      <CircleUserRound size={26}/><div>Local operator<small>{live ? 'CLI enabled' : 'Mock workspace'}</small></div>
     </Link>
   </aside>
 }
@@ -99,7 +103,7 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
         }}/><kbd>⌘K</kbd>
     </label>
     {overview && <span className="rate row gap-2"><i className="dot"/>{overview.resources.global.activeSlots} Running · {rate} tok/s</span>}
-    <span className="hub row gap-2"><Server size={14}/>{overview?.resources.providerQuotas.codex.executor === 'codex' ? 'Codex CLI' : 'Mock Hub'}</span>
+    <span className="hub row gap-2"><Server size={14}/>{hasCli(overview) ? 'CLI Hub' : 'Mock Hub'}</span>
     <button className="bell" aria-label="Review notifications" aria-expanded={show} onClick={() => setShow(!show)}>
       <Bell size={17}/>{pending.length > 0 && <i className="dot"/>}
     </button>

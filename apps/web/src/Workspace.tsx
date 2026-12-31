@@ -30,12 +30,12 @@ export function Quotas({ overview }: { overview: Overview }) {
       {providers.map(provider => {
         const quota = providerQuotas[provider]
         const tasks = overview.tasks.filter(task => task.provider === provider && task.executor === quota.executor)
-        if (quota.executor === 'codex') return <Panel key={provider}>
-          <h2 className="row gap-2"><ProviderIcon provider={provider}/>Codex CLI
+        if (quota.executor !== 'mock') return <Panel key={provider}>
+          <h2 className="row gap-2"><ProviderIcon provider={provider}/>{providerNames[provider]} CLI
             <small className="ml-auto">{quota.online ? 'Enabled' : 'Off'}</small>
           </h2>
           <p className="mt-5 mb-2">{quota.usedTokens.toLocaleString()} tokens this session</p>
-          <small>Input and output tokens reported by Codex. No billing data.</small>
+          <small>Input and output tokens reported by {providerNames[provider]}. No billing data.</small>
           {tasks.map(({ id, metrics, title }) => 'input_tokens' in metrics && <p className="row justify-between gap-3 mt-2" key={id}>
             <span>{title}</span><span>{(metrics.input_tokens + metrics.output_tokens).toLocaleString()}</span>
           </p>)}
@@ -84,11 +84,12 @@ export function Settings({ resources }: { resources: ResourceSnapshot }) {
   }}>
     <Panel>
       <h2>Adapters</h2>
-      <p className="muted mt-2 mb-5">{resources.providerQuotas.codex.executor === 'codex'
-        ? 'Codex runs local commands without sandboxing. Other providers are simulated.'
+      <p className="muted mt-2 mb-5">{providers.some(p => resources.providerQuotas[p].executor !== 'mock')
+        ? 'CLI adapters can run local commands with the server account’s permissions.'
         : 'All providers run through MockAdapter.'} Switch a provider off to block new work. Running tasks can finish.</p>
       {providers.map(key => <label key={key} className="row gap-3 switch">
         <ProviderIcon provider={key}/>{providerNames[key]}
+        <small>{resources.providerQuotas[key].executor === 'mock' ? 'Demo' : 'CLI'}</small>
         <input type="checkbox" role="switch" className="ml-auto" checked={config.enabled[key]}
           onChange={e => setDraft({ ...config, enabled: { ...config.enabled, [key]: e.target.checked } })}/>
       </label>)}

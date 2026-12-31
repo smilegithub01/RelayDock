@@ -1,9 +1,11 @@
 
-export const providers = ['claude_code', 'opencode', 'codex', 'ollama', 'mock'] as const
+export const cliProviders = ['opencode', 'codex', 'antigravity'] as const
+export const providers = ['claude_code', ...cliProviders, 'ollama', 'mock'] as const
 export const statuses = ['queued', 'running', 'streaming', 'building', 'needs_review', 'completed', 'failed', 'stopped'] as const
 export const taskTypes = ['coding', 'streaming_doc', 'building', 'review', 'audit', 'general'] as const
 export const actions = ['pause', 'resume', 'stop', 'approve', 'reject'] as const
 
+export type CliProvider = typeof cliProviders[number]
 export type AgentProvider = typeof providers[number]
 export type TaskStatus = typeof statuses[number]
 export type TaskType = typeof taskTypes[number]
@@ -51,7 +53,7 @@ export interface TaskCardState {
   id: string;
   title: string;
   provider: AgentProvider;
-  executor: 'mock' | 'codex';
+  executor: 'mock' | CliProvider;
   taskType: TaskType;
   status: TaskStatus;
   stepCurrent: number;
@@ -84,7 +86,7 @@ export interface ResourceSnapshot {
     sessionBudgetUsd: number;
   };
   providerQuotas: Record<AgentProvider, MockQuota | {
-    executor: 'codex';
+    executor: CliProvider;
     usedTokens: number;
     online: boolean;
   }>;

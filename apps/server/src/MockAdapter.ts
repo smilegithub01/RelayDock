@@ -37,7 +37,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   private readonly runs = new Map<string, Run>()
   private clock = 0
   private settings: HubSettings = {
-    enabled: { claude_code: true, opencode: true, codex: true, ollama: true, mock: true },
+    enabled: { claude_code: true, opencode: true, codex: true, antigravity: true, ollama: true, mock: true },
     maxSlots: 6, sessionBudgetUsd: 20
   }
   private readonly quotas: Record<AgentProvider, MockQuota>
@@ -49,6 +49,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     })
     this.quotas = {
       claude_code: quota(84620, 120000), opencode: quota(44210, 100000),
+      antigravity: quota(9600, 60000),
       codex: quota(38100, 80000), ollama: quota(24000, 160000), mock: quota(0, 100000)
     }
   }
@@ -65,7 +66,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       ['Refactor auth middleware', 'claude_code', 'coding', 3, 'src/auth/session.ts'],
       ['Generate API reference', 'codex', 'streaming_doc', 2, 'docs/api.md'],
       ['Build production bundle', 'opencode', 'building', 3, 'vite.config.ts'],
-      ['Review payment flow', 'claude_code', 'review', 4, 'src/billing/checkout.ts'],
+      ['Review payment flow', 'antigravity', 'review', 4, 'src/billing/checkout.ts'],
       ['Index workspace files', 'ollama', 'general', 0, 'src/workspace/index.ts'],
       ['Audit dependencies', 'codex', 'audit', 5, 'src/audit.ts']
     ] as const

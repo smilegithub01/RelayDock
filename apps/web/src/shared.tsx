@@ -5,7 +5,7 @@ import type { AgentProvider, TaskCardState, TaskStatus, TaskType } from '@relayd
 import { resolveBotState } from '@relaydock/protocol'
 
 export const providerNames: Record<AgentProvider, string> = {
-  claude_code: 'Claude Code', opencode: 'OpenCode', codex: 'Codex', ollama: 'Local Ollama', mock: 'Mock'
+  claude_code: 'Claude Code', opencode: 'OpenCode', codex: 'Codex', antigravity: 'Antigravity', ollama: 'Local Ollama', mock: 'Mock'
 }
 export const typeNames: Record<TaskType, string> = {
   coding: 'Coding', streaming_doc: 'Documentation', building: 'Build',
@@ -41,6 +41,8 @@ export function ProviderIcon({ provider }: { provider: AgentProvider }) {
     {provider === 'codex' && <g stroke="#7db7ff" strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round">
       <path d="m12 2 9 5v10l-9 5-9-5V7Z"/><path d="m8 9 3 3-3 3m5 0h3"/>
     </g>}
+    {provider === 'antigravity' && <path stroke="#89d6cd" strokeWidth="2.4" strokeLinecap="round"
+      d="M3 19C8 19 8 5 12 5S16 19 21 19M9 15Q12 12 15 15"/>}
     {provider === 'ollama' && <g stroke="#d3d7e1" strokeWidth="1.7" strokeLinecap="round">
       <path d="M6 10Q2 0 6 2L10 8H14L18 2Q22 0 18 10Q23 20 12 22Q1 20 6 10Z"/>
       <path d="M9 13h.2m5.6 0h.2M10 18q2-4 4 0"/>
