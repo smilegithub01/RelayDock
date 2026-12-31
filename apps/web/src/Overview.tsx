@@ -3,7 +3,7 @@ import type { LucideIcon } from 'lucide-react'
 import { ArrowRight, ArrowUp, Boxes, Coins, Cpu, SlidersHorizontal, Terminal, Zap } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
-import { providers, statuses, taskTypes } from '@relaydock/protocol'
+import { awaitingFollowUp, providers, statuses, taskTypes, turnIndex } from '@relaydock/protocol'
 import type { AgentProvider, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
 import { api } from './feed'
 import { Bot } from './Bot'
@@ -47,8 +47,9 @@ function Card({ task, now, live }: { task: TaskCardState; now: string; live: boo
   const path = '/tasks/' + task.id
   return <motion.article layoutId={task.id} data-bot={botKey(task)} className="panel task-card">
     <Link to={path} className="card-link" aria-label={task.title}>
-      <span className="row gap-2 provider"><ProviderIcon provider={task.provider}/>{providerNames[task.provider]}
-        {live && <small>{task.executor !== 'mock' ? 'CLI' : 'Demo'}</small>}</span>
+      <span className="row flex-wrap gap-2 provider"><ProviderIcon provider={task.provider}/>{providerNames[task.provider]}
+        {live && <small>{task.executor !== 'mock' ? 'CLI' : 'Demo'}</small>}
+        <small className="ml-auto">Turn {turnIndex(task)}</small></span>
       <div className="card-center">
         <div className="min-w-0">
           <h3>{task.title}</h3>
@@ -73,7 +74,8 @@ function Card({ task, now, live }: { task: TaskCardState; now: string; live: boo
             await api.dispatch({ provider: task.provider, prompt: task.title, taskType: task.taskType })
             return 'Dispatched again'
           }
-          await api.act(task.id, { action: review ? 'approve' : 'stop' })
+          if (awaitingFollowUp(task)) await api.steer(task.id, { cancel: task.pending.map(item => item.id) })
+          else await api.act(task.id, { action: review ? 'approve' : 'stop' })
           return ''
         })}>{closed ? live && task.executor === 'mock' ? 'Run via CLI' : 'Rerun' : review ? 'Accept' : status === 'queued' ? 'Cancel' : 'Stop'}</button>
         <Link className="button" to={path + (closed ? '?tab=logs' : '')}>{closed ? 'View logs' : review ? 'Review' : 'View'}</Link>
