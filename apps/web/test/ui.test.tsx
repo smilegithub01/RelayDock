@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import { App } from '../src/App.js'
+import { api } from '../src/feed.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
@@ -11,7 +14,7 @@ import { LogList, Logs } from '../src/Logs.js'
 import { Overview } from '../src/Overview.js'
 import { Quotas, Settings } from '../src/Workspace.js'
 
-const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true })
+const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true, url: 'http://localhost' })
 const { window } = dom
 Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true })
 Object.defineProperty(window.HTMLElement.prototype, 'offsetHeight', {
@@ -71,4 +74,40 @@ test('virtual rows stay bounded at full log capacity', async t => {
   const count = container.querySelectorAll('.log-row').length
   t.diagnostic(`${count} mounted of ${logs.length} at 320px simulated viewport height`)
   assert.ok(count > 0 && count < 40)
+})
+
+test('401 locks the dashboard, login restores snapshots, POST and encoded EventSource access', async t => {
+  const token = randomUUID() + '+/='
+  const { app } = createApp(undefined, { RELAYDOCK_TOKEN: token })
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  let stream = ''
+  class Source extends EventTarget {
+    constructor(url: string) { super(); stream = url }
+    close() { stream = '' }
+  }
+  Object.defineProperty(globalThis, 'EventSource', { configurable: true, value: Source })
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
+  t.after(async () => {
+    await act(() => root.unmount())
+    Reflect.deleteProperty(globalThis, 'EventSource')
+    window.localStorage.clear()
+  })
+  await act(() => root.render(<MemoryRouter><App/></MemoryRouter>))
+  for (const value of [randomUUID(), token]) {
+    const field = container.querySelector<HTMLInputElement>('input[type=password]')!
+    assert.ok(field)
+    field.value = value
+    await act(() => { field.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
+  }
+  assert.equal(window.localStorage.getItem('relaydock.access'), token)
+  assert.equal(new URL(stream, window.location.href).searchParams.get('token'), token)
+  assert.ok(container.querySelector('.dispatch'))
+  assert.equal((await api.dispatch({ provider: 'mock', taskType: 'general', prompt: 'Test' })).status, 'queued')
+  window.localStorage.clear()
+  await act(async () => {
+    await assert.rejects(api.act('t_106', { action: 'stop' }), { status: 401 })
+  })
+  assert.ok(container.querySelector('input[type=password]'))
+  assert.equal(stream, '')
 })
