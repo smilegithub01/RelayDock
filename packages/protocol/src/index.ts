@@ -1,9 +1,11 @@
 
-export const providers = ['claude_code', 'opencode', 'codex', 'ollama', 'mock'] as const
+export const cliProviders = ['opencode', 'codex', 'antigravity'] as const
+export const providers = ['claude_code', ...cliProviders, 'ollama', 'mock'] as const
 export const statuses = ['queued', 'running', 'streaming', 'building', 'needs_review', 'completed', 'failed', 'stopped'] as const
 export const taskTypes = ['coding', 'streaming_doc', 'building', 'review', 'audit', 'general'] as const
 export const actions = ['pause', 'resume', 'stop', 'approve', 'reject'] as const
 
+export type CliProvider = typeof cliProviders[number]
 export type AgentProvider = typeof providers[number]
 export type TaskStatus = typeof statuses[number]
 export type TaskType = typeof taskTypes[number]
@@ -34,25 +36,42 @@ export interface DiffHunk {
   patch: string;
 }
 
+export interface MockMetrics {
+  tok_per_sec: number;
+  ctx_pct: number;
+  cost_usd: number;
+  ram_mb: number;
+}
+
+export interface TokenMetrics {
+  tok_per_sec: number;
+  input_tokens: number;
+  output_tokens: number;
+}
+
 export interface TaskCardState {
   id: string;
   title: string;
   provider: AgentProvider;
+  executor: 'mock' | CliProvider;
   taskType: TaskType;
   status: TaskStatus;
   stepCurrent: number;
   stepTotal: number;
   stepLabel?: string;
   createdAt?: string;
-  metrics: {
-    tok_per_sec: number;
-    ctx_pct: number;
-    cost_usd: number;
-    ram_mb: number;
-  };
+  metrics: MockMetrics | TokenMetrics;
   recentLogs: string[]; // 仅保留最近 2 行摘要供卡片展示
   paused?: boolean;
   updatedAt: string;
+}
+
+export interface MockQuota {
+  executor: 'mock';
+  usedTokens: number;
+  dailyLimitTokens: number;
+  resetAt: string;
+  online: boolean;
 }
 
 export interface ResourceSnapshot {
@@ -66,10 +85,9 @@ export interface ResourceSnapshot {
     sessionCostUsd: number;
     sessionBudgetUsd: number;
   };
-  providerQuotas: Record<AgentProvider, {
+  providerQuotas: Record<AgentProvider, MockQuota | {
+    executor: CliProvider;
     usedTokens: number;
-    dailyLimitTokens: number;
-    resetAt: string;
     online: boolean;
   }>;
   taskMetrics: Record<string, TaskCardState['metrics']>;

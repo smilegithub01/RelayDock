@@ -1,0 +1,46 @@
+import { CliAdapter } from './CliAdapter.js'
+import { isObject } from './cliProcess.js'
+import type { CliDriver, CliUpdate } from './cliProcess.js'
+
+function read(event: Record<string, unknown>): CliUpdate | undefined {
+  if (event.type === 'thread.started' && typeof event.thread_id === 'string') return { session: event.thread_id }
+  if (event.type === 'turn.completed') {
+    const usage = isObject(event.usage) ? event.usage : {}
+    return { completed: true, usage: { input: usage.input_tokens, output: usage.output_tokens } }
+  }
+  if (event.type === 'error' || event.type === 'turn.failed') {
+    const message = isObject(event.error) ? event.error.message : event.message
+    return {
+      failure: event.type === 'turn.failed' ? 'Codex turn failed' : undefined,
+      diagnostic: typeof message === 'string' ? message : undefined
+    }
+  }
+  const item = event.item
+  if (!isObject(item) || (event.type !== 'item.started' && event.type !== 'item.completed')) return
+  if (event.type === 'item.completed') {
+    if (item.type === 'agent_message' && typeof item.text === 'string') return { log: item.text }
+    if (item.type === 'error' && typeof item.message === 'string') return { diagnostic: item.message }
+  }
+  if (item.type !== 'command_execution' || typeof item.id !== 'string') return
+  const ok = item.exit_code === 0 || (item.exit_code == null && item.status === 'completed')
+  return { tool: {
+    id: item.id, name: 'Shell', status: event.type === 'item.started' ? 'running' : ok ? 'ok' : 'error',
+    input: typeof item.command === 'string' ? item.command : undefined,
+    output: typeof item.aggregated_output === 'string' ? item.aggregated_output : undefined
+  } }
+}
+
+export const codexDriver: CliDriver = {
+  provider: 'codex', command: 'codex', name: 'Codex',
+  turn(prompt, session) {
+    const flags = ['--json', '--dangerously-bypass-approvals-and-sandbox', '--']
+    const args = session ? ['exec', 'resume', ...flags, session, '-'] : ['exec', ...flags, '-']
+    return { args, stdin: prompt, read }
+  }
+}
+
+export class CodexAdapter extends CliAdapter {
+  constructor(env: NodeJS.ProcessEnv, refresh: () => void) {
+    super(codexDriver, env, refresh)
+  }
+}

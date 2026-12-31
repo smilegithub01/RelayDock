@@ -77,3 +77,80 @@ test "$local_sha" = "$remote_sha" && test -z "$(git status --porcelain)" && echo
 
 - 无真实 CLI、模型、费用或持久化，重启丢失会话。内存有界窗口为 2048 个事件、全局及每任务各 2000 行日志、每任务 60 个资源点。任务清单本身随本次会话派发次数增长。
 - 请小莲在浏览器以 1280px、390px 打开总览和任务详情，核对横向溢出、长标题换行、卡片对齐、六种动画、移动边栏及转场。仓库中的 JPG 是设计输入，不能作为运行截图。未合并 main、未创建 PR、未对外部署。
+
+## Phase 2a · Codex 真实执行器与访问令牌
+
+**结论**　Oracle 上真实 Codex 任务已完成，文件、日志、工具、补丁和用量相互吻合。四项工程检查均退出 0，26/26 测试通过。实现已推送到 `feat/phase2-codex-adapter`。未部署、未重启演示、未合并 main、未开 PR、未改仓库设置。视觉未验，交小莲复核。
+
+### Done Checks
+
+| # | 结果 | 证据 |
+| --- | --- | --- |
+| 1 | 通过 | `apps/server/src/CodexAdapter.ts` 实现 AgentAdapter。仅 `RELAYDOCK_CODEX=1` 注册。协议的 executor 区分任务归属，种子 t_105 的暂停仍由 MockAdapter 处理。无开关的独立实例实测全 Mock 启动提示和 overview 200。 |
+| 2 | 通过 | 每个任务在独占目录 git init，spawn 使用 argv、shell 关闭、prompt 经 stdin。测试逐字核对含单双引号、分号、命令替换的文本，检查未生成注入文件。CLI、Git 子环境剔除 RelayDock 变量。 |
+| 3 | 通过 | 先在临时空 Git 仓库用 codex-cli 0.180.0 实跑一次 printf hi。确认 thread.started 的 thread_id、item.completed 的 agent_message.text、同一 item.id 的 command_execution 开始和结束、aggregated_output、exit_code 与 turn.completed.usage。映射对未知事件及无效 JSON 容错。每轮通过独立 Git 索引抓取含新增文件的 Diff，工具输入和输出预览上限分别为 512 和 1024 字符，非零退出保留末尾 4096 字符诊断。 |
+| 4 | 通过 | fixture 的独立子进程每 15ms 写心跳。断言 SIGSTOP 后心跳冻结，SIGCONT 后恢复，Stop 后停止写入。运行中 Steer 排队，验证 resume 收到原线程 ID，待审修订仍写同一文件。review 类型进入 needs_review，approve → completed，reject → stopped。非法动作返回 409。 |
+| 5 | 通过 | 默认两个槽位及单槽 FIFO、排队取消、暂停保留槽位、空位自动开工均有测试。默认 30 分钟，测试设为 1000ms 后观察到 failed、timeout 日志及心跳停止。跨轮累计，排队与人工待审不计时。 |
+| 6 | 通过 | 门禁在解析请求体之前覆盖 /api/*。实测未授权 REST 和 SSE 均 401，普通接口仅传查询令牌仍 401，SSE 查询令牌 200。jsdom 覆盖错令牌、重新登录、localStorage、自动携带 Bearer 和编码后的 SSE 查询参数。代理上游不可用时日志只含脱敏标记。误粘贴访问令牌到任务或 Steer 会在写入事件前被拒绝。 |
+| 7 | 通过 | 14 项原测试及 12 项新增测试通过。包含 CLI 缺失、非零退出、模拟 429 立即终止。pnpm typecheck、pnpm lint、pnpm test、pnpm build 均为 0。下方记录红线检查范围。 |
+| 8 | 通过 | 在 8799 后端和 4199 preview 上用临时令牌和真实 CLI 通过 curl 完成任务，证据见下。真实请求未遇到 429。 |
+| 9 | 通过 | README 新增环境变量、隔离端口启动、令牌配置、安全边界、Pirten 测试数据限制与控制动作说明，本节追加实测结果。 |
+| 10 | 通过 | 小步 conventional commits。实现提交 `bf8c5182f4c0094e445268d2971fcdfaae37ca59` 推送后已用 git ls-remote 核对一致。含本报告的末次提交 SHA 和工作区状态见最终交付消息，复核命令见下。 |
+
+### Oracle 实测证据
+
+- Node 26.15.1、pnpm 12.31.0。为保护正在提供预览的 dist，在仓库执行类型检查、lint 和测试，使用相同受版本管理的源码及锁文件在独立目录离线安装依赖并执行 `pnpm build`。真实冒烟使用构建版服务。8787、4173、cloudflared 的原 PID 分别为 1182718、1183233、1182842，未做启停操作。自启的 8799 和 4199 实例均已关闭。
+- 真实请求为新建并读回一行练习文本。dispatch 201，任务 `t_e0660200-3cf7-415c-ac66-95dbe20e6121` 从 running 到 completed。工作区 `/tmp/relaydock-checks.IqAOd2wr/workspaces/t_e0660200-3cf7-415c-ac66-95dbe20e6121/` 中的 hello.txt 实读为 `Hello RelayDock` 加换行。此路径为临时验收证据，系统清理临时目录后可能失效。
+- detail 含 2 条日志、1 次 Shell 调用且结果 ok、hello.txt 的补丁 +1 / −0。overview 的 Codex usedTokens 从 0 增至 17,329，等于 17,268 输入加 61 输出。未重复计入已缓存输入。CLI 未报告的成本、RAM、上下文比例和每日额度没有用模拟值补齐。
+- 通过 preview 代理用 Last-Event-ID 尾号 129 补发，第一条尾号 130，覆盖 task.state、task.step、task.log、task.tool、task.diff、metrics.snapshot 六类事件。过期游标收到 reset。另派发 Mock 任务，pause、steer、resume、stop 均 200。真实 CLI 的暂停、续跑、超时与失败边界由假脚本验证，未额外消耗真实模型调用。
+- grep 在 apps 和 packages 的源码、测试及包声明中检查 any、TS 检查绕过、禁用 lint、Monaco，在 apps 检查重复协议定义和 shell 执行，在 Web 源码、测试、构建产物检查 Vite 密钥变量与凭证字面量，均 0 命中。Web 的服务端联调测试仅动态生成随机令牌。前端运行源码及产物无服务端令牌变量，冒烟令牌也未出现在进程输出或前端产物中。
+
+### 风险与交接
+
+- 运行账号有本机执行权限，工作目录无法提供强沙箱隔离。只允许测试数据。公网入口需先开启令牌、HTTPS 及查询参数日志脱敏，未设令牌时严禁将服务接入公开隧道。单令牌持有者具有相同权限。
+- 进程退出后内存状态丢失，工作区仍在磁盘上。审阅或拒绝不会回滚已执行命令。Git 补丁采集 stdout 上限为每轮 4 MiB，超出会报告快照失败。暂停的运行任务继续占槽并计入超时。
+- 无现成浏览器，未额外安装。jsdom 已验证六种机器人、总览、详情三栏及令牌交互。请小莲在 1280px 和 390px 检查长标题、登录框、卡片对齐、CLI 用量显示与详情横向溢出。
+
+```bash
+git rev-parse HEAD
+git ls-remote origin refs/heads/feat/phase2-codex-adapter
+git status --porcelain
+```
+
+## Phase 2b · Antigravity 与 OpenCode（2026-12-31，Oracle）
+
+**结论**　[任务卡](docs/phase2b-job-card.md) 8 项通过。两条真实任务均完成建文件和读回，详情、配额和 SSE 补发一致。没有真实 429、额度阻塞或待补的登录步骤。基线为 Phase 2a 的 `e022597`，沿用 `feat/phase2-codex-adapter`。未合并 main、未开 PR、未变更仓库设置。
+
+### 逐项验收
+
+| 项 | 结果与证据 |
+| --- | --- |
+| 1 · 协议 | 通过。`packages/protocol` 导出三种 CLI 和包含 Antigravity 的六种 provider，任务和配额通过 executor 区分执行器。MockAdapter 增加配额并将原待审种子分配给 Antigravity，保留六种机器人。设置接口要求六个布尔值，漏项返回 400，禁用后派发返回 409。边栏、筛选、派发、详情、配额和设置同步。 |
+| 2 · 进程层 | 通过。`CliAdapter`、`CliProcess` 和 `CliWorkspace` 共用排队、超时、进程树信号、逐轮独立索引 Git Diff 和用量投影。每个任务新建私有 Git 目录。spawn 固定命令和 argv，shell 关闭，Codex 保留 stdin。子进程环境剔除 RELAYDOCK 与 Git 覆盖变量。原 26 项测试继续通过。 |
+| 3 · Antigravity | 通过。`RELAYDOCK_ANTIGRAVITY=1`，可选 `RELAYDOCK_ANTIGRAVITY_MODEL`。先在空 Git 目录用 agy 1.6.6 创建 probe.txt。实测 init.conversation_id、step_update 中的 ACTIVE / DONE、tool_info.parameters 和 text_delta，以及 result.status=SUCCESS 和 result.usage。用 step_index 合并工具与文本，最终汇总只记一次。Steer 携带 `--conversation`。 |
+| 4 · OpenCode | 通过。`RELAYDOCK_OPENCODE=1`，可选 `RELAYDOCK_OPENCODE_MODEL`。实测 v2.6.7 的 run --help 和极小建文件任务。JSON 流用 sessionID、tool_use.part.state 和 text.part.text。按 step_finish 的 part.id 去重累加，tool-calls 后等待最终 stop。Steer 携带 `--session`。免登录实测见下。 |
+| 5 · 并存 | 通过。独立开关、默认每路 2 个槽和 30 分钟执行预算，另受全局槽位控制。启动逐个报告真实或 Mock。单开 Antigravity 与三路全开均实际启动过。三个 fixture 并发，模拟 tick 后 Codex、Antigravity、OpenCode 各保留 20、14、35 tokens。关闭一路只阻止该路新开工，单个剩余全局槽不会被两路同时占用。 |
+| 6 · 测试 | 通过。Node 26.15.1、pnpm 12.31.0，typecheck、lint、test、build 退出码均为 0，33/33 通过。两套新 fixture 覆盖字面 argv、会话续跑、审阅、映射、暂停恢复、停止、失败、缺失用量、流中断和模拟 429。另测错误信息脱敏和跨执行器调度。红线 grep 结果见下。 |
+| 7 · 真实冒烟 | 通过。两个新执行器均返回 dispatch 201 和 completed。实际文件、日志、工具、补丁、真实用量和六类 SSE 事件均核对，详见下表。 |
+| 8 · 交付 | 通过。已提交任务卡，按实测更新旧额度和安装状态。README 包含执行器矩阵、鉴权、安全边界、模型与并发参数。实现分步提交 `e6c3d26`、`76d8c49`、`282c497`、`379b474`。代码推送后 ls-remote 与本地均为 `379b4740f66c0a2fdc3cd3e338ca4f7ad43c0848`。含本报告的最后一次推送 SHA 和工作区状态以交付消息为准。 |
+
+### 真实任务与鉴权
+
+两次均经本机 4199 preview 代理访问 8799，使用临时环境变量令牌。未授权 overview 返回 401。任务仅要求在当前目录写入 `hello.txt`，内容为 `Hello RelayDock` 加换行，读回并简短回复。两个文件均逐字节核对。临时证据路径为 `/tmp/relaydock-2b.RKGUps/workspaces/<任务 ID>/hello.txt`，系统清理临时文件后可能失效。
+
+| 执行器与任务 ID | 状态、日志和工具 | 文件补丁 | 输入 + 输出 = usedTokens 增量 |
+| --- | --- | --- | --- |
+| Antigravity · `t_46e18a39-15e8-4c7b-8561-e002ecc7cd65` | completed，1 行，write_file、read_file 均 ok | hello.txt +1 / −0 | 24,317 + 441 = 24,758 |
+| OpenCode · `t_583f4707-4792-4d80-86f7-d3b798499750` | completed，1 行，write、read、shell 均 ok | hello.txt +1 / −0 | 4,507 + 272 = 4,779 |
+
+- 每个成功任务分别从本次服务的 0 开始累计。未另加 cache、reasoning 或 thinking。CLI 未提供的用量字段保留 0。两次 Last-Event-ID 补发均从游标尾号 108 后的 109 开始，捕获 task.state、task.step、task.log、task.tool、task.diff 和 metrics.snapshot。
+- agy 直接探针成功。首次服务脚本精简了登录环境，鉴权失败，未产生工具调用，报告用量为 0。恢复原登录会话环境后同一账号完成任务。未更换凭证，未遇到额度限制。服务运行需保留登录会话和钥匙串访问，未单独验证是哪一个会话变量导致差异。
+- 初始 PATH 下 `which opencode` 无结果。检查已有进程的可执行文件发现用户级 `~/.opencode/bin/opencode`，加入 PATH 后版本为 v2.6.7，未重装。仅在独立 XDG 配置、数据、状态与缓存目录中运行探针和 OpenCode 冒烟，`opencode auth list --standalone` 返回 No authenticated integrations。未借用 uqms 或其他项目 Key。
+- `opencode models --standalone` 列出 opencode 下的 big-pickle、deepseek-v4.1-flash-free、flint-v1.1-free、hy4-flash-free、iceman-free、mimo-v2.6-flash-free、muse-ember-1.1-free、nemotron-3.5-lightning-free、nemotron-3.5-super-vl-free、subq-savant-1.4-free。只验证了 `opencode/deepseek-v4.1-flash-free`。目录和可用性以运行时为准。
+
+### 回归、视觉与边界
+
+- 在仓库运行 `pnpm typecheck`、`pnpm lint` 和 `pnpm test`。为保护演示 dist，将相同源码、配置及锁文件同步到独立目录，离线冻结安装依赖并运行 `pnpm build`。真实冒烟使用构建版。8799 和 4199 自启实例均已关闭。演示 8787、4173 和 cloudflared 维持原 PID 1182718、1183233、1182842，未启停已有 agy 和 OpenCode 进程。
+- grep 检查 apps、packages 源码及测试的 any、TS 检查绕过、禁用 lint、Monaco，包声明中的 Monaco，应用内重复协议类型与状态映射、服务端 shell 拼接，Web 源码、测试、配置及构建产物中的凭证字面量与 VITE 密钥变量。各组均 0 命中。运行版 Web 未含服务端令牌变量，冒烟令牌未出现在服务输出或 API 数据中。
+- 使用本机已有的 Chromium 161 和 Playwright，在独立预览上用 Mock 种子和 Antigravity fixture 检查总览、详情、配额和设置。1280px 总览与详情均为三列，390px 均为单列。页面实际滚动宽度分别为 1280 和 390，检测的卡片、标题和主要面板没有横向溢出或卡片重叠。六种 SVG 状态的颜色变量和运行中的动画均验证，筛选和派发可选 Antigravity，设置有六个开关。机器检查不替代小莲的设计复核。
+- 使用 agy 的 `--no-server` 和 OpenCode 的 `--standalone` 避免接入共享后台。暂停、停止、超时、Steer 和异常由 fixture 验证，未为这些操作追加真实模型调用。Codex 真实结果沿用 2a，本轮仅做回归。没有真实计费、持久化或强沙箱。启用 CLI 的服务应只处理可信测试任务，设置访问令牌并限制账号权限。下一步由小莲复核两个宽度的视觉效果。

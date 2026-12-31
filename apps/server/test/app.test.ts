@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { eventNames, providers, resolveBotState } from '@relaydock/protocol'
@@ -5,7 +6,7 @@ import type { AgentEvent, HubSettings, TaskCardState, TaskDetail } from '@relayd
 import { createApp } from '../src/app.js'
 
 function setup(capacity?: number) {
-  const hub = createApp(capacity)
+  const hub = createApp(capacity, {})
   const request = (path: string, data?: unknown) => hub.app.request('/api/' + path,
     data ? { method: 'POST', body: JSON.stringify(data), headers: { 'Content-Type': 'application/json' } } : {})
   const dispatch = () => request('tasks/dispatch', { prompt: 'Test', provider: 'mock', taskType: 'coding' })
@@ -15,6 +16,8 @@ function setup(capacity?: number) {
 test('six bots, provider/status filters and a complete snapshot contract', async () => {
   const { store, request, tick } = setup()
   const { tasks, resources } = store.overview()
+  assert.ok(tasks.every(task => task.executor === 'mock' && 'ctx_pct' in task.metrics))
+  assert.equal(resources.providerQuotas.codex.executor, 'mock')
   assert.equal(new Set(tasks.map(t => resolveBotState(t.taskType, t.status))).size, 6)
   const task = tasks.find(t => t.status === 'running')!
   const filtered = await request(`tasks?provider=${task.provider}&status=running`)
@@ -104,4 +107,68 @@ test('SSE header wins over query, replay is exclusive, overflow and restarts sig
     const reset = await app.request('/api/events/stream', { headers: { 'Last-Event-ID': stale } })
     assert.match(await reset.text(), /event: reset/)
   }
+})
+
+test('token gate covers reads, writes and SSE before body validation; query is SSE-only', async () => {
+  const token = randomUUID()
+  const { app } = createApp(undefined, { RELAYDOCK_TOKEN: token })
+  for (const path of ['overview', 'logs', 'tasks', 'tasks/t_106', 'events/stream', 'unknown']) {
+    const response = await app.request('/api/' + path)
+    assert.equal(response.status, 401)
+    assert.ok(!(await response.text()).includes(token))
+    assert.equal((await app.request('/api/' + path, {
+      headers: { Authorization: 'Bearer ' + randomUUID() }
+    })).status, 401)
+  }
+  for (const path of ['settings', 'tasks/dispatch', 'tasks/t_106/steer', 'tasks/t_106/action']) {
+    assert.equal((await app.request('/api/' + path, { method: 'POST', body: 'invalid' })).status, 401)
+  }
+  const headers = { Authorization: 'Bearer ' + token }
+  assert.equal((await app.request('/api/overview?token=' + token)).status, 401)
+  assert.equal((await app.request('/api/overview', { headers })).status, 200)
+  assert.equal((await app.request('/api/events/stream?token=' + randomUUID())).status, 401)
+  for (const response of [
+    await app.request('/api/events/stream?since=stale&token=' + token),
+    await app.request('/api/events/stream?since=stale', { headers })
+  ]) {
+    assert.equal(response.status, 200)
+    assert.match(await response.text(), /event: reset/)
+  }
+})
+
+test('credentials pasted in prompts or steer cannot enter cards or the event stream', async () => {
+  const token = randomUUID()
+  const { app, store } = createApp(undefined, { RELAYDOCK_TOKEN: token })
+  const start = store.cursor
+  for (const [path, data] of [
+    ['dispatch', { provider: 'mock', taskType: 'general', prompt: 'Run ' + token }],
+    ['t_106/steer', { instruction: 'Use ' + token }]
+  ] as const) {
+    const result = await app.request('/api/tasks/' + path, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: JSON.stringify(data)
+    })
+    assert.equal(result.status, 400)
+    assert.ok(!(await result.text()).includes(token))
+  }
+  assert.equal(store.cursor, start)
+})
+
+test('Antigravity is a filterable mock seed and a required settings switch', async () => {
+  const { store, request } = setup()
+  const { resources, tasks } = store.overview()
+  assert.deepEqual(Object.keys(resources.providerQuotas).sort(), [...providers].sort())
+  assert.equal(resources.providerQuotas.antigravity.executor, 'mock')
+  const seeds = tasks.filter(task => task.provider === 'antigravity')
+  assert.ok(seeds.length)
+  assert.deepEqual(await (await request('tasks?provider=antigravity')).json(), seeds)
+  const enabled = Object.fromEntries(providers.map(key => [key, true]))
+  const config = { maxSlots: 6, sessionBudgetUsd: 20, enabled }
+  const input = { provider: 'antigravity', taskType: 'coding', prompt: 'Test' }
+  const task: TaskCardState = await (await request('tasks/dispatch', input)).json()
+  assert.equal(task.executor, 'mock')
+  enabled.antigravity = false
+  assert.equal((await request('settings', config)).status, 200)
+  assert.equal((await request('tasks/dispatch', input)).status, 409)
+  Reflect.deleteProperty(enabled, 'antigravity')
+  assert.equal((await request('settings', config)).status, 400)
 })

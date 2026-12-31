@@ -1,5 +1,22 @@
 import type { AgentEvent, AgentProvider, DispatchInput, HubSettings } from '@relaydock/protocol'
 
+type Outgoing<T> = T extends AgentEvent ? Omit<T, 'id' | 'ts'> : never
+
+export class AdapterEvents {
+  private readonly listeners = new Set<(event: AgentEvent) => void>()
+  private sequence = 0
+
+  subscribe(listener: (event: AgentEvent) => void) {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  protected emit(event: Outgoing<AgentEvent>) {
+    const message = { ...event, id: String(++this.sequence), ts: new Date().toISOString() }
+    for (const listener of this.listeners) listener(message)
+  }
+}
+
 export interface AgentAdapter {
   id: string
   provider: AgentProvider
