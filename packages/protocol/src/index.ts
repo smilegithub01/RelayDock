@@ -17,6 +17,7 @@ export interface TaskTurn {
   status: TaskStatus
   startedAt?: string
   finishedAt?: string
+  outputRate?: number
   usage?: Pick<TokenMetrics, 'input_tokens' | 'output_tokens'>
 }
 
@@ -107,16 +108,25 @@ export interface ResourceSnapshot {
   taskMetrics: Record<string, TokenMetrics>
 }
 
+export interface ReplyBlock {
+  kind: 'reply'
+  turnIndex: number
+  id: string
+  text: string
+}
+export type ConversationBlock = ReplyBlock | { kind: 'tool'; turnIndex: number; id: string }
+
 export type AgentEvent =
   | { id: string; type: 'task.state'; ts: string; payload: TaskCardState }
   | { id: string; type: 'task.step'; ts: string; taskId: string; payload: TaskStep }
   | { id: string; type: 'task.log'; ts: string; taskId: string; turnIndex: number; line: string; stream: 'stdout' | 'stderr' }
+  | { id: string; type: 'task.reply'; ts: string; taskId: string; payload: ReplyBlock }
   | { id: string; type: 'task.tool'; ts: string; taskId: string; payload: ToolCallRecord }
   | { id: string; type: 'task.diff'; ts: string; taskId: string; payload: DiffHunk }
   | { id: string; type: 'metrics.snapshot'; ts: string; payload: ResourceSnapshot };
 
 export const eventNames = [
-  'task.state', 'task.step', 'task.log', 'task.tool', 'task.diff', 'metrics.snapshot'
+  'task.state', 'task.step', 'task.log', 'task.reply', 'task.tool', 'task.diff', 'metrics.snapshot'
 ] as const satisfies readonly AgentEvent['type'][]
 
 export type BotState = 'coder_typing' | 'courier_beam' | 'engineer_wrench' |
@@ -170,6 +180,8 @@ export interface TaskDetail extends LogSnapshot {
   turns: TaskTurn[]
   steps: TaskStep[]
   tools: ToolCallRecord[]
+  blocks?: ConversationBlock[]
+  turnDiffs?: (DiffHunk & { turnIndex: number })[]
   diffs: DiffHunk[]
   history: (TaskCardState['metrics'] & { ts: string })[]
 }
@@ -224,8 +236,26 @@ export function updateDetail(detail: TaskDetail, event: AgentEvent): TaskDetail 
       const i = detail.steps.findIndex(s => s.turnIndex === step.turnIndex && s.index === step.index)
       return { ...detail, steps: i < 0 ? [...detail.steps, step] : detail.steps.with(i, step) }
     }
-    case 'task.diff': return { ...detail, diffs: upsert(detail.diffs, event.payload, 'filePath') }
-    case 'task.tool': return { ...detail, tools: upsert(detail.tools, event.payload, 'id') }
+    case 'task.diff': {
+      const { filePath, additions, deletions, patch } = event.payload
+      const turnIndex = detail.task.turn.index
+      const changes = (detail.turnDiffs ?? []).filter(d => d.turnIndex !== turnIndex || d.filePath !== filePath)
+      return { ...detail, diffs: upsert(detail.diffs, event.payload, 'filePath'),
+        turnDiffs: [...changes, { turnIndex, filePath, additions, deletions, patch }] }
+    }
+    case 'task.reply': case 'task.tool': {
+      // The first event fixes the position. Later snapshots replace the text or
+      // tool state in place, including when a replay crosses an SSE batch.
+      const { id, turnIndex } = event.payload
+      const blocks = detail.blocks ?? []
+      if (event.type === 'task.reply') {
+        const index = blocks.findIndex(b => b.kind === 'reply' && b.id === id && b.turnIndex === turnIndex)
+        return { ...detail, blocks: index < 0 ? [...blocks, event.payload] : blocks.with(index, event.payload) }
+      }
+      const tools = upsert(detail.tools, event.payload, 'id')
+      return { ...detail, tools, blocks: tools.length === detail.tools.length ? blocks :
+        [...blocks, { kind: 'tool', id, turnIndex }] }
+    }
     case 'task.log': return { ...detail, logs: [...detail.logs, event].slice(-logLimit) }
     case 'metrics.snapshot': {
       const metrics = event.payload.taskMetrics[id]
