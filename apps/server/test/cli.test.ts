@@ -286,3 +286,13 @@ test('restart never auto-executes queued work and restores mock review turns', a
   await action(queued, 'resume')
   await until(queued, data => data.task.status === 'completed')
 })
+
+test('duplicate CLI results count once and structured upstream overload stops the fixture without retry', async t => {
+  const { dispatch, resources, until } = await setup(t, ['antigravity'])
+  const done = await until(await dispatch('antigravity', 'duplicate'), data => data.task.status === 'completed')
+  assert.deepEqual(done.turns[0]?.usage, { input_tokens: 11, output_tokens: 3 })
+  const stop = await until(await dispatch('antigravity', 'overload'), data => data.task.status === 'failed')
+  assert.match(stop.logs.at(-1)!.line, /overloaded/)
+  assert.equal(stop.turns.length, 1)
+  assert.equal(resources().providerQuotas.antigravity.usedTokens, 14)
+})

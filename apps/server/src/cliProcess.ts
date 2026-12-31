@@ -83,11 +83,17 @@ export function preview(value: unknown): string | undefined {
 export function diagnostic(error: unknown): string | undefined {
   if (typeof error === 'string') return error
   if (!isObject(error)) return
-  if (error.statusCode === 429 || error.code === 429 || error.status === 429) return 'HTTP 429'
+  for (const code of [error.statusCode, error.code, error.status]) {
+    if (code === 429 || code === '429') return 'HTTP 429'
+    if (code === 503 || code === '503' || code === 'overloaded_error') return 'Upstream overloaded'
+  }
   return typeof error.message === 'string' ? error.message : undefined
 }
 
-const rateLimited = /(?<![.\d])\b429\b|too many requests/i
+function upstreamFailure(text: string) {
+  if (/(?<![.\d])\b429\b|too many requests/i.test(text)) return 'Rate limited (429)'
+  if (/overloaded|over capacity|HTTP(?: \S+)? 503|503 Service Unavailable/i.test(text)) return 'Upstream overloaded'
+}
 
 export class CliProcess {
   constructor(private driver: CliDriver, private model?: string) {}
@@ -109,10 +115,12 @@ export class CliProcess {
     let failure = ''
     let completed = false
 
-    const limit = () => {
-      if (failure === 'Rate limited (429)') return
-      failure = 'Rate limited (429)'
-      this.control('SIGKILL')
+    const stopOnLimit = (text: string) => {
+      const reason = upstreamFailure(text)
+      if (!reason) return false
+      if (failure !== reason) this.control('SIGKILL')
+      failure = reason
+      return true
     }
     lines.on('line', (line: string) => {
       const event = parseEvent(line)
@@ -120,16 +128,18 @@ export class CliProcess {
       const update = read(event)
       if (!update) return
       if (update.diagnostic) {
-        if (rateLimited.test(update.diagnostic)) return limit()
+        if (stopOnLimit(update.diagnostic)) return
         diagnostics = (diagnostics + '\n' + update.diagnostic).slice(-4096)
       }
       if (update.failure) failure = update.failure
+      // Some CLIs repeat the final result. Its usage is already included.
+      if (completed && update.completed) return
       if (update.completed !== undefined) completed = update.completed
       onUpdate(update)
     })
     child.stderr.setEncoding('utf8').on('data', (text: string) => {
       const combined = diagnostics + text
-      if (rateLimited.test(combined)) limit()
+      if (stopOnLimit(combined)) return
       diagnostics = combined.slice(-4096)
     })
     // A failed spawn or early exit can close the pipe before the write completes.

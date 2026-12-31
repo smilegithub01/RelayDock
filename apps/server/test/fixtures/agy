@@ -22,7 +22,10 @@ step(1, 'agent_response', 'DONE', { usage: { input_tokens: 5, output_tokens: 1 }
 const tool = { tool_name: 'write_file', tool_info: { name: 'write_file', parameters: { Path: 'sample.txt' } } }
 step(2, 'tool', 'ACTIVE', tool)
 if (prompt === 'wait') await delay(30000)
-if (prompt === 'limit') {
+if (prompt === 'overload') {
+  emit('result', { result: { status: 'ERROR', error: { status: 503 } } })
+  await delay(30000)
+} else if (prompt === 'limit') {
   emit('result', { result: { status: 'ERROR', error: { code: 429 } } })
   await delay(30000)
 } else if (prompt === 'fail') {
@@ -32,10 +35,12 @@ if (prompt === 'limit') {
   step(2, 'tool', 'DONE', { ...tool, duration_seconds: 0.021 })
   step(3, 'agent_response', 'ACTIVE', { text_delta: resume ? 'Re' : 'O' })
   step(3, 'agent_response', 'DONE', { text_delta: resume ? 'vised' : 'K', usage: { input_tokens: 6, output_tokens: 2 } })
-  if (prompt !== 'partial') emit('result', { result: {
+  const result = { result: {
     conversation_id: session, status: 'SUCCESS', response: resume ? 'Revised' : 'OK\n',
     ...(prompt === 'no usage' ? {} : { usage: {
       input_tokens: 11, output_tokens: 3, thinking_tokens: 1, cache_read_tokens: 4, total_tokens: 14
     } })
-  } })
+  } }
+  if (prompt !== 'partial') emit('result', result)
+  if (prompt === 'duplicate') emit('result', result)
 }
