@@ -4,6 +4,7 @@ import { Link, Route, Routes, useLocation, useMatch } from 'react-router'
 import { accessRequired, connect, saveAccessToken } from './feed'
 import type { Connection, Feed } from './feed'
 import { Detail } from './Detail'
+import { canControl } from './shared'
 import { Logs } from './Logs'
 import { Quotas, Settings } from './Workspace'
 import { Overview } from './Overview'
@@ -50,7 +51,8 @@ export function App() {
       {feed ? <Routes>
         <Route path="/" element={<Overview overview={feed.overview}/>}/>
         <Route path="/tasks/:id" element={task ?
-          <Detail key={task.id} task={task} now={feed.overview.resources.ts} detail={feed.detail?.task.id === id ? feed.detail : undefined}/> :
+          <Detail key={task.id} task={task} now={feed.overview.resources.ts}
+            readOnly={!canControl(task, feed.overview.resources)} detail={feed.detail?.task.id === id ? feed.detail : undefined}/> :
           <p className="empty">Task not found. <Link to="/">Back to overview</Link></p>}/>
         <Route path="/quotas" element={<Quotas overview={feed.overview}/>}/>
         <Route path="/logs" element={feed.globalLogs ?

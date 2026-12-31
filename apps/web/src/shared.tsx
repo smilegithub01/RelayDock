@@ -1,12 +1,21 @@
 import { useState } from 'react'
 import { Box, ChevronDown } from 'lucide-react'
 import type { ReactNode, CSSProperties } from 'react'
-import type { AgentProvider, TaskCardState, TaskStatus, TaskType, TokenMetrics } from '@relaydock/protocol'
-import { resolveBotState } from '@relaydock/protocol'
+import type { AgentProvider, ResourceSnapshot, TaskCardState, TaskStatus, TaskType, TokenMetrics } from '@relaydock/protocol'
+import { providers, resolveBotState } from '@relaydock/protocol'
 
 export const providerNames: Record<AgentProvider, string> = {
   claude_code: 'Claude Code', opencode: 'OpenCode', codex: 'Codex', antigravity: 'Antigravity', ollama: 'Local Ollama', mock: 'Mock'
 }
+export function enabledProviders(resources: ResourceSnapshot) {
+  return providers.filter(provider => resources.enabled[provider])
+}
+
+export function canControl(task: TaskCardState, resources: ResourceSnapshot) {
+  return task.executor === 'mock' ? resources.mode === 'demo'
+    : resources.mode === 'real' && Object.hasOwn(resources.enabled, task.executor)
+}
+
 export const typeNames: Record<TaskType, string> = {
   coding: 'Coding', streaming_doc: 'Documentation', building: 'Build',
   review: 'Review', audit: 'Audit', general: 'General'

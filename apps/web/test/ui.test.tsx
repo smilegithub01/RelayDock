@@ -1,4 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { access, mkdtemp, rm } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Shell } from '../src/Shell.js'
 import { App } from '../src/App.js'
 import { api } from '../src/feed.js'
 import assert from 'node:assert/strict'
@@ -35,7 +40,10 @@ test('overview and route panels render data from the same adapter, including all
   const container = document.getElementById('root')!
   const root = createRoot(container)
   t.after(() => act(() => root.unmount()))
-  await act(() => root.render(<MemoryRouter><Overview overview={overview}/></MemoryRouter>))
+  await act(() => root.render(<MemoryRouter>
+    <Shell overview={overview} connection="Live"><Overview overview={overview}/></Shell>
+  </MemoryRouter>))
+  assert.equal(container.querySelector('.top .demo')?.textContent, 'Demo')
   assert.equal(container.querySelectorAll('.metric').length, 4)
   const bots = Array.from(container.querySelectorAll('svg.bot'), svg => svg.getAttribute('data-bot'))
   assert.equal(new Set(bots).size, 6)
@@ -189,4 +197,96 @@ test('failed and stopped prompts stay editable, and expired sessions can dispatc
   assert.notEqual(next.id, running.id)
   assert.ok(next.title.includes(running.title))
   assert.ok(next.title.includes('Last result:'))
+})
+
+const simulatedLabels = /Mock|Claude Code|Ollama|Demo|cost|context window|ctx |memory|CPU|budget|daily|\$|NaN|Infinity/i
+
+test('real empty state guides dispatch and only enabled providers appear in the shell, quotas and settings', async t => {
+  const { app, store } = createApp(undefined, { RELAYDOCK_OPENCODE: '1', RELAYDOCK_ANTIGRAVITY: '1' })
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  async function render() {
+    const overview = store.overview()
+    await act(() => root.render(<MemoryRouter>
+      <Shell overview={overview} connection="Live">
+        <Overview overview={overview}/><Quotas overview={overview}/><Settings resources={overview.resources}/>
+      </Shell>
+    </MemoryRouter>))
+    assert.doesNotMatch(container.textContent, simulatedLabels)
+    assert.doesNotMatch(container.textContent, /Codex|tok\/s|0 tokens|%|No tasks match/)
+  }
+  const options = () => Array.from(container.querySelectorAll<HTMLOptionElement>('[aria-label="Dispatch provider"] option'), node => node.value)
+  const links = () => Array.from(container.querySelectorAll<HTMLAnchorElement>('nav a[href*="provider="]'), node => node.search)
+  const configure = async (opencode: boolean, antigravity: boolean) => {
+    const response = await app.request('/api/settings', { method: 'POST',
+      body: JSON.stringify({ enabled: { opencode, antigravity }, maxSlots: 2 }) })
+    assert.equal(response.status, 200)
+    await render()
+  }
+  await render()
+  assert.match(container.querySelector('.first-task')!.textContent, /No tasks yet.*Dispatch/)
+  assert.equal(container.querySelectorAll('.task-card, .meter, .stack').length, 0)
+  assert.deepEqual(options(), ['opencode', 'antigravity'])
+  assert.deepEqual(links(), ['?provider=opencode', '?provider=antigravity'])
+  await configure(false, true)
+  assert.deepEqual(options(), ['antigravity'])
+  assert.deepEqual(links(), ['?provider=antigravity'])
+  assert.equal(container.querySelectorAll('.quota').length, 1)
+  assert.equal(container.querySelector<HTMLSelectElement>('[aria-label="Dispatch provider"]')?.value, 'antigravity')
+  await configure(false, false)
+  assert.deepEqual(options(), [])
+  assert.deepEqual(links(), [])
+  assert.match(container.textContent, /Enable a provider in Settings/)
+  assert.equal(container.querySelectorAll('[role=switch]').length, 2)
+})
+
+test('CLI overview, filters and detail show only reported usage, including turns with no counters', async t => {
+  const fixtures = join(import.meta.dirname, '../../server/test/fixtures')
+  await access(join(fixtures, 'opencode'), constants.X_OK)
+  const workspace = await mkdtemp(join(tmpdir(), 'relaydock-ui-'))
+  const { app, store, shutdown } = createApp(undefined, {
+    PATH: fixtures + ':' + process.env.PATH, RELAYDOCK_WORKSPACE_ROOT: workspace,
+    RELAYDOCK_OPENCODE: '1', RELAYDOCK_OPENCODE_MODEL: 'fixture/model'
+  })
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(async () => {
+    shutdown()
+    await act(() => root.unmount())
+    await rm(workspace, { recursive: true, force: true })
+  })
+  const response = await app.request('/api/tasks/dispatch', { method: 'POST',
+    body: JSON.stringify({ provider: 'opencode', taskType: 'general', prompt: 'no usage' }) })
+  assert.equal(response.status, 201)
+  const id = store.overview().tasks[0]!.id
+  async function render() {
+    await t.waitFor(() => assert.equal(store.detail(id)?.task.status, 'completed'))
+    const overview = store.overview()
+    const detail = store.detail(id)!
+    await act(() => root.render(<MemoryRouter initialEntries={['/?provider=mock']}>
+      <Overview overview={overview}/><Detail task={detail.task} detail={detail} now={overview.resources.ts}/>
+      <Quotas overview={overview}/>
+    </MemoryRouter>))
+    assert.doesNotMatch(container.textContent, simulatedLabels)
+    assert.equal(container.querySelectorAll('.meter').length, 0)
+    assert.equal(container.querySelectorAll('.task-card').length, 1)
+    assert.deepEqual(Array.from(container.querySelectorAll<HTMLOptionElement>('[aria-label="Filter by provider"] option'),
+      node => node.value), ['all', 'opencode'])
+  }
+  await render()
+  assert.doesNotMatch(container.textContent, /tok\/s|Resource usage|Input tokens|Output tokens|0 tokens|0 in|0 out/)
+  const steer = async (instruction: string) => {
+    assert.equal((await app.request('/api/tasks/' + id + '/steer', {
+      method: 'POST', body: JSON.stringify({ instruction })
+    })).status, 200)
+    await render()
+  }
+  await steer('revision')
+  assert.match(container.querySelector('.quota')!.textContent, /35 tokens/)
+  assert.match(container.querySelector('.quota-grid')!.textContent, /35 tokens reported/)
+  assert.match(container.querySelector('.detail-grid aside')!.textContent, /tok\/s.*Input tokens30.*Output tokens5/)
+  await steer('no usage')
+  assert.doesNotMatch(container.querySelector('.detail-grid aside')!.textContent, /Resource usage|tok\/s/)
+  assert.match(container.querySelector('.detail-heading')!.textContent, /30 in5 out/)
 })

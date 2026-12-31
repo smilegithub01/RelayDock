@@ -38,12 +38,12 @@ export function Settings({ resources }: { resources: ResourceSnapshot }) {
   }}>
     <Panel>
       <h2>Adapters</h2>
-      <p className="muted mt-2 mb-5">{Object.keys(resources.providerQuotas).length > 0
+      <p className="muted mt-2 mb-5">{resources.mode === 'real'
         ? 'CLI adapters can run local commands with the server account’s permissions.'
-        : 'All providers run through MockAdapter.'} Switch a provider off to block new work. Running tasks can finish.</p>
-      {providers.map(key => <label key={key} className="row gap-3 switch">
+        : 'Demo mode simulates every provider.'} Switch a provider off to block new work. Running tasks can finish.</p>
+      {providers.filter(key => Object.hasOwn(resources.enabled, key)).map(key => <label key={key} className="row gap-3 switch">
         <ProviderIcon provider={key}/>{providerNames[key]}
-        <small>{Object.hasOwn(resources.providerQuotas, key) ? 'CLI' : 'Demo'}</small>
+        <small>{resources.mode === 'real' ? 'CLI' : 'Demo'}</small>
         <input type="checkbox" role="switch" className="ml-auto" checked={config.enabled[key]}
           onChange={e => setDraft({ ...config, enabled: { ...config.enabled, [key]: e.target.checked } })}/>
       </label>)}
