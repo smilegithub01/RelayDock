@@ -1,7 +1,7 @@
 import { awaitingFollowUp, providers } from '@relaydock/protocol'
 import type {
   AgentProvider, DispatchInput, HubSettings, MockMetrics, MockQuota, ResourceSnapshot,
-  SteerInput, TaskCardState, TaskStatus, TaskStep, TaskType, ToolCallRecord
+  SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep, TaskType, ToolCallRecord
 } from '@relaydock/protocol'
 import type { AgentAdapter } from './adapter.js'
 import { changePending, setStatus, startFollowUp } from './turns.js'
@@ -85,6 +85,20 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       }
     }
     this.snapshot()
+  }
+
+  restore(detail: TaskDetail) {
+    const { task, steps, diffs } = detail
+    if (!('ctx_pct' in task.metrics)) throw new Error('Invalid mock metrics')
+    const run: Run = {
+      card: { ...task, metrics: task.metrics }, interval: 4, readyAt: 0, ticks: 0,
+      steps: steps.filter(step => step.turnIndex === task.turn.index),
+      file: diffs[0]?.filePath ?? (task.taskType === 'streaming_doc' ? 'docs/guide.md' : 'src/options.ts')
+    }
+    const previous = this.queue.findIndex(item => item.card.id === task.id)
+    if (previous >= 0) this.queue.splice(previous, 1)
+    this.runs.set(task.id, run)
+    if (task.status === 'queued') this.queue.push(run)
   }
 
   private create(input: DispatchInput, id: string, file: string, interval: number) {

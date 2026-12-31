@@ -75,6 +75,7 @@ export interface TaskCardState {
   turn: TaskTurn;
   pending: PendingInstruction[];
   queuePosition?: number;
+  sessionIssue?: 'expired' | 'workspace_missing';
   stepCurrent: number;
   stepTotal: number;
   stepLabel?: string;

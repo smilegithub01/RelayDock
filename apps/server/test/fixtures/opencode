@@ -21,7 +21,9 @@ const use = status => emit('tool_use', {
 })
 if (['wait', 'fail'].includes(prompt)) use('running')
 if (prompt === 'wait') await delay(30000)
-if (prompt === 'limit') {
+if (resume && prompt === 'expired') {
+  console.log(JSON.stringify({ type: 'error', error: { data: { message: 'Session not found ' + sessionID } } }))
+} else if (prompt === 'limit') {
   console.log(JSON.stringify({ type: 'error', error: { data: { statusCode: 429 } } }))
   await delay(30000)
 } else if (prompt === 'fail') {
