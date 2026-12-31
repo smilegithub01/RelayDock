@@ -116,3 +116,41 @@ git rev-parse HEAD
 git ls-remote origin refs/heads/feat/phase2-codex-adapter
 git status --porcelain
 ```
+
+## Phase 2b · Antigravity 与 OpenCode（2026-12-31，Oracle）
+
+**结论**　[任务卡](docs/phase2b-job-card.md) 8 项通过。两条真实任务均完成建文件和读回，详情、配额和 SSE 补发一致。没有真实 429、额度阻塞或待补的登录步骤。基线为 Phase 2a 的 `e022597`，沿用 `feat/phase2-codex-adapter`。未合并 main、未开 PR、未变更仓库设置。
+
+### 逐项验收
+
+| 项 | 结果与证据 |
+| --- | --- |
+| 1 · 协议 | 通过。`packages/protocol` 导出三种 CLI 和包含 Antigravity 的六种 provider，任务和配额通过 executor 区分执行器。MockAdapter 增加配额并将原待审种子分配给 Antigravity，保留六种机器人。设置接口要求六个布尔值，漏项返回 400，禁用后派发返回 409。边栏、筛选、派发、详情、配额和设置同步。 |
+| 2 · 进程层 | 通过。`CliAdapter`、`CliProcess` 和 `CliWorkspace` 共用排队、超时、进程树信号、逐轮独立索引 Git Diff 和用量投影。每个任务新建私有 Git 目录。spawn 固定命令和 argv，shell 关闭，Codex 保留 stdin。子进程环境剔除 RELAYDOCK 与 Git 覆盖变量。原 26 项测试继续通过。 |
+| 3 · Antigravity | 通过。`RELAYDOCK_ANTIGRAVITY=1`，可选 `RELAYDOCK_ANTIGRAVITY_MODEL`。先在空 Git 目录用 agy 1.6.6 创建 probe.txt。实测 init.conversation_id、step_update 中的 ACTIVE / DONE、tool_info.parameters 和 text_delta，以及 result.status=SUCCESS 和 result.usage。用 step_index 合并工具与文本，最终汇总只记一次。Steer 携带 `--conversation`。 |
+| 4 · OpenCode | 通过。`RELAYDOCK_OPENCODE=1`，可选 `RELAYDOCK_OPENCODE_MODEL`。实测 v2.6.7 的 run --help 和极小建文件任务。JSON 流用 sessionID、tool_use.part.state 和 text.part.text。按 step_finish 的 part.id 去重累加，tool-calls 后等待最终 stop。Steer 携带 `--session`。免登录实测见下。 |
+| 5 · 并存 | 通过。独立开关、默认每路 2 个槽和 30 分钟执行预算，另受全局槽位控制。启动逐个报告真实或 Mock。单开 Antigravity 与三路全开均实际启动过。三个 fixture 并发，模拟 tick 后 Codex、Antigravity、OpenCode 各保留 20、14、35 tokens。关闭一路只阻止该路新开工，单个剩余全局槽不会被两路同时占用。 |
+| 6 · 测试 | 通过。Node 26.15.1、pnpm 12.31.0，typecheck、lint、test、build 退出码均为 0，33/33 通过。两套新 fixture 覆盖字面 argv、会话续跑、审阅、映射、暂停恢复、停止、失败、缺失用量、流中断和模拟 429。另测错误信息脱敏和跨执行器调度。红线 grep 结果见下。 |
+| 7 · 真实冒烟 | 通过。两个新执行器均返回 dispatch 201 和 completed。实际文件、日志、工具、补丁、真实用量和六类 SSE 事件均核对，详见下表。 |
+| 8 · 交付 | 通过。已提交任务卡，按实测更新旧额度和安装状态。README 包含执行器矩阵、鉴权、安全边界、模型与并发参数。实现分步提交 `e6c3d26`、`76d8c49`、`282c497`、`379b474`。代码推送后 ls-remote 与本地均为 `379b4740f66c0a2fdc3cd3e338ca4f7ad43c0848`。含本报告的最后一次推送 SHA 和工作区状态以交付消息为准。 |
+
+### 真实任务与鉴权
+
+两次均经本机 4199 preview 代理访问 8799，使用临时环境变量令牌。未授权 overview 返回 401。任务仅要求在当前目录写入 `hello.txt`，内容为 `Hello RelayDock` 加换行，读回并简短回复。两个文件均逐字节核对。临时证据路径为 `/tmp/relaydock-2b.RKGUps/workspaces/<任务 ID>/hello.txt`，系统清理临时文件后可能失效。
+
+| 执行器与任务 ID | 状态、日志和工具 | 文件补丁 | 输入 + 输出 = usedTokens 增量 |
+| --- | --- | --- | --- |
+| Antigravity · `t_46e18a39-15e8-4c7b-8561-e002ecc7cd65` | completed，1 行，write_file、read_file 均 ok | hello.txt +1 / −0 | 24,317 + 441 = 24,758 |
+| OpenCode · `t_583f4707-4792-4d80-86f7-d3b798499750` | completed，1 行，write、read、shell 均 ok | hello.txt +1 / −0 | 4,507 + 272 = 4,779 |
+
+- 每个成功任务分别从本次服务的 0 开始累计。未另加 cache、reasoning 或 thinking。CLI 未提供的用量字段保留 0。两次 Last-Event-ID 补发均从游标尾号 108 后的 109 开始，捕获 task.state、task.step、task.log、task.tool、task.diff 和 metrics.snapshot。
+- agy 直接探针成功。首次服务脚本精简了登录环境，鉴权失败，未产生工具调用，报告用量为 0。恢复原登录会话环境后同一账号完成任务。未更换凭证，未遇到额度限制。服务运行需保留登录会话和钥匙串访问，未单独验证是哪一个会话变量导致差异。
+- 初始 PATH 下 `which opencode` 无结果。检查已有进程的可执行文件发现用户级 `~/.opencode/bin/opencode`，加入 PATH 后版本为 v2.6.7，未重装。仅在独立 XDG 配置、数据、状态与缓存目录中运行探针和 OpenCode 冒烟，`opencode auth list --standalone` 返回 No authenticated integrations。未借用 uqms 或其他项目 Key。
+- `opencode models --standalone` 列出 opencode 下的 big-pickle、deepseek-v4.1-flash-free、flint-v1.1-free、hy4-flash-free、iceman-free、mimo-v2.6-flash-free、muse-ember-1.1-free、nemotron-3.5-lightning-free、nemotron-3.5-super-vl-free、subq-savant-1.4-free。只验证了 `opencode/deepseek-v4.1-flash-free`。目录和可用性以运行时为准。
+
+### 回归、视觉与边界
+
+- 在仓库运行 `pnpm typecheck`、`pnpm lint` 和 `pnpm test`。为保护演示 dist，将相同源码、配置及锁文件同步到独立目录，离线冻结安装依赖并运行 `pnpm build`。真实冒烟使用构建版。8799 和 4199 自启实例均已关闭。演示 8787、4173 和 cloudflared 维持原 PID 1182718、1183233、1182842，未启停已有 agy 和 OpenCode 进程。
+- grep 检查 apps、packages 源码及测试的 any、TS 检查绕过、禁用 lint、Monaco，包声明中的 Monaco，应用内重复协议类型与状态映射、服务端 shell 拼接，Web 源码、测试、配置及构建产物中的凭证字面量与 VITE 密钥变量。各组均 0 命中。运行版 Web 未含服务端令牌变量，冒烟令牌未出现在服务输出或 API 数据中。
+- 使用本机已有的 Chromium 161 和 Playwright，在独立预览上用 Mock 种子和 Antigravity fixture 检查总览、详情、配额和设置。1280px 总览与详情均为三列，390px 均为单列。页面实际滚动宽度分别为 1280 和 390，检测的卡片、标题和主要面板没有横向溢出或卡片重叠。六种 SVG 状态的颜色变量和运行中的动画均验证，筛选和派发可选 Antigravity，设置有六个开关。机器检查不替代小莲的设计复核。
+- 使用 agy 的 `--no-server` 和 OpenCode 的 `--standalone` 避免接入共享后台。暂停、停止、超时、Steer 和异常由 fixture 验证，未为这些操作追加真实模型调用。Codex 真实结果沿用 2a，本轮仅做回归。没有真实计费、持久化或强沙箱。启用 CLI 的服务应只处理可信测试任务，设置访问令牌并限制账号权限。下一步由小莲复核两个宽度的视觉效果。
