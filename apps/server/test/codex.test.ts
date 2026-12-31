@@ -114,7 +114,10 @@ test('Codex JSONL projects logs, tools, Git, steps and exact usage independently
   assert.ok(events.some(e => e.type === 'task.state' && e.payload.id === id && e.payload.status === 'streaming'))
   assert.deepEqual(events.flatMap(e => e.type === 'task.tool' && e.taskId === id ? [e.payload.status] : []), ['running', 'ok'])
   assert.equal((await action(id, 'stop')).status, 409)
-  assert.equal((await post(id + '/steer', { instruction: 'again' })).status, 409)
+  assert.equal((await post(id + '/steer', { instruction: 'again' })).status, 200)
+  await until(() => detail(id).task.status === 'completed')
+  assert.equal(detail(id).turns.length, 2)
+  assert.equal(quota().usedTokens, 40)
 })
 
 test('steer queues CLI resume on the same thread; review supports revision, approve and reject', async t => {

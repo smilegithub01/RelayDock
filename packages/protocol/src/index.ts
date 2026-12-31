@@ -11,7 +11,22 @@ export type TaskStatus = typeof statuses[number]
 export type TaskType = typeof taskTypes[number]
 export type TaskAction = typeof actions[number]
 
+export interface TaskTurn {
+  index: number
+  prompt: string
+  status: TaskStatus
+  startedAt?: string
+  finishedAt?: string
+  usage?: Pick<TokenMetrics, 'input_tokens' | 'output_tokens'>
+}
+
+export interface PendingInstruction {
+  id: string
+  instruction: string
+}
+
 export interface TaskStep {
+  turnIndex: number;
   index: number;
   label: string;
   status: 'pending' | 'active' | 'done' | 'failed';
@@ -20,6 +35,7 @@ export interface TaskStep {
 }
 
 export interface ToolCallRecord {
+  turnIndex: number;
   id: string;
   name: string;
   inputPreview: string;
@@ -56,6 +72,9 @@ export interface TaskCardState {
   executor: 'mock' | CliProvider;
   taskType: TaskType;
   status: TaskStatus;
+  turn: TaskTurn;
+  pending: PendingInstruction[];
+  queuePosition?: number;
   stepCurrent: number;
   stepTotal: number;
   stepLabel?: string;
@@ -96,7 +115,7 @@ export interface ResourceSnapshot {
 export type AgentEvent =
   | { id: string; type: 'task.state'; ts: string; payload: TaskCardState }
   | { id: string; type: 'task.step'; ts: string; taskId: string; payload: TaskStep }
-  | { id: string; type: 'task.log'; ts: string; taskId: string; line: string; stream: 'stdout' | 'stderr' }
+  | { id: string; type: 'task.log'; ts: string; taskId: string; turnIndex: number; line: string; stream: 'stdout' | 'stderr' }
   | { id: string; type: 'task.tool'; ts: string; taskId: string; payload: ToolCallRecord }
   | { id: string; type: 'task.diff'; ts: string; taskId: string; payload: DiffHunk }
   | { id: string; type: 'metrics.snapshot'; ts: string; payload: ResourceSnapshot };
@@ -136,7 +155,7 @@ export interface DispatchInput {
   prompt: string
   taskType: TaskType
 }
-export interface SteerInput { instruction: string }
+export type SteerInput = { instruction: string } | { cancel: string[] }
 export interface ActionInput { action: TaskAction }
 export interface HubSettings {
   enabled: Record<AgentProvider, boolean>
@@ -154,6 +173,7 @@ export type LogEntry = Extract<AgentEvent, { type: 'task.log' }>
 export interface LogSnapshot { cursor: string; logs: LogEntry[] }
 export interface TaskDetail extends LogSnapshot {
   task: TaskCardState
+  turns: TaskTurn[]
   steps: TaskStep[]
   tools: ToolCallRecord[]
   diffs: DiffHunk[]
@@ -168,14 +188,40 @@ function upsert<T>(items: T[], next: T, key: keyof T): T[] {
   return index < 0 ? [...items, next] : items.with(index, next)
 }
 
+// Retain the previous turn until the queued follow-up actually claims a slot.
+// Cancel can then restore a terminal or review state without fabricating a turn.
+export function awaitingFollowUp(task: TaskCardState) {
+  return task.status === 'queued' && task.pending.length > 0 && task.turn.status !== 'queued'
+}
+
+export function pendingTurn(task: TaskCardState): TaskTurn {
+  return { index: task.turn.index + 1, status: 'queued', prompt: task.pending.map(p => p.instruction).join('\n') }
+}
+
+export function turnIndex(task: TaskCardState) {
+  return task.turn.index + Number(awaitingFollowUp(task))
+}
+
+export function projectTurns(history: TaskTurn[], task: TaskCardState): TaskTurn[] {
+  const turns = [...history.slice(0, task.turn.index - 1), task.turn]
+  if (task.pending.length) turns.push(pendingTurn(task))
+  return turns
+}
+
 // Use the same projection for the server snapshot and the client's live detail.
 export function updateDetail(detail: TaskDetail, event: AgentEvent): TaskDetail {
   const id = detail.task.id
   if ('taskId' in event && event.taskId !== id) return detail
   switch (event.type) {
     case 'task.state':
-      return event.payload.id === id ? { ...detail, task: event.payload } : detail
-    case 'task.step': return { ...detail, steps: upsert(detail.steps, event.payload, 'index') }
+      return event.payload.id === id ? {
+        ...detail, task: event.payload, turns: projectTurns(detail.turns, event.payload)
+      } : detail
+    case 'task.step': {
+      const step = event.payload
+      const i = detail.steps.findIndex(s => s.turnIndex === step.turnIndex && s.index === step.index)
+      return { ...detail, steps: i < 0 ? [...detail.steps, step] : detail.steps.with(i, step) }
+    }
     case 'task.diff': return { ...detail, diffs: upsert(detail.diffs, event.payload, 'filePath') }
     case 'task.tool': return { ...detail, tools: upsert(detail.tools, event.payload, 'id') }
     case 'task.log': return { ...detail, logs: [...detail.logs, event].slice(-logLimit) }
