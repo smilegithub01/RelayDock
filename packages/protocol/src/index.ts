@@ -95,6 +95,7 @@ export interface TaskCardState {
 }
 
 export interface ResourceSnapshot {
+  mode: 'real' | 'demo'
   ts: string
   enabled: HubSettings['enabled']
   global: { activeSlots: number; maxSlots: number }
@@ -152,7 +153,7 @@ export interface DispatchInput {
 export type SteerInput = { instruction: string } | { cancel: string[] }
 export interface ActionInput { action: TaskAction }
 export interface HubSettings {
-  enabled: Record<AgentProvider, boolean>
+  enabled: Partial<Record<AgentProvider, boolean>>
   maxSlots: number
 }
 

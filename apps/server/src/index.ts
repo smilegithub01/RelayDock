@@ -9,11 +9,11 @@ const { app, store, tick, shutdown } = createApp(undefined, {
   RELAYDOCK_DATA_DIR: process.env.RELAYDOCK_DATA_DIR || join(homedir(), '.local/share/relaydock')
 })
 const names = { codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
-for (const provider of cliProviders) {
-  const live = store.overview().resources.providerQuotas[provider]
-  console.info(names[provider] + (live ? ' CLI enabled (local command execution)' : ' via MockAdapter'))
+const { mode, enabled } = store.overview().resources
+if (mode === 'demo') console.info('Demo mode · all providers use MockAdapter')
+else for (const provider of cliProviders) {
+  if (enabled[provider]) console.info(names[provider] + ' CLI enabled (local command execution)')
 }
-console.info('Seeds, Claude Code, Local Ollama and Mock use MockAdapter.')
 if (process.env.RELAYDOCK_TOKEN) console.info('API access token required')
 else console.warn('No API access token configured. Local use only.')
 const timer = setInterval(tick, 1000)

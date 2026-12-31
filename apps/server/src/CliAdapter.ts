@@ -86,13 +86,11 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   get activeSlots() { return this.active.size }
 
   configure(settings: HubSettings) {
-    this.enabled = settings.enabled[this.provider]
+    this.enabled = settings.enabled[this.provider] === true
   }
 
-  // The hub supplies a fresh mock snapshot for each update.
   contribute(snapshot: ResourceSnapshot) {
-    snapshot.global.activeSlots += this.activeSlots
-    snapshot.providerQuotas[this.provider] = {
+    if (this.enabled) snapshot.providerQuotas[this.provider] = {
       executor: this.provider, online: this.enabled, usedTokens: this.usedTokens
     }
     Object.assign(snapshot.taskMetrics, this.metrics)
