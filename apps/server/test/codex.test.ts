@@ -81,17 +81,15 @@ async function hub(t: TestContext, overrides: NodeJS.ProcessEnv = {}) {
   return { store, tick, post, dispatch, detail, action, steer, path }
 }
 
-test('Codex JSONL projects logs, tools, Git, steps and exact usage independently of seeds', async t => {
+test('Codex JSONL projects logs, tools, Git, steps and exact usage without demo tasks', async t => {
   const { store, tick, post, dispatch, detail, action } = await hub(t)
   const quota = () => store.overview().resources.providerQuotas.codex!
   assert.deepEqual(quota(), { executor: 'codex', online: true, usedTokens: 0 })
-  assert.ok(store.overview().tasks.every(task => task.executor === 'mock'))
-  assert.equal((await action('t_105', 'pause')).status, 200)
-  assert.equal(detail('t_105').task.paused, true)
-  const mock: TaskCardState = await (await post('dispatch', {
+  assert.deepEqual(store.overview().tasks, [])
+  assert.equal((await action('t_105', 'pause')).status, 404)
+  assert.equal((await post('dispatch', {
     prompt: 'Demo', provider: 'ollama', taskType: 'coding'
-  })).json()
-  assert.equal(mock.executor, 'mock')
+  })).status, 409)
   const cursor = store.cursor
   const id = await dispatch('literal')
   await until(() => detail(id).task.status === 'completed')

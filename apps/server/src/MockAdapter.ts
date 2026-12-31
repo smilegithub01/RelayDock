@@ -38,11 +38,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   private readonly runs = new Map<string, Run>()
   private clock = 0
   private readonly queue: Run[] = []
-  private settings: HubSettings = {
-    enabled: { claude_code: true, opencode: true, codex: true, antigravity: true, ollama: true, mock: true },
-    maxSlots: 6
-  }
-  constructor(private readonly externalSlots = () => 0) { super() }
+  constructor(private settings: HubSettings) { super() }
 
   seed() {
     // Long-running background jobs keep the dashboard useful while shorter dispatches run.
@@ -164,7 +160,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   private slots() { return Array.from(this.runs.values()).filter(active).length }
-  private hasSlot() { return this.slots() + this.externalSlots() < this.settings.maxSlots }
+  private hasSlot() { return this.slots() < this.settings.maxSlots }
 
   tick() {
     this.clock++
@@ -219,7 +215,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       }
     }
     this.emit({ type: 'metrics.snapshot', payload: {
-      ts: now(), enabled: this.settings.enabled, providerQuotas: {}, taskMetrics: {},
+      mode: 'demo', ts: now(), enabled: this.settings.enabled, providerQuotas: {}, taskMetrics: {},
       global: { activeSlots: this.slots(), maxSlots: this.settings.maxSlots }
     } })
   }
