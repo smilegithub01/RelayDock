@@ -39,17 +39,45 @@ pnpm --filter @relaydock/web preview
 
 访问 [http://localhost:4173](http://localhost:4173)。preview 使用同一代理。未配置访问令牌时只限本机演示。
 
+## 对话流与本机历史
+
+派发成功后自动打开对话。每轮由 Turn 编号和可用的开始时间分隔。右侧气泡保留完整输入，超过六行点 **展开全部**。Agent 回复以全宽 Markdown 显示，支持标题、列表和可横滚的表格。代码块显示语言和复制按钮，超过 25 行可展开。未闭合的代码块也能阅读，点 **原始文本** 可查看原文。
+
+工具按调用顺序插入回复之间，单行显示状态、工具名、主要参数和可用的耗时。连续两次及以上成功调用合并为一组，运行中和失败的调用默认展开。轮尾有补丁时显示文件数和增删行数，点 **查看变更** 查看该轮补丁，**全部变更** 回到任务累计补丁。Artifacts 下载范围跟随补丁选择。
+
+桌面左侧切任务，右侧切换 Diff、Artifacts 和原始日志。手机点吸顶状态条上的面板按钮打开底部抽屉，输入区固定在底部。两端都可点波形按钮查看任务用量、当前步骤和操作。
+
+发送新任务或追问时，气泡立即显示 **发送中**，请求失败时标红并可 **重发**。运行中等待回复时显示 **思考中…**，收到正文后随 CLI 事件更新。上滑暂停跟随，点 **回到底部** 或向下滚回距底部 80px 内恢复。长会话初次显示末尾 60 个内容项，点 **加载更早消息** 每次再显示 60 项。每组工具展开后先展示 20 条。
+
+### 只读导入
+
+只有服务端设置 `RELAYDOCK_TOKEN` 并通过鉴权，才能在总览 **本机历史** 看见会话。未设置令牌时历史接口返回 404，设置后未授权访问返回 401。列表显示来源、首条提问摘要和更新时间，按时间倒序排列，每页 15 条，可按来源过滤。点开后按轮查看用户消息、回复和工具记录。首次请求建立索引，缓存一分钟，过期后在下次请求时重新扫描。路径均为服务账号可读的本机路径，可在后端设置绝对路径覆盖。缺失的来源会被跳过，无法解析的会话按来源计数。
+
+| 来源 | 服务端环境变量 | 默认位置 | 支持的格式 |
+| --- | --- | --- | --- |
+| Codex | `RELAYDOCK_CODEX_SESSIONS` | `~/.codex/sessions` | 递归读取 JSONL rollout 的用户、回复、函数及自定义工具事件 |
+| OpenCode | `RELAYDOCK_OPENCODE_DB` | `~/.local/share/opencode/opencode.db` | SQLite 的 session/message/part 和 session_v2/session_message/session_part |
+| Antigravity | `RELAYDOCK_ANTIGRAVITY_CONVERSATIONS` | `~/.gemini/antigravity/conversations` | CLI 的单会话 SQLite 数据库、Protobuf 步骤和 JSON messages/steps 导出。部分 CLI 使用 `~/.gemini/antigravity-cli/conversations`，请按实际目录覆盖 |
+
+SQLite 读取使用临时私有目录中的数据库和 WAL 副本，结束后删除。Antigravity 在 conversations 的父目录查找 `conversation_summaries.db` 来还原工作目录。未支持的二进制格式（包括独立 .pb）不展示。仅浏览时不会启动 CLI、修改原始会话、写入任务目录或累计现有配额。打开详情时才返回对话正文和可用的工作目录。会话 ID、源文件位置和 CLI 凭证由后端管理。
+
+**隐私与执行权限**　持有访问令牌的人可以阅读本机历史，包括用户指令、代码、工具输入输出和项目路径。服务端会遮盖已知环境密钥和常见凭证模式，但任意自由文本仍可能含有敏感信息。请仅在受信任的私有环境和设备上启用。Markdown 不加载外部图片。
+
+启用对应的真实 CLI 后，点 **续聊** 才会新建 RelayDock 任务并以原生会话 ID、原工作目录执行追问。目录丢失或无记录时，需要填写一个已存在的绝对路径。扫描路径只改变读取来源，原生 CLI 仍需能在自身登录环境中找到该会话。CLI 可能按自身规则写入新对话和项目文件。RelayDock 不会在外部项目新建 Git 仓库或暂存文件，因此这些任务没有自动生成的 Git 补丁。续聊后的对话副本按普通任务持久化，关闭令牌后不会加载这类快照。
+
+**验证范围**　Codex、OpenCode 和 Antigravity 均已用本机真实历史验证列表、筛选和打开对话。三家的原会话续聊均由本地 CLI 夹具验证，未向已有真实会话发送追问。另用 OpenCode 派发了一个真实新任务，观察到发送中、思考中和一次完整回复。多次增量显示在 Demo 中验证。详见[对话流验收记录](CODEX-REPORT.md#conversation-stream)。
+
 ## 在同一个任务中继续追问
 
 打开任务详情，在 **Steer agent** 输入下一条指令。桌面端保留三栏，手机端输入区固定在底部。每次输入都会按任务 ID 在浏览器 localStorage 暂存草稿，提交成功才删除。请只在可信设备使用，避免输入敏感数据。
 
 - 已完成、失败或停止后，点 **Follow up** 在原工作区用同一 CLI 会话开始下一轮。待审时直接发送意见可继续修订。没有可用会话时见下方恢复说明。总览的 **Rerun** 会独立派发新任务。
 - 正在运行时点 **Queue**，本轮成功后自动申请下一轮。满槽时按对应执行器的 FIFO 排队，`Queued · #2` 表示第 2 位。尚未开跑的多条追问以换行合并为一轮，合计最多 2,000 字符。可逐条移除或点 **Cancel** 撤销全部。运行失败或手动停止时不自动执行后续指令。
-- **Execution timeline** 默认展开最新轮，点击历史轮可查看步骤、耗时和用量。T1、T2 等按钮按轮筛选日志、工具和已上报的 token 用量，All 展示累计值。头部显示任务总用量。Diff 和下载的补丁相对任务初始 Git 快照累计，不随筛选切换。
+- 轮尾按可用数据展示本轮输入和输出 token、平均输出速率（tok/s）及耗时。头部弹层显示当前任务累计上报的用量。导入前的历史用量只在对应轮次显示。旧任务快照只能从保留的日志和工具时间恢复部分上下文。
 
 ### 持久化和恢复
 
-服务端默认写入 `~/.local/share/relaydock/`，通过 `RELAYDOCK_DATA_DIR` 改为独立目录。每个任务一个私有 JSON 文件，先写临时文件再同目录原子替换，保存卡片、轮次、步骤、受限日志、工具、补丁和用量。CLI 的 thread / conversation / session ID、工作区路径和 Git 树只存后端。文件是明文，目录应放在仓库和 Web 根目录之外，只让一个服务实例写入。不要提交或分享文件。
+服务端默认写入 `~/.local/share/relaydock/`，通过 `RELAYDOCK_DATA_DIR` 改为独立目录。每个任务一个私有 JSON 文件，先写临时文件再同目录原子替换，保存卡片、轮次、步骤、受限日志、工具、补丁和用量。CLI 的 thread / conversation / session ID 和 Git 树只存后端。文件是明文，目录应放在仓库和 Web 根目录之外，只让一个服务实例写入。不要提交或分享文件。
 
 重启时保持同一数据目录、`RELAYDOCK_WORKSPACE_ROOT`、执行器开关和 CLI 登录环境。已完成任务可继续追问，待审任务仍可审批。排队工作暂停，需手动 Resume。中断的执行标为 stopped，不自动重放命令。高频运行状态每秒合并写入，提交操作及终态及时写入。只有 Demo 模式重新生成未交互的演示种子。资源曲线和 SSE 游标随进程重置，旧游标触发全量刷新。若启动时未启用原 CLI，其已保存的真实任务仍可只读查看，操作返回 409。
 
@@ -77,7 +105,7 @@ OpenCode 可用 `opencode auth list --standalone` 和 `opencode models --standal
 | --- | --- | --- |
 | `RELAYDOCK_TOKEN` | 未设置 | 服务端访问令牌，全模拟模式也可独立开启。未设置时启动日志警告仅限本机 |
 | `RELAYDOCK_DATA_DIR` | `~/.local/share/relaydock` | 服务端私有任务和会话快照目录 |
-| `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | 工作区父目录，每个任务独占一个以任务 ID 命名的子目录 |
+| `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | 新派发的 CLI 任务各占一个以任务 ID 命名的子目录。历史续聊使用原目录或指定的替代目录 |
 | `RELAYDOCK_<CLI>_MAX` | `2` | 各执行器独立的并发上限。所有已开启的 CLI 共享 Settings 全局槽位 |
 | `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | 每轮 30 分钟执行预算，暂停期间仍计时，排队和等待审批不计时 |
 | `RELAYDOCK_PORT` | `8787` | 后端监听本机端口。自定义端口时，在 Vite 的终端设置相同值 |
@@ -112,9 +140,9 @@ RELAYDOCK_PORT=8799 pnpm --filter @relaydock/web preview --port 4199
 
 ### 执行与验收
 
-1. 选择标有 CLI 的通道，派发一个无害的 Coding 任务，例如用一条 shell 命令在当前目录写入 `hello.txt` 并读回。查看详情中的日志、Tool Calls、Diff 和实际文件。新派发的 `@codex`、`@antigravity`、`@opencode` 指令同样会执行本机命令。
+1. 选择标有 CLI 的通道，派发一个无害的 Coding 任务，例如用一条 shell 命令在当前目录写入 `hello.txt` 并读回。查看对话内的工具调用、原始日志、Diff 和实际文件。新派发的 `@codex`、`@antigravity`、`@opencode` 指令同样会执行本机命令。
 2. 超过上限的任务排队。Pause 和 Resume 使用 SIGSTOP 和 SIGCONT，运行中暂停保留槽位。Stop 和超时会终止进程树。Steer 合并待执行的追问，在当前轮成功后以同一会话续跑。执行失败、遇到 429 或上游过载时不自动重试。
-3. 选择 Review 类型的 CLI 任务会在执行成功后等待审批。Approve 完成，Reject 标记 stopped，Steer 可继续修订。其他类型正常退出后自动完成。每轮用独立索引提取 Git 补丁，详情展示任务累计变更。同一任务的工作区在进程退出后仍保留，按需清理。
+3. 选择 Review 类型的 CLI 任务会在执行成功后等待审批。Approve 完成，Reject 标记 stopped，Steer 可继续修订。其他类型正常退出后自动完成。新派发任务在独立工作区内提取每轮及累计 Git 补丁。工作区在进程退出后仍保留，按需清理。
 4. 每个真实通道各自累计已保存任务的输入和输出 token，重启时从任务总量恢复一次。Codex 读 `turn.completed.usage`，Antigravity 读 `result.usage`，OpenCode 汇总各次 `step_finish.part.tokens`。不另加缓存、推理或思考字段。总量覆盖当前数据目录中已恢复的任务和本次新建的任务，未上报的字段不显示。CLI 明确上报的 0 有效。
 5. 总览统计实际占用槽位、排队、待审和完成数量。真实任务只列已发现的步骤。卡片和详情中的 tok/s 是最近一轮的平均输出速率，以本轮已上报的输出 token 除以从启动 CLI 到该次上报的经过时间，含启动和工具耗时。新一轮开始后等待新的用量报告。界面不估算费用、预算、CPU、内存、上下文占比或每日限额。
 
@@ -122,7 +150,7 @@ RELAYDOCK_PORT=8799 pnpm --filter @relaydock/web preview --port 4199
 
 1. 打开总览。初始六个任务展示六种机器人状态。用左侧 provider 或 Queues 筛选，Ctrl/⌘+K 搜索任务。
 2. 在底部选择通道和类型，输入任务后按回车。可以在提示开头用 `@codex ` 或其他 provider 标识指定通道。新任务在有空槽时开工，约 12 秒后等待审批。
-3. 点任务卡查看时间线、Diff、Live logs 和 Artifacts。Artifacts 可下载本次模拟的 `.patch`。尝试 Pause、Resume，再用 Steer agent 发送指令，观察新日志和步骤变化。
+3. 点任务卡查看对话、Diff、原始日志和 Artifacts。Artifacts 可下载本次模拟的 `.patch`。尝试 Pause、Resume，再用 Steer agent 发送指令，观察新日志和步骤变化。
 4. 待审时可 Approve 完成、Reject 标记失败，或发送纠偏指令重新执行。Stop 终止任务。Rerun 会派发新任务。
 5. 在 Logs 按任务、输出流和文本筛选。Settings 中的开关与并发上限控制新开工。如需全新演示，使用新的空数据目录。
 
@@ -134,20 +162,23 @@ RELAYDOCK_PORT=8799 pnpm --filter @relaydock/web preview --port 4199
 | `apps/server` | Node + Hono，访问令牌、AgentAdapter 注册表、MockAdapter、三个共享进程控制和 Git 工作区的 CLI 适配器、私有 JSON 任务快照和 2,048 条内存事件环 |
 | `apps/web` | React 19 + Vite + TypeScript strict + Tailwind v4，Motion 共享元素转场、内联 SVG/CSS、Recharts、TanStack Virtual |
 
-页面为 `/`、`/tasks/:id`、`/quotas`、`/logs`、`/settings`。队列是总览筛选 `/?status=queued`。
+页面为 `/`、`/tasks/:id`、`/history/:id`、`/quotas`、`/logs`、`/settings`。队列是总览筛选 `/?status=queued`。
 
 | API | 用途 |
 | --- | --- |
 | GET `/api/overview` | 卡片、资源和当前游标。资源包含 `mode`（`real` 或 `demo`）、`enabled`、全局槽位、`providerQuotas` 和 `taskMetrics` |
 | GET `/api/tasks?provider=codex&status=streaming` | 任务列表，筛选参数可省略 |
 | GET `/api/tasks/:id`、`/api/logs` | 按需获取含 `turns[]` 的单任务详情或全局日志 |
+| GET `/api/history?provider=codex&offset=0&limit=15` | 令牌保护的历史列表，来源可省略。返回 items、total 和 skipped，limit 最大 50 |
+| GET `/api/history/:id` | 指定历史对话的 detail、directory 与 workspaceMissing |
+| POST `/api/history/:id/resume` | `{"instruction":"继续检查"}` 在原目录续聊，原目录不可用时另传绝对路径 cwd |
 | GET `/api/events/stream` | SSE 具名事件，首次可传 `?since=<cursor>` |
 | POST `/api/tasks/dispatch` | `{"provider":"codex","taskType":"coding","prompt":"检查缓存逻辑"}` |
 | POST `/api/tasks/:id/steer` | `{"instruction":"优先覆盖失效场景"}` 追加追问，`{"cancel":["待撤销的 task.pending 项 ID"]}` |
 | POST `/api/tasks/:id/action` | `{"action":"pause"}`，动作支持 pause、resume、stop、approve、reject |
 | POST `/api/settings` | `enabled` 使用 `resources.enabled` 中全部且仅有的键，值为布尔型，`maxSlots` 为 1–32 的整数。例如只启动 Codex 时提交 `{"enabled":{"codex":true},"maxSlots":2}` |
 
-浏览器先取快照，再从快照游标接入 SSE。重连时服务优先读取 `Last-Event-ID`，仅重放它之后的事件。游标超出环形缓冲或服务重启时，服务发送 `reset`，前端重拉总览和当前页面快照。前端用 160ms 窗口合并事件。卡片保留最近两行摘要，全局和单任务各保留最多 2,000 行虚拟日志，资源历史最多 60 个采样点。
+浏览器先取快照，再从快照游标接入 SSE。重连时服务优先读取 `Last-Event-ID`，仅重放它之后的事件。游标超出环形缓冲或服务重启时，服务发送 `reset`，前端重拉总览和当前页面快照。前端用 160ms 窗口合并事件。`task.reply` 是单个回复块的最新文本快照，和 `task.tool` 按首次出现的顺序内联。Antigravity 转发增量，Codex 和 OpenCode 随 CLI 的消息事件更新，单次完整返回时不会模拟逐字输出。卡片保留最近两行摘要，全局和单任务各保留最多 2,000 行虚拟日志，资源历史最多 60 个采样点。
 
 ## 检查和路线图
 
@@ -163,6 +194,7 @@ pnpm build
 - **Phase 2b · 已实现** — 可选 Antigravity 和 OpenCode、分通道排队和用量统计，参见[验收卡](docs/phase2b-job-card.md)。
 - **继续追问 · 已实现** — 同任务多轮、合并与撤销、JSON 任务及会话恢复，参见[验收卡](docs/followup-job-card.md)。
 - **Real-Only UI · 已实现** — 真实执行器、任务、配额与演示隔离，参见[验收卡](docs/real-only-job-card.md)。
+- **Conversation Stream · 已实现** — 对话、工具和轮次补丁、实时发送及本机历史，参见[验收卡](docs/conversation-job-card.md)。
 - **Phase 3 · 计划** — SQLite 事件持久化与回放、真实成本核算、配额与真实纠偏。
 - **Phase 4 · 可选** — Tauri 桌面版，支持托盘、通知、全局快捷键和本地进程管理。
 
