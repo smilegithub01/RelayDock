@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router'
 import { MotionConfig } from 'motion/react'
 import { App } from './App'
 import './style.css'
+import './detail.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
