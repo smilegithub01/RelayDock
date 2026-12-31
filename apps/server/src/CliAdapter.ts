@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { awaitingFollowUp, reportedTokens } from '@relaydock/protocol'
@@ -280,10 +281,14 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       job.session = update.session
       this.state(job)
     }
-    if (update.log?.trim()) {
-      setStatus(job.card, 'streaming')
-      this.log(job, update.log)
+    const reply = update.reply ?? (update.log && { id: randomUUID(), text: update.log })
+    if (reply) {
+      this.emit({ type: 'task.reply', taskId: job.card.id, payload: {
+        kind: 'reply', turnIndex: job.card.turn.index, id: reply.id, text: this.redact(reply.text)
+      } })
+      this.state(job, 'streaming')
     }
+    if (update.log?.trim()) this.log(job, update.log)
     if (update.tool) this.tool(job, update.tool)
     if (update.usage) {
       const delta = parseUsage(update.usage)
@@ -297,7 +302,9 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       // OpenCode reports multiple steps. Use the whole turn's output over the same elapsed interval.
       const elapsed = Date.now() - started
       if (usage.output_tokens !== undefined && elapsed > 0) {
-        job.card.metrics.tok_per_sec = Number((1000 * usage.output_tokens / elapsed).toPrecision(3))
+        const outputRate = Number((1000 * usage.output_tokens / elapsed).toPrecision(3))
+        job.card.metrics.tok_per_sec = outputRate
+        job.card.turn = { ...job.card.turn, outputRate }
       }
       this.state(job, 'running')
       this.refresh()
