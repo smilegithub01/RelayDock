@@ -22,6 +22,8 @@ test('six bots, provider/status filters and a complete snapshot contract', async
   tick()
   const detail: TaskDetail = await (await request('tasks/' + task.id)).json()
   assert.equal(detail.steps.length, task.stepTotal)
+  assert.equal(detail.steps[task.stepCurrent - 1]?.label, task.stepLabel)
+  assert.ok(task.createdAt && detail.tools[0]?.startedAt && resources.global.ramTotalMb)
   assert.ok(detail.diffs.length && detail.tools.length && detail.history.length)
   assert.ok(detail.logs.length > detail.task.recentLogs.length)
   assert.deepEqual(detail.task.recentLogs, detail.logs.slice(-2).map(log => log.line))

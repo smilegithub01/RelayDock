@@ -70,7 +70,7 @@ export class MockAdapter implements AgentAdapter {
       ['Index workspace files', 'ollama', 'general', 0, 'src/workspace/index.ts'],
       ['Audit dependencies', 'codex', 'audit', 5, 'src/audit.ts']
     ] as const
-    for (const [i, [prompt, provider, taskType, step, file]] of seeds.entries()) {
+    for (const [i, [prompt, provider, taskType, step, file]] of Array.from(seeds.entries()).reverse()) {
       const run = this.create({ prompt, provider, taskType }, `t_${106 - i}`, file, 180 + i * 30)
       if (step === 0) run.readyAt = 120
       else {
@@ -101,7 +101,7 @@ export class MockAdapter implements AgentAdapter {
       steps: labels.map((label, index) => ({ index: index + 1, label, status: 'pending' })),
       card: {
         id, provider: input.provider, taskType: input.taskType, title: input.prompt,
-        stepCurrent: 0, stepTotal: labels.length, status: 'queued', updatedAt: now(), recentLogs: [],
+        stepCurrent: 0, stepTotal: labels.length, status: 'queued', createdAt: now(), updatedAt: now(), recentLogs: [],
         metrics: { tok_per_sec: 0, ctx_pct: 0, cost_usd: 0, ram_mb: 0 }
       }
     }
@@ -126,6 +126,7 @@ export class MockAdapter implements AgentAdapter {
   private move(run: Run, index: number) {
     const card = run.card
     card.stepCurrent = index
+    card.stepLabel = labels[index - 1]
     card.status = index === 5 ? 'completed' : index === 4 ? 'needs_review' : work[card.taskType]
     run.ticks = 0
     run.steps = run.steps.map(step => {
@@ -146,7 +147,7 @@ export class MockAdapter implements AgentAdapter {
     this.emit({
       type: 'task.tool', taskId: run.card.id,
       payload: {
-        id: `${run.card.id}-${step}`, name, status,
+        id: `${run.card.id}-${step}`, name, status, startedAt: run.steps[step - 1]?.startedAt,
         inputPreview: step === 3 ? 'pnpm test' : run.file,
         ...(status !== 'running' && {
           outputPreview: status === 'error' ? 'Cancelled' : step === 3 ? 'Checks passed' : 'Processed 1 file',
@@ -226,7 +227,7 @@ export class MockAdapter implements AgentAdapter {
     this.emit({ type: 'metrics.snapshot', payload: {
       ts: now(), providerQuotas: structuredClone(this.quotas), taskMetrics,
       global: {
-        activeSlots: this.slots(), maxSlots: this.settings.maxSlots, ramMb,
+        activeSlots: this.slots(), maxSlots: this.settings.maxSlots, ramMb, ramTotalMb: 16384,
         cpuPct: Math.min(100, Math.round(this.slots() * 11 + 6 + Math.sin(this.clock) * 4)),
         sessionCostUsd, sessionBudgetUsd: this.settings.sessionBudgetUsd
       }

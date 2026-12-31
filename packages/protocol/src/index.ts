@@ -23,6 +23,7 @@ export interface ToolCallRecord {
   inputPreview: string;
   outputPreview?: string;
   durationMs?: number;
+  startedAt?: string;
   status: 'running' | 'ok' | 'error';
 }
 
@@ -41,6 +42,8 @@ export interface TaskCardState {
   status: TaskStatus;
   stepCurrent: number;
   stepTotal: number;
+  stepLabel?: string;
+  createdAt?: string;
   metrics: {
     tok_per_sec: number;
     ctx_pct: number;
@@ -59,6 +62,7 @@ export interface ResourceSnapshot {
     maxSlots: number;
     cpuPct: number;
     ramMb: number;
+    ramTotalMb?: number;
     sessionCostUsd: number;
     sessionBudgetUsd: number;
   };
