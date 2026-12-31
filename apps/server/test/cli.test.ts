@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { cliProviders, providers } from '@relaydock/protocol'
+import { cliProviders, cumulativeDiffs, providers } from '@relaydock/protocol'
 import type { CliProvider, TaskCardState, TaskType } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
@@ -233,6 +233,10 @@ for (const [provider, tokens, session, filename] of [
     assert.ok(after.logs.some(log => log.turnIndex === 2 && ['Revised', 'Resuming'].includes(log.line)))
     assert.equal(await readFile(join(root, id, filename), 'utf8'), 'after\n')
     assert.equal(after.diffs[0]?.deletions, 1)
+    const total = cumulativeDiffs(after.diffs)[0]!
+    assert.equal(total.deletions, 0)
+    assert.match(total.patch, /\+after/)
+    assert.doesNotMatch(total.patch, /before/)
     assert.equal(resources().providerQuotas[provider].usedTokens, tokens * 2)
     assert.ok(!JSON.stringify(after).includes(session))
     assert.ok(!JSON.stringify(after).includes(root))

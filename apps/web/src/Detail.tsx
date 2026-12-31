@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
 import { ArrowLeft, Check, Circle, CircleDot, Download, FileCode2, Terminal, X } from 'lucide-react'
-import { availableActions, turnIndex } from '@relaydock/protocol'
+import { availableActions, cumulativeDiffs, turnIndex } from '@relaydock/protocol'
 import type { DiffHunk, TaskCardState, TaskDetail, TaskStep, TaskTurn } from '@relaydock/protocol'
 import { api } from './feed'
 import { Bot } from './Bot'
@@ -71,6 +71,7 @@ function Diff({ hunk }: { hunk: DiffHunk }) {
 
 function Outputs({ detail }: { detail: TaskDetail }) {
   const [params] = useSearchParams()
+  const diffs = cumulativeDiffs(detail.diffs)
   const [tab, setTab] = useState(params.get('tab') === 'logs' ? 'Live logs' : 'Diff')
   return <Panel className="outputs">
     <div className="tabs">
@@ -78,8 +79,8 @@ function Outputs({ detail }: { detail: TaskDetail }) {
         <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}
     </div>
     {tab === 'Live logs' ? <LogList logs={detail.logs}/> :
-      detail.diffs.length === 0 ? <p className="empty">No changes yet. Generated patches will appear here.</p> :
-        detail.diffs.map(hunk => tab === 'Diff' ? <Diff key={hunk.filePath} hunk={hunk}/> :
+      diffs.length === 0 ? <p className="empty">No changes yet. Generated patches will appear here.</p> :
+        diffs.map(hunk => tab === 'Diff' ? <Diff key={hunk.filePath} hunk={hunk}/> :
           <a key={hunk.filePath} href={'data:text/plain;charset=utf-8,' + encodeURIComponent(hunk.patch)}
             download={hunk.filePath.split('/').at(-1) + '.patch'} className="artifact row gap-3">
             <Download size={16}/>{hunk.filePath}.patch

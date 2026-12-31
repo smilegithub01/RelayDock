@@ -45,11 +45,21 @@ export interface ToolCallRecord {
   status: 'running' | 'ok' | 'error';
 }
 
-export interface DiffHunk {
-  filePath: string;
+interface Patch {
   additions: number;
   deletions: number;
   patch: string;
+}
+
+export interface DiffHunk extends Patch {
+  filePath: string;
+  // Only present for a re-edited file. Null means the file returned to its initial state.
+  cumulative?: Patch | null
+}
+
+export function cumulativeDiffs(diffs: DiffHunk[]): DiffHunk[] {
+  return diffs.flatMap(diff => diff.cumulative === null ? [] :
+    [{ filePath: diff.filePath, ...(diff.cumulative ?? diff) }])
 }
 
 export interface MockMetrics {

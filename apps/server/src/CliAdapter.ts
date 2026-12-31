@@ -133,16 +133,19 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   checkpoint(id: string): CliCheckpoint {
     const job = this.jobs.get(id)!
-    return { cwd: job.workspace.cwd, tree: job.workspace.baseline, session: job.session }
+    return {
+      cwd: job.workspace.cwd, tree: job.workspace.baseline,
+      initialTree: job.workspace.initialTree, session: job.session
+    }
   }
 
   restore(detail: TaskDetail, cli?: CliCheckpoint) {
     const { task } = detail
     if (!('input_tokens' in task.metrics)) throw new Error('Invalid CLI metrics')
     const workspace = new CliWorkspace(this.root, task.id, this.env)
-    if (cli?.tree) workspace.restore(cli.tree)
+    if (cli?.tree && cli.initialTree) workspace.restore(cli.tree, cli.initialTree)
     const job: Job = {
-      card: { ...task, metrics: task.metrics }, workspace, initialized: Boolean(cli?.tree),
+      card: { ...task, metrics: task.metrics }, workspace, initialized: Boolean(workspace.baseline),
       session: cli?.session, step: detail.steps.at(-1), tools: new Map(),
       process: new CliProcess(this.driver, this.model), abort: new AbortController()
     }
@@ -229,7 +232,8 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       signal.throwIfAborted()
       for (const diff of changes) {
         this.emit({ type: 'task.diff', taskId: card.id, payload: {
-          ...diff, filePath: this.redact(diff.filePath), patch: this.redact(diff.patch)
+          ...diff, filePath: this.redact(diff.filePath), patch: this.redact(diff.patch),
+          cumulative: diff.cumulative && { ...diff.cumulative, patch: this.redact(diff.cumulative.patch) }
         } })
       }
       if (card.paused) await new Promise<void>(resolve => { job.wake = resolve })

@@ -9,6 +9,7 @@ import { setStatus } from './turns.js'
 export interface CliCheckpoint {
   cwd: string
   tree?: string
+  initialTree?: string
   session?: string
 }
 interface SavedTask {
