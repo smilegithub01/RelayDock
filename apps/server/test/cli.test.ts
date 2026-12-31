@@ -17,6 +17,7 @@ async function setup(t: TestContext, enabled: readonly CliProvider[]) {
   const root = await mkdtemp(join(tmpdir(), 'relaydock-cli-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const env: NodeJS.ProcessEnv = {
+    FIXTURE_API_KEY: randomUUID(),
     PATH: fixtures + ':' + process.env.PATH, RELAYDOCK_TOKEN: randomUUID(), RELAYDOCK_WORKSPACE_ROOT: root,
     RELAYDOCK_OPENCODE_MODEL: 'fixture/model', RELAYDOCK_ANTIGRAVITY_MODEL: 'fixture-model'
   }
@@ -51,7 +52,7 @@ async function setup(t: TestContext, enabled: readonly CliProvider[]) {
     assert.fail('Timeout waiting for ' + id)
   }
   const resources = () => store.overview().resources
-  return { store, root, post, dispatch, action, detail, until, tick, resources }
+  return { root, post, dispatch, action, detail, until, tick, resources, secret: env.FIXTURE_API_KEY! }
 }
 
 for (const [provider, tool, input, output] of [
@@ -89,7 +90,7 @@ for (const [provider, tool, input, output] of [
   })
 
   test(provider + ' stops paused work, fails on error or incomplete turns, leaves missing usage at zero', async t => {
-    const { dispatch, action, detail, until, resources } = await setup(t, [provider])
+    const { dispatch, action, detail, until, resources, secret } = await setup(t, [provider])
     const id = await dispatch(provider, 'wait')
     await until(id, data => data.tools[0]?.status === 'running')
     await action(id, 'pause')
@@ -100,7 +101,10 @@ for (const [provider, tool, input, output] of [
     assert.equal(detail(id).tools[0]?.status, 'error')
     const failed = await until(await dispatch(provider, 'fail'), data => data.task.status === 'failed')
     assert.equal(failed.tools[0]?.status, 'error')
-    assert.match(failed.logs.at(-1)!.line, /fixture denied/)
+    assert.match(failed.logs.at(-1)!.line, /fixture denied \[redacted\]/)
+    assert.ok(!JSON.stringify(failed).includes(secret))
+    const limited = await until(await dispatch(provider, 'limit'), data => data.task.status === 'failed')
+    assert.match(limited.logs.at(-1)!.line, /429/)
     await until(await dispatch(provider, 'no usage'), data => data.task.status === 'completed')
     assert.equal(resources().providerQuotas[provider].usedTokens, 0)
     const partial = await until(await dispatch(provider, 'partial'), data => data.task.status === 'failed')
@@ -116,14 +120,15 @@ test('three independent queues share global capacity and retain all CLI metrics 
   assert.equal(base, 3)
   const first = await Promise.all(cliProviders.map(p => dispatch(p, 'wait')))
   const next = await Promise.all(cliProviders.map(p => dispatch(p, 'next')))
+  const queued = (provider: CliProvider) => next.find(id => detail(id).task.provider === provider)!
   assert.equal(resources().global.activeSlots, base + 3)
   assert.ok(first.every(id => detail(id).task.status === 'running'))
   assert.ok(next.every(id => detail(id).task.status === 'queued'))
   enabled.opencode = false
   assert.equal((await configure()).status, 200)
   for (const id of first) await action(id, 'stop')
-  await until(next[1]!, data => data.task.status === 'completed')
-  assert.equal(detail(next[0]!).task.status, 'queued')
+  await until(queued('codex'), data => data.task.status === 'completed')
+  assert.equal(detail(queued('opencode')).task.status, 'queued')
   enabled.opencode = true
   assert.equal((await configure()).status, 200)
   for (const id of next) await until(id, data => data.task.status === 'completed')
@@ -134,4 +139,18 @@ test('three independent queues share global capacity and retain all CLI metrics 
   assert.equal(providerQuotas.opencode.usedTokens, 35)
   assert.equal(providerQuotas.codex.usedTokens, 20)
   assert.ok(next.every(id => taskMetrics[id] && 'input_tokens' in taskMetrics[id]))
+})
+
+test('a single free global slot cannot be claimed by two different providers', async t => {
+  const { dispatch, action, resources, detail, post, until } = await setup(t, cliProviders)
+  const enabled = Object.fromEntries(providers.map(key => [key, true]))
+  const maxSlots = resources().global.activeSlots + 1
+  assert.equal((await post('settings', { enabled, maxSlots, sessionBudgetUsd: 20 })).status, 200)
+  const first = await dispatch('opencode', 'wait')
+  const second = await dispatch('antigravity', 'next')
+  assert.equal(resources().global.activeSlots, maxSlots)
+  assert.equal(detail(second).task.status, 'queued')
+  await action(first, 'stop')
+  await until(second, data => data.task.status === 'completed')
+  assert.equal(resources().global.activeSlots, maxSlots - 1)
 })

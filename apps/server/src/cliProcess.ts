@@ -79,6 +79,14 @@ export function preview(value: unknown): string | undefined {
   try { return JSON.stringify(value) } catch { return }
 }
 
+// Extract the error message only. Some providers include request headers in error objects.
+export function diagnostic(error: unknown): string | undefined {
+  if (typeof error === 'string') return error
+  if (!isObject(error)) return
+  if (error.statusCode === 429 || error.code === 429 || error.status === 429) return 'HTTP 429'
+  return typeof error.message === 'string' ? error.message : undefined
+}
+
 const rateLimited = /(?<![.\d])\b429\b|too many requests/i
 
 export class CliProcess {

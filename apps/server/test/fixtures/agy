@@ -22,8 +22,11 @@ step(1, 'agent_response', 'DONE', { usage: { input_tokens: 5, output_tokens: 1 }
 const tool = { tool_name: 'write_file', tool_info: { name: 'write_file', parameters: { Path: 'sample.txt' } } }
 step(2, 'tool', 'ACTIVE', tool)
 if (prompt === 'wait') await delay(30000)
-if (prompt === 'fail') {
-  emit('result', { result: { status: 'ERROR', error: 'fixture denied' } })
+if (prompt === 'limit') {
+  emit('result', { result: { status: 'ERROR', error: { code: 429 } } })
+  await delay(30000)
+} else if (prompt === 'fail') {
+  emit('result', { result: { status: 'ERROR', error: 'fixture denied ' + process.env.FIXTURE_API_KEY } })
 } else {
   writeFileSync('sample.txt', prompt + '\n')
   step(2, 'tool', 'DONE', { ...tool, duration_seconds: 0.021 })
