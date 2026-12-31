@@ -42,6 +42,12 @@ export class EventStore {
     for (const notify of this.listeners) notify()
   }
 
+  restore(detail: TaskDetail) {
+    this.details.set(detail.task.id, structuredClone(detail))
+    this.logs = this.logs.filter(log => log.taskId !== detail.task.id).concat(detail.logs)
+      .sort((a, b) => a.ts.localeCompare(b.ts)).slice(-logLimit)
+  }
+
   subscribe(notify: () => void) {
     this.listeners.add(notify)
     return () => this.listeners.delete(notify)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -11,7 +11,7 @@ import { cliProviders, providers } from '@relaydock/protocol'
 import type { CliProvider, TaskCardState, TaskType } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
-async function setup(t: TestContext, enabled: readonly CliProvider[]) {
+async function setup(t: TestContext, enabled: readonly CliProvider[], persist = false) {
   const fixtures = join(import.meta.dirname, 'fixtures')
   for (const cli of ['codex', 'agy', 'opencode']) await access(join(fixtures, cli), constants.X_OK)
   const root = await mkdtemp(join(tmpdir(), 'relaydock-cli-'))
@@ -21,15 +21,21 @@ async function setup(t: TestContext, enabled: readonly CliProvider[]) {
     PATH: fixtures + ':' + process.env.PATH, RELAYDOCK_TOKEN: randomUUID(), RELAYDOCK_WORKSPACE_ROOT: root,
     RELAYDOCK_OPENCODE_MODEL: 'fixture/model', RELAYDOCK_ANTIGRAVITY_MODEL: 'fixture-model'
   }
+  if (persist) env.RELAYDOCK_DATA_DIR = join(root, 'state')
   for (const key of enabled) {
     const flag = 'RELAYDOCK_' + key.toUpperCase()
     env[flag] = '1'
     env[flag + '_MAX'] = '1'
   }
-  const { app, store, tick, shutdown } = createApp(undefined, env)
-  t.after(shutdown)
-  const detail = (id: string) => store.detail(id)!
-  const post = (path: string, data: unknown) => app.request('/api/' + path, {
+  let server = createApp(undefined, env)
+  t.after(() => server.shutdown())
+  const restart = (overrides?: NodeJS.ProcessEnv) => {
+    server.shutdown()
+    server = createApp(undefined, { ...env, ...overrides })
+    return server.store
+  }
+  const detail = (id: string) => server.store.detail(id)!
+  const post = (path: string, data: unknown) => server.app.request('/api/' + path, {
     method: 'POST', body: JSON.stringify(data), headers: { Authorization: 'Bearer ' + env.RELAYDOCK_TOKEN }
   })
   async function dispatch(provider: CliProvider, prompt: string, taskType: TaskType = 'coding') {
@@ -51,8 +57,8 @@ async function setup(t: TestContext, enabled: readonly CliProvider[]) {
     }
     assert.fail('Timeout waiting for ' + id)
   }
-  const resources = () => store.overview().resources
-  return { root, post, dispatch, action, detail, until, tick, resources, secret: env.FIXTURE_API_KEY! }
+  const resources = () => server.store.overview().resources
+  return { root, post, dispatch, action, detail, until, tick: () => server.tick(), restart, resources, secret: env.FIXTURE_API_KEY! }
 }
 
 for (const [provider, tool, input, output] of [
@@ -201,4 +207,78 @@ test('FIFO follow-ups merge, remove one or cancel all, and never charge for canc
   assert.deepEqual(result.turns.map(turn => turn.usage), Array(2).fill({ input_tokens: 30, output_tokens: 5 }))
   assert.deepEqual(result.task.metrics, { input_tokens: 60, output_tokens: 10, tok_per_sec: 0 })
   assert.equal(resources().providerQuotas.opencode.usedTokens, 105)
+})
+
+for (const [provider, tokens, session, filename] of [
+  ['opencode', 35, 'ses_fixture', 'sample.txt'],
+  ['antigravity', 14, 'fixture-conversation', 'sample.txt'],
+  ['codex', 20, '00000000-0000-0000-0000-000000000111', 'hello world.txt']
+] as const) {
+  test(provider + ' restart restores the private session, Git baseline and usage exactly once', async t => {
+    const { root, dispatch, post, detail, resources, restart, until } = await setup(t, [provider], true)
+    const id = await dispatch(provider, 'before')
+    const before = await until(id, data => data.task.status === 'completed')
+    const snapshot = join(root, 'state', id + '.json')
+    assert.equal((await stat(snapshot)).mode & 0o777, 0o600)
+    const raw = await readFile(snapshot, 'utf8')
+    assert.ok(raw.includes(session) && raw.includes(join(root, id)))
+    const store = restart()
+    assert.equal(store.next(before.cursor), null)
+    assert.deepEqual(detail(id).turns, before.turns)
+    assert.equal(resources().providerQuotas[provider].usedTokens, tokens)
+    assert.equal((await post('tasks/' + id + '/steer', { instruction: 'after' })).status, 200)
+    const after = await until(id, data => data.task.status === 'completed')
+    assert.deepEqual(after.turns.map(turn => turn.prompt), ['before', 'after'])
+    assert.ok(after.steps.some(step => step.turnIndex === 2 && step.label.startsWith('Resume')))
+    assert.ok(after.logs.some(log => log.turnIndex === 2 && ['Revised', 'Resuming'].includes(log.line)))
+    assert.equal(await readFile(join(root, id, filename), 'utf8'), 'after\n')
+    assert.equal(after.diffs[0]?.deletions, 1)
+    assert.equal(resources().providerQuotas[provider].usedTokens, tokens * 2)
+    assert.ok(!JSON.stringify(after).includes(session))
+    assert.ok(!JSON.stringify(after).includes(root))
+    restart()
+    assert.equal(resources().providerQuotas[provider].usedTokens, tokens * 2)
+  })
+}
+
+test('expired session, disabled CLI and missing workspace cannot silently start fresh', async t => {
+  const { root, dispatch, restart, post, detail, until } = await setup(t, ['opencode'], true)
+  const id = await dispatch('opencode', 'first')
+  await until(id, data => data.task.status === 'completed')
+  const steer = () => post('tasks/' + id + '/steer', { instruction: 'expired' })
+  restart({ RELAYDOCK_OPENCODE: '0' })
+  assert.equal((await steer()).status, 409)
+  restart()
+  assert.equal((await steer()).status, 200)
+  const expired = await until(id, data => data.task.status === 'failed')
+  assert.equal(expired.task.sessionIssue, 'expired')
+  assert.ok(!JSON.stringify(expired).includes('ses_fixture'))
+  restart()
+  assert.equal((await steer()).status, 409)
+  assert.equal(detail(id).task.sessionIssue, 'expired')
+  await rm(join(root, id), { recursive: true })
+  assert.equal((await steer()).status, 409)
+  assert.equal(detail(id).task.sessionIssue, 'workspace_missing')
+  assert.equal(existsSync(join(root, id)), false)
+})
+
+test('restart never auto-executes queued work and restores mock review turns', async t => {
+  const { root, dispatch, action, restart, post, detail, tick, until } = await setup(t, ['opencode'], true)
+  const active = await dispatch('opencode', 'wait')
+  await until(active, data => data.tools.length === 1)
+  const queued = await dispatch('opencode', 'pending')
+  const mock = await dispatch('codex', 'demo')
+  for (let i = 0; i < 12; i++) tick()
+  assert.equal(detail(mock).task.status, 'needs_review')
+  restart()
+  tick()
+  assert.equal(detail(active).task.status, 'stopped')
+  assert.equal(detail(queued).task.paused, true)
+  assert.equal(existsSync(join(root, queued)), false)
+  await action(mock, 'approve')
+  await post('tasks/' + mock + '/steer', { instruction: 'again' })
+  tick()
+  assert.equal(detail(mock).turns[1]?.status, 'running')
+  await action(queued, 'resume')
+  await until(queued, data => data.task.status === 'completed')
 })

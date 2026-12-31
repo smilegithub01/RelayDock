@@ -3,14 +3,17 @@ import { resolve } from 'node:path'
 import { awaitingFollowUp } from '@relaydock/protocol'
 import { changePending, setStatus, startFollowUp } from './turns.js'
 import type {
-  CliProvider, DispatchInput, HubSettings, ResourceSnapshot, SteerInput, TaskCardState, TaskStatus, TaskStep,
+  CliProvider, DispatchInput, HubSettings, ResourceSnapshot, SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep,
   TokenMetrics, ToolCallRecord
 } from '@relaydock/protocol'
 import { AdapterEvents } from './adapter.js'
+import type { CliCheckpoint } from './taskFiles.js'
 import type { AgentAdapter } from './adapter.js'
 import { CliProcess } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
 import { childEnvironment, CliWorkspace } from './cliWorkspace.js'
+
+export class FollowUpUnavailable extends Error {}
 
 interface Job {
   card: TaskCardState & { metrics: TokenMetrics }
@@ -128,6 +131,31 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.enqueue(job)
   }
 
+  checkpoint(id: string): CliCheckpoint {
+    const job = this.jobs.get(id)!
+    return { cwd: job.workspace.cwd, tree: job.workspace.baseline, session: job.session }
+  }
+
+  restore(detail: TaskDetail, cli?: CliCheckpoint) {
+    const { task } = detail
+    if (!('input_tokens' in task.metrics)) throw new Error('Invalid CLI metrics')
+    const workspace = new CliWorkspace(this.root, task.id, this.env)
+    if (cli?.tree) workspace.restore(cli.tree)
+    const job: Job = {
+      card: { ...task, metrics: task.metrics }, workspace, initialized: Boolean(cli?.tree),
+      session: cli?.session, step: detail.steps.at(-1), tools: new Map(),
+      process: new CliProcess(this.driver, this.model), abort: new AbortController()
+    }
+    if (cli?.cwd !== workspace.cwd || (job.initialized && !workspace.available())) {
+      job.card.sessionIssue = 'workspace_missing'
+    } else if (!job.session && task.turn.status !== 'queued') job.card.sessionIssue = 'expired'
+    task.sessionIssue = job.card.sessionIssue
+    this.jobs.set(task.id, job)
+    if (task.status === 'queued') this.queue.push(job)
+    this.metrics[task.id] = task.metrics
+    this.usedTokens += task.metrics.input_tokens + task.metrics.output_tokens
+  }
+
   private enqueue(job: Job) {
     this.queue.push(job)
     job.card.status = 'queued'
@@ -170,6 +198,11 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     const timer = setTimeout(() => this.terminate(job, 'failed', this.driver.name + ' timeout'), this.timeout)
     this.state(job, 'running')
     try {
+      if (card.turn.index > 1 && (!job.session || !job.initialized || !job.workspace.available())) {
+        card.sessionIssue = !job.session ? 'expired' : 'workspace_missing'
+        this.finish(job, 'failed', 'Cannot resume. Start a new task with summary.')
+        return
+      }
       if (!job.initialized) {
         this.step(job, 'active', 'Initialize workspace')
         await job.workspace.init(signal)
@@ -186,6 +219,9 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
         event => { if (!signal.aborted) this.receive(job, event, started) })
       signal.throwIfAborted()
       if (error) {
+        if (card.turn.index > 1 && /(?:session|conversation|thread|rollout).*(?:not found|expired|missing|invalid|does not exist)|(?:unknown|invalid|no|missing|cannot find|could not find).*(?:session|thread|conversation|rollout)/i.test(error)) {
+          card.sessionIssue = 'expired'
+        }
         this.finish(job, 'failed', error)
         return
       }
@@ -221,7 +257,10 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   private receive(job: Job, update: CliUpdate, started: number) {
-    if (update.session) job.session = update.session
+    if (update.session && !job.session) {
+      job.session = update.session
+      this.state(job)
+    }
     if (update.log?.trim()) {
       setStatus(job.card, 'streaming')
       this.log(job, update.log)
@@ -278,7 +317,8 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     job.tools.clear()
     job.card.paused = false
     this.step(job, status === 'completed' ? 'done' : 'failed')
-    if (reason) this.log(job, reason, 'stderr')
+    if (!job.session) job.card.sessionIssue = 'expired'
+    if (reason) this.log(job, job.session ? reason.replaceAll(job.session, '[session]') : reason, 'stderr')
     this.state(job, status)
   }
 
@@ -319,7 +359,15 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   async steer(id: string, input: SteerInput) {
     const job = this.jobs.get(id)!
-    if ('instruction' in input) input = { instruction: this.redact(input.instruction) }
+    if ('instruction' in input) {
+      if (job.initialized && !job.workspace.available()) {
+        job.card.sessionIssue = 'workspace_missing'
+        this.state(job)
+      }
+      if (job.card.sessionIssue) throw new FollowUpUnavailable(job.card.sessionIssue === 'expired'
+        ? 'Session expired. Start a new task with summary.' : 'Workspace missing. Start fresh in a new task.')
+      input = { instruction: this.redact(input.instruction) }
+    }
     const change = changePending(job.card, input)
     if (change === 'enqueue') this.enqueue(job)
     else {

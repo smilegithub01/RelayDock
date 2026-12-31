@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { lstatSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -19,6 +20,18 @@ export class CliWorkspace {
   constructor(private root: string, taskId: string, private env: NodeJS.ProcessEnv) {
     if (!/^[\w-]+$/.test(taskId)) throw new Error('Invalid task directory')
     this.cwd = join(root, taskId)
+  }
+
+  get baseline() { return this.tree }
+
+  restore(tree: string) {
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(tree)) throw new Error('Invalid Git baseline')
+    this.tree = tree
+  }
+
+  available() {
+    return lstatSync(this.cwd, { throwIfNoEntry: false })?.isDirectory() &&
+      lstatSync(join(this.cwd, '.git'), { throwIfNoEntry: false })?.isDirectory()
   }
 
   private async git(signal: AbortSignal, ...args: string[]) {
