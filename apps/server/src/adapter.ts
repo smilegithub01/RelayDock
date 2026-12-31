@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentProvider, DispatchInput, HubSettings } from '@relaydock/protocol'
+import type { AgentEvent, AgentProvider, DispatchInput, HubSettings, SteerInput } from '@relaydock/protocol'
 
 type Outgoing<T> = T extends AgentEvent ? Omit<T, 'id' | 'ts'> : never
 
@@ -26,7 +26,7 @@ export interface AgentAdapter {
   stop(taskId: string): Promise<void>
   approve(taskId: string): Promise<void>
   reject(taskId: string): Promise<void>
-  steer(taskId: string, instruction: string): Promise<void>
+  steer(taskId: string, input: SteerInput): Promise<void>
   subscribe(onEvent: (event: AgentEvent) => void): () => void
   configure(settings: HubSettings): void
 }

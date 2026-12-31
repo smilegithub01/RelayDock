@@ -1,5 +1,5 @@
 import { CliAdapter } from './CliAdapter.js'
-import { isObject } from './cliProcess.js'
+import { diagnostic, isObject } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
 
 function read(event: Record<string, unknown>): CliUpdate | undefined {
@@ -9,10 +9,9 @@ function read(event: Record<string, unknown>): CliUpdate | undefined {
     return { completed: true, usage: { input: usage.input_tokens, output: usage.output_tokens } }
   }
   if (event.type === 'error' || event.type === 'turn.failed') {
-    const message = isObject(event.error) ? event.error.message : event.message
     return {
       failure: event.type === 'turn.failed' ? 'Codex turn failed' : undefined,
-      diagnostic: typeof message === 'string' ? message : undefined
+      diagnostic: diagnostic(event.error) ?? diagnostic(event)
     }
   }
   const item = event.item

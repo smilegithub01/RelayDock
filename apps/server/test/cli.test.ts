@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { cliProviders, providers } from '@relaydock/protocol'
+import { cliProviders, cumulativeDiffs, providers } from '@relaydock/protocol'
 import type { CliProvider, TaskCardState, TaskType } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
-async function setup(t: TestContext, enabled: readonly CliProvider[]) {
+async function setup(t: TestContext, enabled: readonly CliProvider[], persist = false) {
   const fixtures = join(import.meta.dirname, 'fixtures')
   for (const cli of ['codex', 'agy', 'opencode']) await access(join(fixtures, cli), constants.X_OK)
   const root = await mkdtemp(join(tmpdir(), 'relaydock-cli-'))
@@ -21,15 +21,21 @@ async function setup(t: TestContext, enabled: readonly CliProvider[]) {
     PATH: fixtures + ':' + process.env.PATH, RELAYDOCK_TOKEN: randomUUID(), RELAYDOCK_WORKSPACE_ROOT: root,
     RELAYDOCK_OPENCODE_MODEL: 'fixture/model', RELAYDOCK_ANTIGRAVITY_MODEL: 'fixture-model'
   }
+  if (persist) env.RELAYDOCK_DATA_DIR = join(root, 'state')
   for (const key of enabled) {
     const flag = 'RELAYDOCK_' + key.toUpperCase()
     env[flag] = '1'
     env[flag + '_MAX'] = '1'
   }
-  const { app, store, tick, shutdown } = createApp(undefined, env)
-  t.after(shutdown)
-  const detail = (id: string) => store.detail(id)!
-  const post = (path: string, data: unknown) => app.request('/api/' + path, {
+  let server = createApp(undefined, env)
+  t.after(() => server.shutdown())
+  const restart = (overrides?: NodeJS.ProcessEnv) => {
+    server.shutdown()
+    server = createApp(undefined, { ...env, ...overrides })
+    return server.store
+  }
+  const detail = (id: string) => server.store.detail(id)!
+  const post = (path: string, data: unknown) => server.app.request('/api/' + path, {
     method: 'POST', body: JSON.stringify(data), headers: { Authorization: 'Bearer ' + env.RELAYDOCK_TOKEN }
   })
   async function dispatch(provider: CliProvider, prompt: string, taskType: TaskType = 'coding') {
@@ -51,8 +57,8 @@ async function setup(t: TestContext, enabled: readonly CliProvider[]) {
     }
     assert.fail('Timeout waiting for ' + id)
   }
-  const resources = () => store.overview().resources
-  return { root, post, dispatch, action, detail, until, tick, resources, secret: env.FIXTURE_API_KEY! }
+  const resources = () => server.store.overview().resources
+  return { root, post, dispatch, action, detail, until, tick: () => server.tick(), restart, resources, secret: env.FIXTURE_API_KEY! }
 }
 
 for (const [provider, tool, input, output] of [
@@ -153,4 +159,140 @@ test('a single free global slot cannot be claimed by two different providers', a
   await action(first, 'stop')
   await until(second, data => data.task.status === 'completed')
   assert.equal(resources().global.activeSlots, maxSlots - 1)
+})
+
+test('CLI retries failed and stopped turns in place, including immediate Stop → follow-up', async t => {
+  const { dispatch, until, action, detail, post, resources } = await setup(t, ['opencode'])
+  const id = await dispatch('opencode', 'fail')
+  await until(id, data => data.task.status === 'failed')
+  const steer = (instruction: string) => post('tasks/' + id + '/steer', { instruction })
+  assert.equal((await steer('wait')).status, 200)
+  await until(id, data => data.tools.at(-1)?.status === 'running')
+  await action(id, 'stop')
+  assert.equal(detail(id).task.status, 'stopped')
+  assert.equal((await steer('retry')).status, 200)
+  const result = await until(id, data => data.task.status === 'completed')
+  assert.deepEqual(result.turns.map(turn => turn.status), ['failed', 'stopped', 'completed'])
+  assert.ok(result.turns.every(turn => turn.startedAt && turn.finishedAt))
+  assert.equal(result.logs.at(-1)?.line, 'Revised')
+  assert.equal(resources().providerQuotas.opencode.usedTokens, 35)
+})
+
+test('FIFO follow-ups merge, remove one or cancel all, and never charge for cancelled prompts', async t => {
+  const { root, dispatch, until, action, detail, post, resources } = await setup(t, ['opencode'])
+  const completed = async () => {
+    const id = await dispatch('opencode', 'original')
+    await until(id, data => data.task.status === 'completed')
+    return id
+  }
+  const first = await completed()
+  const second = await completed()
+  const holder = await dispatch('opencode', 'wait')
+  const steer = (id: string, data: unknown) => post('tasks/' + id + '/steer', data)
+  await steer(first, { instruction: 'discard' })
+  for (const instruction of ['a', 'b', 'c']) await steer(second, { instruction })
+  assert.equal(detail(first).task.queuePosition, 1)
+  assert.equal(detail(second).task.queuePosition, 2)
+  const cancel = [detail(second).task.pending[1]!.id]
+  assert.equal((await steer(second, { cancel })).status, 200)
+  assert.equal((await steer(second, { cancel })).status, 409)
+  assert.equal(detail(second).turns[1]?.prompt, 'a\nc')
+  await steer(first, { cancel: detail(first).task.pending.map(p => p.id) })
+  assert.equal(detail(first).task.status, 'completed')
+  assert.equal(detail(first).turns.length, 1)
+  assert.equal(detail(second).task.queuePosition, 1)
+  await action(holder, 'stop')
+  const result = await until(second, data => data.task.status === 'completed')
+  assert.equal(await readFile(join(root, second, 'sample.txt'), 'utf8'), 'a\nc\n')
+  assert.deepEqual(result.turns.map(turn => turn.usage), Array(2).fill({ input_tokens: 30, output_tokens: 5 }))
+  assert.deepEqual(result.task.metrics, { input_tokens: 60, output_tokens: 10, tok_per_sec: 0 })
+  assert.equal(resources().providerQuotas.opencode.usedTokens, 105)
+})
+
+for (const [provider, tokens, session, filename] of [
+  ['opencode', 35, 'ses_fixture', 'sample.txt'],
+  ['antigravity', 14, 'fixture-conversation', 'sample.txt'],
+  ['codex', 20, '00000000-0000-0000-0000-000000000111', 'hello world.txt']
+] as const) {
+  test(provider + ' restart restores the private session, Git baseline and usage exactly once', async t => {
+    const { root, dispatch, post, detail, resources, restart, until } = await setup(t, [provider], true)
+    const id = await dispatch(provider, 'before')
+    const before = await until(id, data => data.task.status === 'completed')
+    const snapshot = join(root, 'state', id + '.json')
+    assert.equal((await stat(snapshot)).mode & 0o777, 0o600)
+    const raw = await readFile(snapshot, 'utf8')
+    assert.ok(raw.includes(session) && raw.includes(join(root, id)))
+    const store = restart()
+    assert.equal(store.next(before.cursor), null)
+    assert.deepEqual(detail(id).turns, before.turns)
+    assert.equal(resources().providerQuotas[provider].usedTokens, tokens)
+    assert.equal((await post('tasks/' + id + '/steer', { instruction: 'after' })).status, 200)
+    const after = await until(id, data => data.task.status === 'completed')
+    assert.deepEqual(after.turns.map(turn => turn.prompt), ['before', 'after'])
+    assert.ok(after.steps.some(step => step.turnIndex === 2 && step.label.startsWith('Resume')))
+    assert.ok(after.logs.some(log => log.turnIndex === 2 && ['Revised', 'Resuming'].includes(log.line)))
+    assert.equal(await readFile(join(root, id, filename), 'utf8'), 'after\n')
+    assert.equal(after.diffs[0]?.deletions, 1)
+    const total = cumulativeDiffs(after.diffs)[0]!
+    assert.equal(total.deletions, 0)
+    assert.match(total.patch, /\+after/)
+    assert.doesNotMatch(total.patch, /before/)
+    assert.equal(resources().providerQuotas[provider].usedTokens, tokens * 2)
+    assert.ok(!JSON.stringify(after).includes(session))
+    assert.ok(!JSON.stringify(after).includes(root))
+    restart()
+    assert.equal(resources().providerQuotas[provider].usedTokens, tokens * 2)
+  })
+}
+
+test('expired session, disabled CLI and missing workspace cannot silently start fresh', async t => {
+  const { root, dispatch, restart, post, detail, until } = await setup(t, ['opencode'], true)
+  const id = await dispatch('opencode', 'first')
+  await until(id, data => data.task.status === 'completed')
+  const steer = () => post('tasks/' + id + '/steer', { instruction: 'expired' })
+  restart({ RELAYDOCK_OPENCODE: '0' })
+  assert.equal((await steer()).status, 409)
+  restart()
+  assert.equal((await steer()).status, 200)
+  const expired = await until(id, data => data.task.status === 'failed')
+  assert.equal(expired.task.sessionIssue, 'expired')
+  assert.ok(!JSON.stringify(expired).includes('ses_fixture'))
+  restart()
+  assert.equal((await steer()).status, 409)
+  assert.equal(detail(id).task.sessionIssue, 'expired')
+  await rm(join(root, id), { recursive: true })
+  assert.equal((await steer()).status, 409)
+  assert.equal(detail(id).task.sessionIssue, 'workspace_missing')
+  assert.equal(existsSync(join(root, id)), false)
+})
+
+test('restart never auto-executes queued work and restores mock review turns', async t => {
+  const { root, dispatch, action, restart, post, detail, tick, until } = await setup(t, ['opencode'], true)
+  const active = await dispatch('opencode', 'wait')
+  await until(active, data => data.tools.length === 1)
+  const queued = await dispatch('opencode', 'pending')
+  const mock = await dispatch('codex', 'demo')
+  for (let i = 0; i < 12; i++) tick()
+  assert.equal(detail(mock).task.status, 'needs_review')
+  restart()
+  tick()
+  assert.equal(detail(active).task.status, 'stopped')
+  assert.equal(detail(queued).task.paused, true)
+  assert.equal(existsSync(join(root, queued)), false)
+  await action(mock, 'approve')
+  await post('tasks/' + mock + '/steer', { instruction: 'again' })
+  tick()
+  assert.equal(detail(mock).turns[1]?.status, 'running')
+  await action(queued, 'resume')
+  await until(queued, data => data.task.status === 'completed')
+})
+
+test('duplicate CLI results count once and structured upstream overload stops the fixture without retry', async t => {
+  const { dispatch, resources, until } = await setup(t, ['antigravity'])
+  const done = await until(await dispatch('antigravity', 'duplicate'), data => data.task.status === 'completed')
+  assert.deepEqual(done.turns[0]?.usage, { input_tokens: 11, output_tokens: 3 })
+  const stop = await until(await dispatch('antigravity', 'overload'), data => data.task.status === 'failed')
+  assert.match(stop.logs.at(-1)!.line, /overloaded/)
+  assert.equal(stop.turns.length, 1)
+  assert.equal(resources().providerQuotas.antigravity.usedTokens, 14)
 })
