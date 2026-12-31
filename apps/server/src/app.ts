@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -6,8 +6,7 @@ import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
 import { actions, availableActions, providers, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, HubSettings } from '@relaydock/protocol'
-import { AdapterRegistry } from './adapter.js'
-import { MockAdapter } from './MockAdapter.js'
+import { createHub } from './hub.js'
 import { EventStore } from './store.js'
 
 function invalid(message: string): never {
@@ -28,8 +27,9 @@ function choice<T extends string>(list: readonly T[], value: unknown): value is 
   return list.some(item => item === value)
 }
 
-function command(value: unknown) {
+function command(value: unknown, token?: string) {
   if (typeof value !== 'string' || !value.trim() || value.length > 2000) invalid('Enter 1–2000 characters')
+  if (token && value.includes(token)) invalid('Remove the access token from the instruction')
   return value.trim()
 }
 
@@ -44,14 +44,27 @@ function settings(input: Record<string, unknown>): HubSettings {
   return { enabled: enabled as Record<AgentProvider, boolean>, maxSlots, sessionBudgetUsd }
 }
 
-export function createApp(capacity?: number) {
+export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.env) {
   const app = new Hono()
   const store = new EventStore(capacity)
-  const registry = new AdapterRegistry()
-  const mock = new MockAdapter()
-  registry.register(mock, event => store.append(event))
-  mock.seed()
+  const { registry, configure, tick, shutdown } = createHub(env, event => store.append(event))
 
+  const token = env.RELAYDOCK_TOKEN
+  if (token) {
+    const expected = Buffer.from(token)
+    app.use('/api/*', async (c, next) => {
+      const auth = c.req.header('Authorization')
+      const value = auth === undefined && c.req.path === '/api/events/stream'
+        ? c.req.query('token') : auth?.match(/^Bearer (.+)$/i)?.[1]
+      const provided = Buffer.from(value ?? '')
+      c.header('Cache-Control', 'no-store')
+      if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+        c.header('WWW-Authenticate', 'Bearer')
+        return c.json({ error: 'Access token required' }, 401)
+      }
+      await next()
+    })
+  }
   app.use('/api/*', bodyLimit({ maxSize: 16384 }))
   app.onError((err, c) => err instanceof HTTPException ?
     c.json({ error: err.message }, err.status) : c.json({ error: 'Internal error' }, 500))
@@ -79,7 +92,7 @@ export function createApp(capacity?: number) {
     if (!store.overview().resources.providerQuotas[provider].online)
       throw new HTTPException(409, { message: 'Provider is disabled' })
     const taskId = `t_${randomUUID()}`
-    await registry.resolve(provider).dispatch({ provider, taskType, prompt: command(prompt), taskId })
+    await registry.resolve(provider).dispatch({ provider, taskType, prompt: command(prompt, token), taskId })
     return c.json(detail(taskId).task, 201)
   })
   app.post('/api/tasks/:id/action', async c => {
@@ -88,22 +101,22 @@ export function createApp(capacity?: number) {
     const { task } = detail(c.req.param('id'))
     if (!availableActions(task).includes(action))
       throw new HTTPException(409, { message: 'Action unavailable in this state' })
-    await registry.resolve(task.provider)[action](task.id)
+    await registry.resolve(task.executor)[action](task.id)
     return c.json(detail(task.id).task)
   })
   app.post('/api/tasks/:id/steer', async c => {
-    const instruction = command((await body(c)).instruction)
+    const instruction = command((await body(c)).instruction, token)
     const { task } = detail(c.req.param('id'))
     if (!availableActions(task).length) throw new HTTPException(409, { message: 'Task already closed' })
     const { global, providerQuotas } = store.overview().resources
     if (task.status === 'needs_review' && (global.activeSlots >= global.maxSlots || !providerQuotas[task.provider].online))
       throw new HTTPException(409, { message: 'No slot available for revision' })
-    await registry.resolve(task.provider).steer(task.id, instruction)
+    await registry.resolve(task.executor).steer(task.id, instruction)
     return c.json(detail(task.id).task)
   })
   app.post('/api/settings', async c => {
     const config = settings(await body(c))
-    registry.resolve('mock').configure(config)
+    configure(config)
     return c.json(store.overview())
   })
 
@@ -137,5 +150,5 @@ export function createApp(capacity?: number) {
     })
   })
 
-  return { app, store, tick: () => mock.tick() }
+  return { app, store, tick, shutdown }
 }

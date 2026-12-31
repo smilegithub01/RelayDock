@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Shell } from './Shell'
 import { Link, Route, Routes, useLocation, useMatch } from 'react-router'
-import { connect } from './feed'
+import { accessRequired, connect, saveAccessToken } from './feed'
 import type { Connection, Feed } from './feed'
 import { Detail } from './Detail'
 import { Logs } from './Logs'
@@ -14,7 +14,35 @@ export function App() {
   const scope = id ? 'tasks/' + encodeURIComponent(id) : pathname === '/logs' ? 'logs' : ''
   const [connection, setConnection] = useState<Connection>('Connecting')
   const [feed, setFeed] = useState<Feed>()
-  useEffect(() => connect(scope, setFeed, setConnection), [scope])
+  const [locked, setLocked] = useState(false)
+  useEffect(() => {
+    if (locked) return
+    function lock() {
+      setFeed(undefined)
+      setLocked(true)
+    }
+    accessRequired.addEventListener('unauthorized', lock)
+    const disconnect = connect(scope, setFeed, setConnection)
+    return () => {
+      accessRequired.removeEventListener('unauthorized', lock)
+      disconnect()
+    }
+  }, [scope, locked])
+  if (locked) return <main className="grid min-h-dvh place-items-center">
+    <form className="panel grid gap-4 w-full max-w-sm" onSubmit={event => {
+      event.preventDefault()
+      const value = event.currentTarget.querySelector('input')!.value.trim()
+      if (!value) return
+      saveAccessToken(value)
+      setLocked(false)
+    }}>
+      <h1>RelayDock</h1>
+      <label htmlFor="access">Enter a valid access token to connect.</label>
+      <input type="password" id="access" className="panel p-3" required pattern="[!-~]+" autoComplete="off"/>
+      <small>Saved in this browser. Use a trusted device.</small>
+      <button type="submit" className="primary">Connect</button>
+    </form>
+  </main>
   const task = feed?.overview.tasks.find(task => task.id === id)
   const title = ({ '/quotas': 'Quotas', '/logs': 'Logs', '/settings': 'Settings' } as Record<string,string>)[pathname]
   return <Shell overview={feed?.overview} task={task} connection={connection}>

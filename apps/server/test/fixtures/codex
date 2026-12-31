@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync, writeFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const args = process.argv.slice(2)
+const resume = args[1] === 'resume'
+const thread = '00000000-0000-0000-0000-000000000111'
+assert.equal(args[0], 'exec')
+assert.ok(args.includes('--json'))
+assert.ok(args.includes('--dangerously-bypass-approvals-and-sandbox'))
+assert.equal(args.at(-1), '-')
+assert.equal(process.env.RELAYDOCK_TOKEN, undefined)
+assert.ok(existsSync('.git'))
+if (resume) assert.equal(args.at(-2), thread)
+
+let prompt = ''
+process.stdin.setEncoding('utf8')
+for await (const chunk of process.stdin) prompt += chunk
+const emit = (type, fields) => console.log(JSON.stringify({ type, ...fields }))
+const item = (stage, data) => emit('item.' + stage, { item: data })
+emit('thread.started', { thread_id: thread })
+emit('turn.started')
+console.log('invalid diagnostic')
+emit('future.event', { value: true })
+item('completed', { id: 'item_2', type: 'agent_message', text: resume ? 'Resuming' : 'Starting', phase: 'commentary' })
+const command = { id: 'item_4', type: 'command_execution', command: 'printf hi' + ' '.repeat(800) }
+item('started', { ...command, aggregated_output: '', exit_code: null, status: 'in_progress' })
+
+if (prompt === 'fail') {
+  item('completed', { ...command, aggregated_output: 'failed', exit_code: 1, status: 'failed' })
+  console.error('x'.repeat(5000) + 'fixture stderr tail')
+  process.exitCode = 7
+} else if (prompt === 'limit') {
+  emit('error', { message: 'HTTP 429 Too Many Requests' })
+  await delay(30000)
+} else {
+  if (prompt === 'wait') {
+    const worker = spawn(process.execPath, ['-e', `
+      setInterval(() => require('node:fs').appendFileSync('heartbeat', '.'), 15)
+    `], { detached: true, stdio: 'ignore' })
+    writeFileSync('worker', String(worker.pid))
+    await delay(30000)
+  }
+  if (prompt === 'steer') await delay(250)
+  writeFileSync('hello world.txt', prompt + '\n')
+  item('completed', { ...command, aggregated_output: 'hi'.repeat(1500), exit_code: 0, status: 'completed' })
+  item('completed', { id: 'item_5', type: 'agent_message', text: 'OK', phase: 'final_answer' })
+  emit('turn.completed', { usage: { input_tokens: 17, cached_input_tokens: 9, output_tokens: 3 } })
+}

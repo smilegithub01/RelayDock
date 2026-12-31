@@ -8,9 +8,33 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message) }
 }
 
+export const accessRequired = new EventTarget()
+const storageKey = 'relaydock.access'
+let sessionToken = ''
+
+export function saveAccessToken(value: string) {
+  sessionToken = value
+  try {
+    if (value) window.localStorage.setItem(storageKey, value)
+    else window.localStorage.removeItem(storageKey)
+  } catch { /* Private browsing may only allow an in-memory session. */ }
+}
+
+function accessToken() {
+  try { return window.localStorage.getItem(storageKey) ?? '' }
+  catch { return sessionToken }
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch('/api/' + path, options)
+  const headers = new Headers(options?.headers)
+  const token = accessToken()
+  if (token) headers.set('Authorization', 'Bearer ' + token)
+  const response = await fetch('/api/' + path, { ...options, headers })
   if (!response.ok) {
+    if (response.status === 401 && !options?.signal?.aborted && token === accessToken()) {
+      saveAccessToken('')
+      accessRequired.dispatchEvent(new Event('unauthorized'))
+    }
     const body = await response.json().catch(() => ({}))
     throw new ApiError(body.error || response.statusText, response.status)
   }
@@ -96,7 +120,10 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
       }
       if (signal.aborted) return
       publish(feed)
-      const stream = new EventSource('/api/events/stream?since=' + encodeURIComponent(overview.cursor))
+      const query = new URLSearchParams({ since: overview.cursor })
+      const token = accessToken()
+      if (token) query.set('token', token)
+      const stream = new EventSource('/api/events/stream?' + query)
       source = stream
       stream.onopen = () => status('Live')
       stream.onerror = () => {
@@ -114,8 +141,8 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
         }, batchMs)
       }
       for (const name of eventNames) stream.addEventListener(name, receive)
-    } catch {
-      if (!signal.aborted) {
+    } catch (error) {
+      if (!signal.aborted && !(error instanceof ApiError && error.status === 401)) {
         status('Offline')
         retry = setTimeout(bootstrap, 2000)
       }
