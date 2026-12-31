@@ -10,7 +10,7 @@ const { app, store, tick, shutdown } = createApp(undefined, {
 })
 const names = { codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
 for (const provider of cliProviders) {
-  const live = store.overview().resources.providerQuotas[provider].executor !== 'mock'
+  const live = store.overview().resources.providerQuotas[provider]
   console.info(names[provider] + (live ? ' CLI enabled (local command execution)' : ' via MockAdapter'))
 }
 console.info('Seeds, Claude Code, Local Ollama and Mock use MockAdapter.')

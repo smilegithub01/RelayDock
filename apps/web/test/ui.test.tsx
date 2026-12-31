@@ -53,8 +53,9 @@ test('overview and route panels render data from the same adapter, including all
     <Quotas overview={overview}/><Settings resources={overview.resources}/>
     <Logs logs={store.logSnapshot().logs} tasks={overview.tasks}/>
   </MemoryRouter>))
-  assert.equal(container.querySelectorAll('[role=switch]').length, Object.keys(overview.resources.providerQuotas).length)
-  assert.match(container.textContent, /Resets in/)
+  assert.equal(container.querySelectorAll('[role=switch]').length, Object.keys(overview.resources.enabled).length)
+  assert.match(container.textContent, /No CLI usage available/)
+  assert.doesNotMatch(container.textContent, /Resets in|cost|budget/i)
   assert.ok(container.querySelector('.log-row'))
 })
 

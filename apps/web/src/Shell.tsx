@@ -16,7 +16,7 @@ const nav = [
 ]
 
 function hasCli(overview?: Overview) {
-  return overview && providers.some(p => overview.resources.providerQuotas[p].executor !== 'mock')
+  return overview && Object.keys(overview.resources.providerQuotas).length > 0
 }
 
 function Sidebar({ overview, connection, close }: { overview?: Overview; connection: Connection; close: () => void }) {
@@ -48,7 +48,7 @@ function Sidebar({ overview, connection, close }: { overview?: Overview; connect
         if (provider === 'mock' && !count) return null
         return <Link key={provider} to={'/?provider=' + provider} className={filter === provider ? 'selected' : ''}>
           <ProviderIcon provider={provider}/>{providerNames[provider]}
-          <span><i className={'dot ' + (overview?.resources.providerQuotas[provider].online ? 'Live' : '')}/>{count}</span>
+          <span><i className={'dot ' + (overview?.resources.enabled[provider] ? 'Live' : '')}/>{count}</span>
         </Link>
       })}
       <h2>Workspace</h2>
@@ -74,7 +74,6 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
   const [show, setShow] = useState(false)
   const title = nav.find(item => item.path === pathname)?.name
   const pending = overview?.tasks.filter(item => item.status === 'needs_review') ?? []
-  const rate = overview?.tasks.reduce((sum, item) => sum + item.metrics.tok_per_sec, 0)
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -102,7 +101,7 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
           navigate('/?' + next, { replace: true })
         }}/><kbd>⌘K</kbd>
     </label>
-    {overview && <span className="rate row gap-2"><i className="dot"/>{overview.resources.global.activeSlots} Running · {rate} tok/s</span>}
+    {overview && <span className="rate row gap-2"><i className="dot"/>{overview.resources.global.activeSlots} active slots</span>}
     <span className="hub row gap-2"><Server size={14}/>{hasCli(overview) ? 'CLI Hub' : 'Mock Hub'}</span>
     <button className="bell" aria-label="Review notifications" aria-expanded={show} onClick={() => setShow(!show)}>
       <Bell size={17}/>{pending.length > 0 && <i className="dot"/>}
