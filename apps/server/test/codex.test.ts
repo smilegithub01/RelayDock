@@ -9,8 +9,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
-import { CodexProcess } from '../src/codexProcess.js'
-import { childEnvironment, CodexWorkspace } from '../src/codexWorkspace.js'
+import { codexDriver } from '../src/CodexAdapter.js'
+import { CliProcess } from '../src/cliProcess.js'
+import { childEnvironment, CliWorkspace } from '../src/cliWorkspace.js'
 
 async function setupEnv(t: TestContext) {
   const fixtures = join(import.meta.dirname, 'fixtures')
@@ -28,14 +29,14 @@ async function setupEnv(t: TestContext) {
 test('stdin is literal, Git indexes new files and the resumed revision separately', async t => {
   const config = await setupEnv(t)
   const env = childEnvironment(config)
-  const workspace = new CodexWorkspace(config.RELAYDOCK_WORKSPACE_ROOT, 't_test', env)
+  const workspace = new CliWorkspace(config.RELAYDOCK_WORKSPACE_ROOT, 't_test', env)
   const { signal } = new AbortController()
   await workspace.init(signal)
-  const process = new CodexProcess()
+  const process = new CliProcess(codexDriver)
   let thread: string | undefined
   const prompt = `"double"; touch injected; echo 'single' $(touch injected)`
   const run = (text: string) => process.run(workspace.cwd, env, text, thread, event => {
-    if (typeof event.thread_id === 'string') thread = event.thread_id
+    if (typeof event.session === 'string') thread = event.session
   })
   assert.equal(await run(prompt), undefined)
   assert.ok(thread)

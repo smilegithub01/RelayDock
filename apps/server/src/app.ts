@@ -6,9 +6,7 @@ import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
 import { actions, availableActions, providers, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, HubSettings } from '@relaydock/protocol'
-import { AdapterRegistry } from './adapter.js'
-import { CodexAdapter } from './CodexAdapter.js'
-import { MockAdapter } from './MockAdapter.js'
+import { createHub } from './hub.js'
 import { EventStore } from './store.js'
 
 function invalid(message: string): never {
@@ -49,15 +47,7 @@ function settings(input: Record<string, unknown>): HubSettings {
 export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.env) {
   const app = new Hono()
   const store = new EventStore(capacity)
-  const registry = new AdapterRegistry()
-  const codex = env.RELAYDOCK_CODEX === '1' ? new CodexAdapter(env) : undefined
-  if (codex) registry.register(codex, event => store.append(event))
-  const mock = new MockAdapter(() => codex?.activeSlots ?? 0)
-  registry.register(mock, event => {
-    if (codex && event.type === 'metrics.snapshot') codex.updateResources(event.payload)
-    else store.append(event)
-  })
-  mock.seed()
+  const { registry, configure, tick, shutdown } = createHub(env, event => store.append(event))
 
   const token = env.RELAYDOCK_TOKEN
   if (token) {
@@ -126,8 +116,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   })
   app.post('/api/settings', async c => {
     const config = settings(await body(c))
-    codex?.configure(config)
-    mock.configure(config)
+    configure(config)
     return c.json(store.overview())
   })
 
@@ -161,5 +150,5 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     })
   })
 
-  return { app, store, tick: () => mock.tick(), shutdown: () => codex?.shutdown() }
+  return { app, store, tick, shutdown }
 }

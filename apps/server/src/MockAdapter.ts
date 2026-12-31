@@ -189,7 +189,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     this.snapshot(true)
   }
 
-  private snapshot(advance = false) {
+  snapshot(advance = false) {
     const taskMetrics: ResourceSnapshot['taskMetrics'] = {}
     let ramMb = 0
     let sessionCostUsd = 0
