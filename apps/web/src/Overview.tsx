@@ -33,7 +33,7 @@ function Resources({ resources }: { resources: ResourceSnapshot }) {
       percent={100 * used / total} note={compact(used) + ' / ' + compact(total) + ' mock daily tokens'}/>
     <Metric icon={Cpu} label="CPU & memory" color="var(--amber)" value={g.cpuPct + '%'} unit={'· ' + ram}
       percent={g.cpuPct} note="Local host · Mock Hub"/>
-    <Metric icon={Coins} label={providerQuotas.codex.executor === 'codex' ? 'Mock spend' : 'Session spend'} color={g.sessionCostUsd >= g.sessionBudgetUsd ? 'var(--red)' : 'var(--green)'}
+    <Metric icon={Coins} label={quotas.length < providers.length ? 'Mock spend' : 'Session spend'} color={g.sessionCostUsd >= g.sessionBudgetUsd ? 'var(--red)' : 'var(--green)'}
       value={money(g.sessionCostUsd)} unit={'/ ' + money(g.sessionBudgetUsd)} percent={100 * g.sessionCostUsd / g.sessionBudgetUsd}
       note={g.sessionCostUsd >= g.sessionBudgetUsd ? 'Budget reached' : money(g.sessionBudgetUsd - g.sessionCostUsd) + ' remaining'}/>
   </div>
@@ -48,7 +48,7 @@ function Card({ task, now, live }: { task: TaskCardState; now: string; live: boo
   return <motion.article layoutId={task.id} data-bot={botKey(task)} className="panel task-card">
     <Link to={path} className="card-link" aria-label={task.title}>
       <span className="row gap-2 provider"><ProviderIcon provider={task.provider}/>{providerNames[task.provider]}
-        {live && <small>{task.executor === 'codex' ? 'CLI' : 'Demo'}</small>}</span>
+        {live && <small>{task.executor !== 'mock' ? 'CLI' : 'Demo'}</small>}</span>
       <div className="card-center">
         <div className="min-w-0">
           <h3>{task.title}</h3>
@@ -101,8 +101,8 @@ function Sidebar({ overview }: { overview: Snapshot }) {
       </div>
       {providers.map(provider => {
         const q = resources.providerQuotas[provider]
-        if (q.executor === 'codex') return <div key={provider} className="quota row justify-between">
-          <span className="row gap-2"><ProviderIcon provider={provider}/>Codex CLI</span>
+        if (q.executor !== 'mock') return <div key={provider} className="quota row justify-between flex-wrap gap-1">
+          <span className="row gap-2"><ProviderIcon provider={provider}/>{providerNames[provider]} CLI</span>
           <span className="muted">{q.online ? compact(q.usedTokens) + ' tokens' : 'Off'}</span>
         </div>
         const percent = Math.round(100 * q.usedTokens / q.dailyLimitTokens)
@@ -152,7 +152,7 @@ function Dispatch({ resources, onSent }: { resources: ResourceSnapshot; onSent: 
     </div>
     <div className="row gap-2 flex-wrap">
       <Select label="Dispatch provider" value={provider} options={providers} onChange={setProvider}>
-        {key => providerNames[key] + (resources.providerQuotas[key].executor === 'codex' ? ' CLI' : '') + (resources.providerQuotas[key].online ? '' : ' (off)')}
+        {key => providerNames[key] + (resources.providerQuotas[key].executor !== 'mock' ? ' CLI' : '') + (resources.providerQuotas[key].online ? '' : ' (off)')}
       </Select>
       <Select label="Task type" value={taskType} options={taskTypes} onChange={setTaskType}>{key => typeNames[key]}</Select>
       <button className="primary ml-auto" disabled={busy || !prompt.trim() || !resources.providerQuotas[provider].online}>
@@ -194,7 +194,7 @@ export function Overview({ overview }: { overview: Snapshot }) {
         </div>
         <div className="task-grid">
           {tasks.map(task => <Card key={task.id} task={task} now={overview.resources.ts}
-            live={overview.resources.providerQuotas[task.provider].executor === 'codex'}/>)}
+            live={overview.resources.providerQuotas[task.provider].executor !== 'mock'}/>)}
         </div>
         {!tasks.length && <p className="empty">No tasks match these filters.</p>}
       </section>

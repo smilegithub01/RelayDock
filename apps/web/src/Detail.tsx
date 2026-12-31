@@ -126,7 +126,7 @@ export function Detail({ task, detail, now }: { task: TaskCardState; detail?: Ta
       <Bot state={botKey(task)}/>
       <div className="detail-title min-w-0">
         <div className="row gap-2 flex-wrap mb-2">
-          <ProviderIcon provider={task.provider}/>{providerNames[task.provider]} {task.executor === 'codex' ? 'CLI' : '· Demo'}<Status task={task}/>
+          <ProviderIcon provider={task.provider}/>{providerNames[task.provider]} {task.executor !== 'mock' ? 'CLI' : '· Demo'}<Status task={task}/>
         </div>
         <h1>{task.title}</h1>
       </div>
