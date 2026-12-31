@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { awaitingFollowUp, reportedTokens } from '@relaydock/protocol'
+import { redactor } from './redact.js'
 import { changePending, setStatus, startFollowUp } from './turns.js'
 import type {
   CliProvider, DispatchInput, HubSettings, ResourceSnapshot, SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep,
@@ -61,7 +62,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   private readonly max: number
   private readonly timeout: number
   private readonly env: NodeJS.ProcessEnv
-  private readonly secrets: string[]
+  private readonly redact: (text: string) => string
   private readonly jobs = new Map<string, Job>()
   private readonly active = new Set<Job>()
   private readonly queue: Job[] = []
@@ -79,9 +80,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.max = setting(env[prefix + '_MAX'], 2)
     this.timeout = setting(env[prefix + '_TIMEOUT_MS'], 30 * 60 * 1000)
     this.env = childEnvironment(env)
-    this.secrets = Object.entries(env).flatMap(([key, value]) =>
-      value && /(?:^|_)(?:TOKEN|API_?KEY|SECRET|PASSWORD)$/i.test(key) ? [value] : [])
-      .sort((a, b) => b.length - a.length)
+    this.redact = redactor(env)
   }
 
   get activeSlots() { return this.active.size }
@@ -95,11 +94,6 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       executor: this.provider, online: this.enabled, usedTokens: this.usedTokens
     }
     Object.assign(snapshot.taskMetrics, this.metrics)
-  }
-
-  private redact(text: string) {
-    for (const secret of this.secrets) text = text.replaceAll(secret, '[redacted]')
-    return text.replace(/(\bBearer\s+)[^\s"',]+/gi, '$1[redacted]')
   }
 
   private state(job: Job, status?: TaskStatus) {
@@ -156,10 +150,10 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   restore(detail: TaskDetail, cli?: CliCheckpoint) {
     const { task } = detail
-    const workspace = new CliWorkspace(this.root, task.id, this.env)
+    const workspace = new CliWorkspace(this.root, task.id, this.env, detail.imported ? cli?.cwd : undefined)
     if (cli?.tree && cli.initialTree) workspace.restore(cli.tree, cli.initialTree)
     const job: Job = {
-      card: { ...task, metrics: task.metrics }, workspace, initialized: Boolean(workspace.baseline),
+      card: { ...task, metrics: task.metrics }, workspace, initialized: Boolean(workspace.baseline || detail.imported),
       session: cli?.session, step: detail.steps.at(-1), tools: new Map(),
       process: new CliProcess(this.driver, this.model), abort: new AbortController()
     }

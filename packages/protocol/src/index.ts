@@ -175,7 +175,26 @@ export interface Overview {
 
 export type LogEntry = Extract<AgentEvent, { type: 'task.log' }>
 export interface LogSnapshot { cursor: string; logs: LogEntry[] }
+export interface HistoryItem {
+  id: string
+  provider: CliProvider
+  title: string
+  updatedAt: string
+}
+export interface HistoryPage {
+  items: HistoryItem[]
+  total: number
+  skipped: Record<CliProvider, number>
+}
+export interface ResumeInput { instruction: string; cwd?: string }
+export interface HistoryDetail {
+  detail: TaskDetail
+  directory?: string
+  workspaceMissing: boolean
+}
+
 export interface TaskDetail extends LogSnapshot {
+  imported?: boolean
   task: TaskCardState
   turns: TaskTurn[]
   steps: TaskStep[]

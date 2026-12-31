@@ -71,6 +71,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
     for (const task of store.overview().tasks) untouchedSeeds.add(task.id)
   }
   for (const { detail, cli } of files?.load() ?? []) {
+    if (detail.imported && !env.RELAYDOCK_TOKEN) continue
     const { task } = detail
     if (task.executor === 'mock') {
       if (!mock) continue
@@ -86,6 +87,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   restoring = false
   return {
     registry, configured,
+    cliFor: (provider: string) => adapters.find(adapter => adapter.provider === provider),
     track(id: string) { untouchedSeeds.delete(id) },
     flush,
     tick() {

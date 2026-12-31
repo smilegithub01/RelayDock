@@ -69,7 +69,8 @@ export class TaskFiles {
       if (![1, 2].includes(saved.version) || name !== saved.detail.task.id + '.json') throw new Error('Invalid task snapshot')
       recover(saved)
       return saved
-    }).sort((a, b) => a.detail.task.createdAt!.localeCompare(b.detail.task.createdAt!))
+    }).sort(({ detail: a }, { detail: b }) =>
+      (a.task.createdAt ?? a.task.updatedAt).localeCompare(b.task.createdAt ?? b.task.updatedAt))
   }
 
   save(detail: TaskDetail, cli?: CliCheckpoint) {
