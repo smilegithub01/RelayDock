@@ -39,7 +39,7 @@ function signalTree(pid: number, signal: Control) {
   signalProcess(-pid, signal)
 }
 
-export function parseEvent(line: string): Record<string, unknown> | undefined {
+function parseEvent(line: string): Record<string, unknown> | undefined {
   try {
     const value: unknown = JSON.parse(line)
     if (isObject(value) && typeof value.type === 'string') return value
@@ -50,7 +50,7 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-const rateLimited = /\b429\b|too many requests/i
+const rateLimited = /(?<![.\d])\b429\b|too many requests/i
 
 export class CodexProcess {
   private pid?: number
@@ -79,6 +79,8 @@ export class CodexProcess {
       const event = parseEvent(line)
       if (!event) return
       if (event.type === 'turn.completed') completed = true
+      if (event.type === 'item.completed' && isObject(event.item) && event.item.type === 'error' &&
+          typeof event.item.message === 'string' && rateLimited.test(event.item.message)) return limit()
       if (event.type === 'error' || event.type === 'turn.failed') {
         const message = isObject(event.error) ? event.error.message : event.message
         if (typeof message === 'string' && rateLimited.test(message)) return limit()
@@ -88,8 +90,9 @@ export class CodexProcess {
       onEvent(event)
     })
     child.stderr.setEncoding('utf8').on('data', (text: string) => {
-      diagnostics = (diagnostics + text).slice(-4096)
-      if (rateLimited.test(diagnostics)) limit()
+      const combined = diagnostics + text
+      if (rateLimited.test(combined)) limit()
+      diagnostics = combined.slice(-4096)
     })
     // A failed spawn or early exit can close the pipe before the write completes.
     child.stdin.on('error', () => {})

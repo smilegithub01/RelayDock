@@ -16,7 +16,7 @@ class Stream extends EventTarget {
 }
 
 test('batch a burst once, then reload overview and the selected detail on reset', async t => {
-  const { app, store, tick } = createApp()
+  const { app, store, tick } = createApp(undefined, {})
   const paths: string[] = []
   const frames: Feed[] = []
   const task = store.overview().tasks.find(task => task.status === 'running')!

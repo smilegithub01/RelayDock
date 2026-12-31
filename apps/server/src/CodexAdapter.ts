@@ -16,6 +16,7 @@ interface Job {
   abort: AbortController
   wake?: () => void
   remainingMs: number
+  turns: number
   thread?: string
   instructions: string[]
   step?: TaskStep
@@ -117,7 +118,7 @@ export class CodexAdapter extends AdapterEvents implements AgentAdapter {
     const job: Job = {
       workspace: new CodexWorkspace(this.root, taskId, this.env),
       process: new CodexProcess(), abort: new AbortController(), remainingMs: this.timeout,
-      instructions: [prompt], tools: new Map(),
+      turns: 0, instructions: [prompt], tools: new Map(),
       card: {
         id: taskId, taskType, title: this.redact(prompt), provider: 'codex', executor: 'codex',
         createdAt: now(), updatedAt: now(), status: 'queued', stepCurrent: 0, stepTotal: 1,
@@ -161,12 +162,13 @@ export class CodexAdapter extends AdapterEvents implements AgentAdapter {
       while (job.instructions.length) {
         if (job.card.paused) await new Promise<void>(resolve => { job.wake = resolve })
         signal.throwIfAborted()
-        const resume = job.card.stepCurrent > 1
+        const resume = job.turns > 0
         if (resume && !job.thread) {
           this.finish(job, 'failed', 'No Codex thread to resume')
           return
         }
         this.step(job, 'active', resume ? 'Resume Codex' : 'Run Codex')
+        job.turns++
         this.state(job, 'running')
         const started = Date.now()
         const error = await job.process.run(job.workspace.cwd, this.env, job.instructions.shift()!, job.thread,
@@ -224,7 +226,7 @@ export class CodexAdapter extends AdapterEvents implements AgentAdapter {
       this.log(job, item.text)
     }
     if (item.type === 'command_execution' && typeof item.id === 'string') {
-      const id = job.card.stepCurrent + '-' + item.id
+      const id = job.turns + '-' + item.id
       const previous = job.tools.get(id)
       const tool: ToolCallRecord = {
         id, name: 'Shell', status: 'running', startedAt: previous?.startedAt ?? now(),
@@ -256,6 +258,7 @@ export class CodexAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   private terminate(job: Job, status: 'stopped' | 'failed', reason: string) {
+    if (job.abort.signal.aborted) return
     job.abort.abort()
     job.process.control('SIGKILL')
     job.wake?.()
