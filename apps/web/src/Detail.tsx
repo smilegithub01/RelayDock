@@ -1,20 +1,19 @@
 import { lazy, Suspense, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
-import { ArrowLeft, Check, Circle, CircleDot, Download, FileCode2, Send, Terminal, X } from 'lucide-react'
-import { availableActions } from '@relaydock/protocol'
-import type { DiffHunk, TaskCardState, TaskDetail, TaskStep } from '@relaydock/protocol'
+import { ArrowLeft, Check, Circle, CircleDot, Download, FileCode2, Terminal, X } from 'lucide-react'
+import { availableActions, turnIndex } from '@relaydock/protocol'
+import type { DiffHunk, TaskCardState, TaskDetail, TaskStep, TaskTurn } from '@relaydock/protocol'
 import { api } from './feed'
 import { Bot } from './Bot'
+import { Steer } from './Steer'
 import { LogList } from './Logs'
-import { botKey, MetricSummary, money, Panel, ProviderIcon, providerNames, Status, time, duration, elapsed, StepProgress, Progress, useCommand } from './shared'
+import { botKey, MetricSummary, money, Panel, ProviderIcon, providerNames, Status, statusNames, time, duration, elapsed, StepProgress, Progress, useCommand } from './shared'
 
 const Chart = lazy(() => import('./Chart'))
 
-function Timeline({ steps, current }: { steps: TaskStep[]; current: number }) {
-  return <Panel>
-    <h2>Execution timeline</h2>
-    <small>Step {current} of {steps.length}</small>
+function Steps({ steps }: { steps: TaskStep[] }) {
+  return (
     <ol className="timeline">{steps.map(step => {
       const Icon = { active: CircleDot, pending: Circle, done: Check, failed: X }[step.status]
       return <li key={step.index} className={step.status}>
@@ -23,6 +22,37 @@ function Timeline({ steps, current }: { steps: TaskStep[]; current: number }) {
         </div>
       </li>
     })}</ol>
+  )
+}
+
+type Selection = number | 'all'
+
+function Timeline({ detail, selected, select }: {
+  detail: TaskDetail; selected: Selection; select: (index: Selection) => void
+}) {
+  const { turns, steps } = detail
+  const latest = turns.at(-1)?.index
+  return <Panel>
+    <h2>Execution timeline</h2>
+    {turns.length > 1 && <div className="turn-picker row gap-1 flex-wrap mt-3" aria-label="Log and tool filters">
+      <button aria-pressed={selected === 'all'} onClick={() => select('all')}>All</button>
+      {turns.map(({ index }) => <button key={index} aria-pressed={selected === index}
+        onClick={() => select(index)}>T{index}</button>)}
+    </div>}
+    {turns.length > 5 && <small>Consider a new task</small>}
+    {turns.map(turn => <details className="turn" key={turn.index} open={turn.index === latest}>
+      <summary>
+        <b>Turn {turn.index}</b>
+        <small className={turn.status}>{statusNames[turn.status]}</small>
+        <p>{turn.prompt.length > 100 ? turn.prompt.slice(0, 100) + '…' : turn.prompt}</p>
+      </summary>
+      {turn.prompt.length > 100 && <p className="turn-prompt">{turn.prompt}</p>}
+      <div className="row flex-wrap gap-2 mt-2">
+        {turn.finishedAt && <small>{duration(turn.startedAt, turn.finishedAt)}</small>}
+        {turn.usage && <small>{turn.usage.input_tokens} in · {turn.usage.output_tokens} out</small>}
+      </div>
+      <Steps steps={steps.filter(step => step.turnIndex === turn.index)}/>
+    </details>)}
   </Panel>
 }
 
@@ -61,20 +91,22 @@ function Outputs({ detail }: { detail: TaskDetail }) {
   </Panel>
 }
 
-function Resources({ detail, now }: { detail: TaskDetail; now: string }) {
+function Resources({ detail, now, turn }: { detail: TaskDetail; now: string; turn?: TaskTurn }) {
   const { metrics } = detail.task
+  const usage = turn?.usage ?? metrics
   return <>
     <Panel>
       <h2>Resource usage</h2>
       <div className="row justify-between mt-3"><small>Token rate</small><b>{metrics.tok_per_sec} tok/s</b></div>
       <Suspense fallback={<div className="empty">Loading chart…</div>}><Chart history={detail.history}/></Suspense>
-      {'input_tokens' in metrics ? <>
-        <div className="row justify-between mb-2"><small>Input tokens</small>{metrics.input_tokens.toLocaleString()}</div>
-        <div className="row justify-between"><small>Output tokens</small>{metrics.output_tokens.toLocaleString()}</div>
+      {'input_tokens' in usage ? <>
+        <small>{turn?.usage ? 'Turn ' + turn.index : 'Task total'}</small>
+        <div className="row justify-between mb-2"><small>Input tokens</small>{usage.input_tokens.toLocaleString()}</div>
+        <div className="row justify-between"><small>Output tokens</small>{usage.output_tokens.toLocaleString()}</div>
       </> : <>
-        <div className="row justify-between mb-2"><small>Context window</small>{Math.round(metrics.ctx_pct)}%</div>
-        <Progress percent={metrics.ctx_pct} color="var(--accent)"/>
-        <div className="row justify-between mt-3"><small>Session cost</small>{money(metrics.cost_usd)}</div>
+        <div className="row justify-between mb-2"><small>Context window</small>{Math.round(usage.ctx_pct)}%</div>
+        <Progress percent={usage.ctx_pct} color="var(--accent)"/>
+        <div className="row justify-between mt-3"><small>Session cost</small>{money(usage.cost_usd)}</div>
       </>}
     </Panel>
     <Panel>
@@ -91,42 +123,24 @@ function Resources({ detail, now }: { detail: TaskDetail; now: string }) {
   </>
 }
 
-function Steer({ task }: { task: TaskCardState }) {
-  const [instruction, setInstruction] = useState('')
-  const { run, busy, message } = useCommand()
-  const closed = availableActions(task).length === 0
-  return <Panel>
-    <h2 className="row gap-2"><Terminal size={17}/>Steer agent</h2>
-    {task.status === 'needs_review' && <button className="accept mt-3" disabled={busy} onClick={() => void run(async () => {
-      await api.act(task.id, { action: 'approve' })
-      return 'Approved'
-    })}>Approve changes</button>}
-    <form onSubmit={event => {
-      event.preventDefault()
-      void run(async () => {
-        await api.steer(task.id, { instruction })
-        setInstruction('')
-        return 'Instruction received'
-      })
-    }}>
-      <textarea className="field my-3" value={instruction} aria-label="Steer agent" maxLength={2000} rows={3}
-        disabled={busy || closed} placeholder={closed ? 'Task closed' : 'Send a hint to the agent…'}
-        onChange={e => setInstruction(e.target.value)}/>
-      <button className="primary w-full" disabled={busy || closed || !instruction.trim()}><Send size={14}/>Send instruction</button>
-      {message && <p className="feedback mt-2" role="status">{message}</p>}
-    </form>
-  </Panel>
-}
-
 export function Detail({ task, detail, now }: { task: TaskCardState; detail?: TaskDetail; now: string }) {
   const { run, busy, message } = useCommand()
+  const [filter, select] = useState<Selection>()
+  const selected = filter === 'all' || (filter !== undefined && detail?.turns.some(turn => turn.index === filter))
+    ? filter : task.turn.index
+  const turn = detail?.turns.find(item => item.index === selected)
+  const visible = detail && turn ? {
+    ...detail,
+    logs: detail.logs.filter(log => log.turnIndex === turn.index),
+    tools: detail.tools.filter(tool => tool.turnIndex === turn.index)
+  } : detail
   return <>
     <Link to="/" className="row gap-2 muted mb-4 w-fit"><ArrowLeft size={15}/>Overview</Link>
     <motion.article layoutId={task.id} data-bot={botKey(task)} className="panel detail-heading">
       <Bot state={botKey(task)}/>
       <div className="detail-title min-w-0">
         <div className="row gap-2 flex-wrap mb-2">
-          <ProviderIcon provider={task.provider}/>{providerNames[task.provider]} {task.executor !== 'mock' ? 'CLI' : '· Demo'}<Status task={task}/>
+          <ProviderIcon provider={task.provider}/>{providerNames[task.provider]} {task.executor !== 'mock' ? 'CLI' : '· Demo'}<Status task={task}/><small>Turn {turnIndex(task)}</small>
         </div>
         <h1>{task.title}</h1>
       </div>
@@ -134,6 +148,7 @@ export function Detail({ task, detail, now }: { task: TaskCardState; detail?: Ta
         {availableActions(task).map(action =>
           <button key={action} disabled={busy} className={action === 'approve' ? 'primary' : action === 'stop' ? 'danger' : ''} onClick={() => void run(async () => {
             await api.act(task.id, { action })
+            if (action === 'reject') document.querySelector<HTMLTextAreaElement>('.steer textarea')?.focus()
             return ''
           })}>{action[0]!.toUpperCase() + action.slice(1)}</button>)}
         {message && <span role="status" className="feedback">{message}</span>}
@@ -147,12 +162,12 @@ export function Detail({ task, detail, now }: { task: TaskCardState; detail?: Ta
         </div>
       </div>
     </motion.article>
-    {detail ? <div className="detail-grid" data-bot={botKey(task)}>
-      <Timeline steps={detail.steps} current={task.stepCurrent}/>
-      <Outputs detail={detail}/>
+    {detail && visible ? <div className="detail-grid" data-bot={botKey(task)}>
+      <Timeline detail={detail} selected={selected} select={select}/>
+      <Outputs detail={visible}/>
       <aside className="flex flex-col gap-4">
-        <Resources detail={detail} now={now}/>
-        <Steer task={task}/>
+        <Resources detail={visible} now={now} turn={turn}/>
+        <Steer detail={detail}/>
       </aside>
     </div> : <p className="empty">Loading task…</p>}
   </>
