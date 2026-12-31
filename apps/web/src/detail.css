@@ -1,6 +1,14 @@
-.detail-heading { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
-.detail-heading .bot { max-width: 85px; }
-.detail-grid { display: grid; grid-template-columns: 218px minmax(0,1fr) minmax(285px,25%); align-items: start; gap: 16px; }
+.detail-heading { display: grid; grid-template-columns: 13% 1fr auto; align-items: center; gap: 14px; margin-bottom: 16px; }
+.detail-progress { grid-column: 2 / -1; }
+.detail-progress > .row span { background: #1d1d25; color: #c4c4cf; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+.detail-progress .meter { height: 7px; }
+button.danger { background: #b83348; border-color: #cf4655; color: white; }
+button.danger:enabled:hover { background: #cf4655; }
+.terminal { margin-top: 20px; }
+.terminal h2 { font-size: 14px; }
+.terminal .log-viewport { height: 184px; }
+.detail-heading .bot { max-width: 154px; grid-row: span 2; }
+.detail-grid { display: grid; grid-template-columns: minmax(210px,1fr) minmax(0,2fr) minmax(246px,1fr); align-items: start; gap: 16px; }
 .timeline { margin-top: 22px; }
 .timeline li { display: flex; position: relative; align-items: flex-start; gap: 10px; font-size: 14px; }
 .timeline li:not(:last-child) { padding-bottom: 26px; }
@@ -53,9 +61,9 @@ button[aria-pressed=true] { color: var(--accent); }
   .outputs { min-height: 0; }
 }
 @media(max-width: 700px) {
-  .detail-heading { flex-wrap: wrap; padding: 14px; gap: 10px; }
-  .detail-heading .bot { max-width: 64px; }
-  .detail-heading .grow { flex-basis: calc(100% - 76px); }
+  .detail-heading { grid-template-columns: 66px minmax(0,1fr); padding: 14px; gap: 10px; }
+  .detail-heading .bot { max-width: 64px; grid-row: auto; }
+  .detail-heading > .row, .detail-progress { grid-column: 1 / -1; }
   .detail-heading h1 { font-size: 19px; }
   .settings { grid-template-columns: minmax(0,1fr); }
   .global-logs { padding: 12px; }

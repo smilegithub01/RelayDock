@@ -81,3 +81,25 @@ export function useCommand() {
   }
   return { busy, message, run }
 }
+
+export function duration(from: string | undefined, to: string) {
+  if (!from) return '—'
+  const seconds = Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / 1000))
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(n => String(n).padStart(2, '0')).join(':')
+}
+
+export function elapsed(task: TaskCardState, now: string) {
+  return duration(task.createdAt, ['completed', 'stopped', 'failed'].includes(task.status) ? task.updatedAt : now)
+}
+
+export function StepProgress({ task }: { task: TaskCardState }) {
+  const percent = Math.round(100 * task.stepCurrent / task.stepTotal)
+  return <div className="step">
+    <div className="row justify-between gap-2">
+      <span>Step {task.stepCurrent}/{task.stepTotal}{task.stepLabel && ' · ' + task.stepLabel}</span>
+      <b>{percent}%</b>
+    </div>
+    <Progress percent={percent}/>
+  </div>
+}

@@ -39,7 +39,7 @@ test('overview and route panels render data from the same adapter, including all
   assert.deepEqual(Array.from(container.querySelectorAll('.summary'), node => node.childElementCount),
     overview.tasks.map(item => item.recentLogs.length))
   assert.equal(container.querySelectorAll('.dispatch').length, 1)
-  await act(() => root.render(<MemoryRouter><Detail task={task} detail={detail}/></MemoryRouter>))
+  await act(() => root.render(<MemoryRouter><Detail now={overview.resources.ts} task={task} detail={detail}/></MemoryRouter>))
   assert.equal(container.querySelectorAll('.detail-grid > *').length, 3)
   assert.equal(container.querySelectorAll('li').length, task.stepTotal)
   assert.equal(container.querySelectorAll('.diff').length, detail.diffs.length)
