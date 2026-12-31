@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict'
+import { existsSync, writeFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const args = process.argv.slice(2)
+const prompt = args.at(-1)
+const sessionID = 'ses_fixture'
+const resume = args.includes('--session')
+assert.deepEqual(args, ['run', '--format', 'json', '--standalone', '--model', 'fixture/model',
+  ...(resume ? ['--session', sessionID] : []), '--', prompt])
+assert.equal(process.env.RELAYDOCK_TOKEN, undefined)
+assert.ok(existsSync('.git'))
+const emit = (type, part) => console.log(JSON.stringify({ type, sessionID, part }))
+console.log('invalid diagnostic')
+emit('future.event', { text: 'ignore' })
+emit('step_start', { type: 'step-start' })
+const use = status => emit('tool_use', {
+  id: 'call_one', partID: 'part_one', tool: 'write', type: 'tool',
+  state: { status, input: { path: 'sample.txt' }, output: 'wrote file', time: { start: 10, end: 31 } }
+})
+if (['wait', 'fail'].includes(prompt)) use('running')
+if (prompt === 'wait') await delay(30000)
+if (prompt === 'fail') {
+  console.log(JSON.stringify({ type: 'error', error: { data: { message: 'fixture denied' } } }))
+} else {
+  writeFileSync('sample.txt', prompt + '\n')
+  use('completed')
+  const finish = (id, reason, input, output) => emit('step_finish', { id, reason,
+    ...(prompt === 'no usage' ? {} : { tokens: { input, output, reasoning: 2, cache: { read: 4, write: 2 } } })
+  })
+  finish('a', 'tool-calls', 13, 2)
+  finish('a', 'tool-calls', 13, 2)
+  if (prompt !== 'partial') {
+    emit('step_start', { type: 'step-start' })
+    emit('text', { text: resume ? 'Revised' : 'OK' })
+    finish('b', 'stop', 17, 3)
+  }
+}

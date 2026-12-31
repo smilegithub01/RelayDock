@@ -1,10 +1,14 @@
 import { serve } from '@hono/node-server'
+import { cliProviders } from '@relaydock/protocol'
 import { createApp } from './app.js'
 
-const { app, tick, shutdown } = createApp()
-console.info(process.env.RELAYDOCK_CODEX === '1'
-  ? 'Codex CLI enabled without sandbox. Seeds and other providers use MockAdapter.'
-  : 'MockAdapter enabled for all providers.')
+const { app, store, tick, shutdown } = createApp()
+const names = { codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
+for (const provider of cliProviders) {
+  const live = store.overview().resources.providerQuotas[provider].executor !== 'mock'
+  console.info(names[provider] + (live ? ' CLI enabled (local command execution)' : ' via MockAdapter'))
+}
+console.info('Seeds, Claude Code, Local Ollama and Mock use MockAdapter.')
 if (process.env.RELAYDOCK_TOKEN) console.info('API access token required')
 else console.warn('No API access token configured. Local use only.')
 const timer = setInterval(tick, 1000)
