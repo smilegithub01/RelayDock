@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { eventNames, providers, resolveBotState } from '@relaydock/protocol'
@@ -103,5 +104,32 @@ test('SSE header wins over query, replay is exclusive, overflow and restarts sig
   for (const stale of [cursor, setup().store.cursor]) {
     const reset = await app.request('/api/events/stream', { headers: { 'Last-Event-ID': stale } })
     assert.match(await reset.text(), /event: reset/)
+  }
+})
+
+test('token gate covers reads, writes and SSE before body validation; query is SSE-only', async () => {
+  const token = randomUUID()
+  const { app } = createApp(undefined, { RELAYDOCK_TOKEN: token })
+  for (const path of ['overview', 'logs', 'tasks', 'tasks/t_106', 'events/stream', 'unknown']) {
+    const response = await app.request('/api/' + path)
+    assert.equal(response.status, 401)
+    assert.ok(!(await response.text()).includes(token))
+    assert.equal((await app.request('/api/' + path, {
+      headers: { Authorization: 'Bearer ' + randomUUID() }
+    })).status, 401)
+  }
+  for (const path of ['settings', 'tasks/dispatch', 'tasks/t_106/steer', 'tasks/t_106/action']) {
+    assert.equal((await app.request('/api/' + path, { method: 'POST', body: 'invalid' })).status, 401)
+  }
+  const headers = { Authorization: 'Bearer ' + token }
+  assert.equal((await app.request('/api/overview?token=' + token)).status, 401)
+  assert.equal((await app.request('/api/overview', { headers })).status, 200)
+  assert.equal((await app.request('/api/events/stream?token=' + randomUUID())).status, 401)
+  for (const response of [
+    await app.request('/api/events/stream?since=stale&token=' + token),
+    await app.request('/api/events/stream?since=stale', { headers })
+  ]) {
+    assert.equal(response.status, 200)
+    assert.match(await response.text(), /event: reset/)
   }
 })
