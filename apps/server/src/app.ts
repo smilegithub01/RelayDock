@@ -7,6 +7,7 @@ import { streamSSE } from 'hono/streaming'
 import { actions, availableActions, providers, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, HubSettings } from '@relaydock/protocol'
 import { AdapterRegistry } from './adapter.js'
+import { CodexAdapter } from './CodexAdapter.js'
 import { MockAdapter } from './MockAdapter.js'
 import { EventStore } from './store.js'
 
@@ -48,8 +49,13 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   const app = new Hono()
   const store = new EventStore(capacity)
   const registry = new AdapterRegistry()
-  const mock = new MockAdapter()
-  registry.register(mock, event => store.append(event))
+  const codex = env.RELAYDOCK_CODEX === '1' ? new CodexAdapter(env) : undefined
+  if (codex) registry.register(codex, event => store.append(event))
+  const mock = new MockAdapter(() => codex?.activeSlots ?? 0)
+  registry.register(mock, event => {
+    if (codex && event.type === 'metrics.snapshot') codex.updateResources(event.payload)
+    else store.append(event)
+  })
   mock.seed()
 
   const token = env.RELAYDOCK_TOKEN
@@ -104,7 +110,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     const { task } = detail(c.req.param('id'))
     if (!availableActions(task).includes(action))
       throw new HTTPException(409, { message: 'Action unavailable in this state' })
-    await registry.resolve(task.provider)[action](task.id)
+    await registry.resolve(task.executor)[action](task.id)
     return c.json(detail(task.id).task)
   })
   app.post('/api/tasks/:id/steer', async c => {
@@ -114,12 +120,13 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     const { global, providerQuotas } = store.overview().resources
     if (task.status === 'needs_review' && (global.activeSlots >= global.maxSlots || !providerQuotas[task.provider].online))
       throw new HTTPException(409, { message: 'No slot available for revision' })
-    await registry.resolve(task.provider).steer(task.id, instruction)
+    await registry.resolve(task.executor).steer(task.id, instruction)
     return c.json(detail(task.id).task)
   })
   app.post('/api/settings', async c => {
     const config = settings(await body(c))
-    registry.resolve('mock').configure(config)
+    codex?.configure(config)
+    mock.configure(config)
     return c.json(store.overview())
   })
 
@@ -153,5 +160,5 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     })
   })
 
-  return { app, store, tick: () => mock.tick() }
+  return { app, store, tick: () => mock.tick(), shutdown: () => codex?.shutdown() }
 }
