@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { logLimit, projectTurns, updateDetail } from '@relaydock/protocol'
 import type { AgentEvent, LogEntry, Overview, ResourceSnapshot, TaskDetail } from '@relaydock/protocol'
 
+type Incoming<T> = T extends AgentEvent ? Omit<T, 'id'> : never
+
 export class EventStore {
   private readonly epoch = randomUUID()
   private sequence = 0
@@ -16,7 +18,7 @@ export class EventStore {
   get cursor() { return `${this.epoch}:${this.sequence}` }
 
   // One global ordering across providers. A process restart invalidates all old cursors.
-  append(incoming: AgentEvent) {
+  append(incoming: Incoming<AgentEvent>) {
     this.sequence++
     const event = { ...incoming, id: this.cursor }
     this.ring[(this.sequence - 1) % this.capacity] = event

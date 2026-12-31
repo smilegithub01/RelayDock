@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { projectTurns } from '@relaydock/protocol'
-import type { TaskDetail } from '@relaydock/protocol'
+import { projectTurns, reportedTokens } from '@relaydock/protocol'
+import type { TaskDetail, TokenMetrics } from '@relaydock/protocol'
 import { setStatus } from './turns.js'
 
 // Private adapter state never goes into the event ring or an HTTP snapshot.
@@ -13,15 +13,31 @@ export interface CliCheckpoint {
   session?: string
 }
 interface SavedTask {
-  version: 1
+  version: 1 | 2
   detail: TaskDetail
   cli?: CliCheckpoint
 }
 
-function recover(detail: TaskDetail) {
+// Version 1 filled missing CLI counters with zero and included simulated demo metrics.
+// Only positive counters can be attributed to a CLI report in those snapshots.
+function legacyUsage(metrics: TokenMetrics): TokenMetrics {
+  const result: TokenMetrics = {}
+  if (metrics.input_tokens && metrics.input_tokens > 0) result.input_tokens = metrics.input_tokens
+  if (metrics.output_tokens && metrics.output_tokens > 0) result.output_tokens = metrics.output_tokens
+  return result
+}
+
+function recover({ version, detail }: SavedTask) {
   const { task } = detail
   delete task.queuePosition
-  task.metrics.tok_per_sec = 0
+  if (version === 1) {
+    task.metrics = legacyUsage(task.metrics)
+    for (const turn of [...detail.turns, task.turn]) {
+      if (!turn.usage) continue
+      turn.usage = legacyUsage(turn.usage)
+      if (reportedTokens(turn.usage) === undefined) delete turn.usage
+    }
+  }
   // Restarting the hub must never launch commands on its own.
   if (task.status === 'queued') task.paused = true
   if (['running', 'building', 'streaming'].includes(task.status)) {
@@ -50,14 +66,14 @@ export class TaskFiles {
   load() {
     return readdirSync(this.directory).filter(name => /^t_[\w-]+\.json$/.test(name)).map(name => {
       const saved: SavedTask = JSON.parse(readFileSync(join(this.directory, name), 'utf8'))
-      if (saved.version !== 1 || name !== saved.detail.task.id + '.json') throw new Error('Invalid task snapshot')
-      recover(saved.detail)
+      if (![1, 2].includes(saved.version) || name !== saved.detail.task.id + '.json') throw new Error('Invalid task snapshot')
+      recover(saved)
       return saved
     }).sort((a, b) => a.detail.task.createdAt!.localeCompare(b.detail.task.createdAt!))
   }
 
   save(detail: TaskDetail, cli?: CliCheckpoint) {
-    const snapshot: SavedTask = { version: 1, detail: { ...detail, history: [] }, cli }
+    const snapshot: SavedTask = { version: 2, detail: { ...detail, history: [] }, cli }
     const path = join(this.directory, detail.task.id + '.json')
     const tmp = path + '.' + randomUUID() + '.tmp'
     writeFileSync(tmp, JSON.stringify(snapshot), { flag: 'wx', mode: 0o600, flush: true })

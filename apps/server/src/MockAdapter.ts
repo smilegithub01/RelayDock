@@ -1,6 +1,6 @@
-import { awaitingFollowUp, providers } from '@relaydock/protocol'
+import { awaitingFollowUp } from '@relaydock/protocol'
 import type {
-  AgentProvider, DispatchInput, HubSettings, MockMetrics, MockQuota, ResourceSnapshot,
+  DispatchInput, HubSettings,
   SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep, TaskType, ToolCallRecord
 } from '@relaydock/protocol'
 import type { AgentAdapter } from './adapter.js'
@@ -8,7 +8,7 @@ import { changePending, setStatus, startFollowUp } from './turns.js'
 import { AdapterEvents } from './adapter.js'
 
 interface Run {
-  card: TaskCardState & { metrics: MockMetrics }
+  card: TaskCardState
   ticks: number
   interval: number
   readyAt: number
@@ -38,29 +38,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   private readonly runs = new Map<string, Run>()
   private clock = 0
   private readonly queue: Run[] = []
-  private settings: HubSettings = {
-    enabled: { claude_code: true, opencode: true, codex: true, antigravity: true, ollama: true, mock: true },
-    maxSlots: 6, sessionBudgetUsd: 20
-  }
-  private readonly quotas: Record<AgentProvider, MockQuota>
-
-  constructor(private readonly externalSlots = () => 0) {
-    super()
-    const quota = (usedTokens: number, dailyLimitTokens: number): MockQuota => ({
-      executor: 'mock', usedTokens, dailyLimitTokens, online: true, resetAt: this.nextReset()
-    })
-    this.quotas = {
-      claude_code: quota(84620, 120000), opencode: quota(44210, 100000),
-      antigravity: quota(9600, 60000),
-      codex: quota(38100, 80000), ollama: quota(24000, 160000), mock: quota(0, 100000)
-    }
-  }
-
-  private nextReset() {
-    const date = new Date()
-    date.setUTCHours(24, 0, 0, 0)
-    return date.toISOString()
-  }
+  constructor(private settings: HubSettings) { super() }
 
   seed() {
     // Long-running background jobs keep the dashboard useful while shorter dispatches run.
@@ -76,8 +54,6 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       const run = this.create({ prompt, provider, taskType }, `t_${106 - i}`, file, 180 + i * 30)
       if (step === 0) run.readyAt = 120
       else {
-        run.card.metrics.ctx_pct = 10 + step * 8 + i
-        run.card.metrics.cost_usd = (i + step) * 0.14
         this.move(run, step)
         this.tool(run, 'ok', 1)
         if (step >= 2) this.diff(run)
@@ -89,7 +65,6 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
 
   restore(detail: TaskDetail) {
     const { task, steps, diffs } = detail
-    if (!('ctx_pct' in task.metrics)) throw new Error('Invalid mock metrics')
     const run: Run = {
       card: { ...task, metrics: task.metrics }, interval: 4, readyAt: 0, ticks: 0,
       steps: steps.filter(step => step.turnIndex === task.turn.index),
@@ -109,7 +84,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         id, executor: 'mock', provider: input.provider, taskType: input.taskType, title: input.prompt,
         turn: { index: 1, prompt: input.prompt, status: 'queued' }, pending: [],
         stepCurrent: 0, stepTotal: labels.length, status: 'queued', createdAt: now(), updatedAt: now(), recentLogs: [],
-        metrics: { tok_per_sec: 0, ctx_pct: 0, cost_usd: 0, ram_mb: 0 }
+        metrics: {}
       }
     }
     this.runs.set(id, run)
@@ -185,7 +160,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   private slots() { return Array.from(this.runs.values()).filter(active).length }
-  private hasSlot() { return this.slots() + this.externalSlots() < this.settings.maxSlots }
+  private hasSlot() { return this.slots() < this.settings.maxSlots }
 
   tick() {
     this.clock++
@@ -221,10 +196,10 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         this.log(run, `${script[run.ticks % script.length]} · ${run.ticks}/${run.interval}`)
       }
     }
-    this.snapshot(true)
+    this.snapshot()
   }
 
-  snapshot(advance = false) {
+  snapshot() {
     let position = 0
     for (const run of [...this.queue]) {
       const { card } = run
@@ -239,38 +214,9 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         this.state(run)
       }
     }
-    const taskMetrics: ResourceSnapshot['taskMetrics'] = {}
-    let ramMb = 0
-    let sessionCostUsd = 0
-    for (const provider of providers) {
-      const quota = this.quotas[provider]
-      quota.online = this.settings.enabled[provider]
-      if (Date.parse(quota.resetAt) <= Date.now()) {
-        quota.resetAt = this.nextReset()
-        quota.usedTokens = 0
-      }
-    }
-    for (const run of this.runs.values()) {
-      const card = run.card
-      const speed = active(run) ? Math.round(44 + 17 * Math.sin(this.clock + card.metrics.ctx_pct)) : 0
-      const tokens = advance ? speed : 0
-      const quota = this.quotas[card.provider]
-      quota.usedTokens += tokens
-      card.metrics = {
-        tok_per_sec: speed, ctx_pct: Math.min(100, card.metrics.ctx_pct + tokens / 500),
-        cost_usd: card.metrics.cost_usd + tokens * 0.000018, ram_mb: speed ? 260 + speed * 4 : 0
-      }
-      taskMetrics[card.id] = card.metrics
-      ramMb += card.metrics.ram_mb
-      sessionCostUsd += card.metrics.cost_usd
-    }
     this.emit({ type: 'metrics.snapshot', payload: {
-      ts: now(), providerQuotas: structuredClone(this.quotas), taskMetrics,
-      global: {
-        activeSlots: this.slots(), maxSlots: this.settings.maxSlots, ramMb, ramTotalMb: 16384,
-        cpuPct: Math.min(100, Math.round(this.slots() * 11 + 6 + Math.sin(this.clock) * 4)),
-        sessionCostUsd, sessionBudgetUsd: this.settings.sessionBudgetUsd
-      }
+      mode: 'demo', ts: now(), enabled: this.settings.enabled, providerQuotas: {}, taskMetrics: {},
+      global: { activeSlots: this.slots(), maxSlots: this.settings.maxSlots }
     } })
   }
 

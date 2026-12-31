@@ -34,21 +34,19 @@ function command(value: unknown, token?: string) {
   return value.trim()
 }
 
-function settings(input: Record<string, unknown>): HubSettings {
-  const { enabled, maxSlots, sessionBudgetUsd } = input
-  if (!record(enabled) || !providers.every(key => typeof enabled[key] === 'boolean') ||
-      Object.keys(enabled).length !== providers.length) invalid('Invalid provider switches')
+function settings(input: Record<string, unknown>, configured: readonly AgentProvider[]): HubSettings {
+  const { enabled, maxSlots } = input
+  if (!record(enabled) || !configured.every(key => typeof enabled[key] === 'boolean') ||
+      Object.keys(enabled).length !== configured.length) invalid('Invalid provider switches')
   if (typeof maxSlots !== 'number' || !Number.isInteger(maxSlots) || maxSlots < 1 || maxSlots > 32)
     invalid('Slots must be between 1 and 32')
-  if (typeof sessionBudgetUsd !== 'number' || !(sessionBudgetUsd > 0 && sessionBudgetUsd <= 100000))
-    invalid('Invalid session budget')
-  return { enabled: enabled as Record<AgentProvider, boolean>, maxSlots, sessionBudgetUsd }
+  return { enabled: enabled as HubSettings['enabled'], maxSlots }
 }
 
 export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.env) {
   const app = new Hono()
   const store = new EventStore(capacity)
-  const { registry, configure, tick, shutdown, track, flush } = createHub(env, store)
+  const { registry, configured, configure, tick, shutdown, track, flush } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN
   if (token) {
@@ -92,7 +90,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   function executor(id: string) {
     const { task } = detail(id)
     const adapter = registry.resolve(task.executor)
-    if (adapter.provider !== task.executor) throw new HTTPException(409, { message: 'CLI is disabled' })
+    if (adapter?.provider !== task.executor) throw new HTTPException(409, { message: 'CLI is disabled' })
     track(id)
     return adapter
   }
@@ -101,10 +99,11 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   app.post('/api/tasks/dispatch', async c => {
     const { provider, taskType, prompt } = await body(c)
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
-    if (!store.overview().resources.providerQuotas[provider].online)
+    const adapter = registry.resolve(provider)
+    if (!adapter || !store.overview().resources.enabled[provider])
       throw new HTTPException(409, { message: 'Provider is disabled' })
     const taskId = `t_${randomUUID()}`
-    await registry.resolve(provider).dispatch({ provider, taskType, prompt: command(prompt, token), taskId })
+    await adapter.dispatch({ provider, taskType, prompt: command(prompt, token), taskId })
     flush()
     return c.json(detail(taskId).task, 201)
   })
@@ -132,7 +131,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       const text = command(instruction, token)
       if (task.pending.reduce((n, item) => n + item.instruction.length + 1, text.length) > 2000)
         invalid('Merged prompt exceeds 2000 characters')
-      if (!store.overview().resources.providerQuotas[task.provider].online)
+      if (!store.overview().resources.enabled[task.provider])
         throw new HTTPException(409, { message: 'Provider is disabled' })
       await adapter.steer(task.id, { instruction: text })
     }
@@ -140,7 +139,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return c.json(detail(task.id).task)
   })
   app.post('/api/settings', async c => {
-    const config = settings(await body(c))
+    const config = settings(await body(c), configured)
     configure(config)
     return c.json(store.overview())
   })

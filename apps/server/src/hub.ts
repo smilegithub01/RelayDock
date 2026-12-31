@@ -1,4 +1,5 @@
-import type { AgentEvent, HubSettings } from '@relaydock/protocol'
+import { providers } from '@relaydock/protocol'
+import type { AgentEvent, HubSettings, ResourceSnapshot } from '@relaydock/protocol'
 import { AdapterRegistry } from './adapter.js'
 import type { CliAdapter } from './CliAdapter.js'
 import { AntigravityAdapter } from './AntigravityAdapter.js'
@@ -16,11 +17,30 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   let restoring = true
   const adapters: CliAdapter[] = []
   const activeSlots = () => adapters.reduce((sum, adapter) => sum + adapter.activeSlots, 0)
-  const mock = new MockAdapter(activeSlots)
-  const refresh = () => mock.snapshot()
   if (env.RELAYDOCK_CODEX === '1') adapters.push(new CodexAdapter(env, refresh))
   if (env.RELAYDOCK_ANTIGRAVITY === '1') adapters.push(new AntigravityAdapter(env, refresh))
   if (env.RELAYDOCK_OPENCODE === '1') adapters.push(new OpenCodeAdapter(env, refresh))
+
+  const configured = adapters.length ? adapters.map(adapter => adapter.provider) : providers
+  let settings: HubSettings = {
+    enabled: Object.fromEntries(configured.map(provider => [provider, true])), maxSlots: 6
+  }
+  const mock = adapters.length ? undefined : new MockAdapter(settings)
+
+  function refresh() {
+    if (mock) return mock.snapshot()
+    const { maxSlots, enabled } = settings
+    // Recount after each drain so two CLIs cannot claim the same global slot.
+    for (const adapter of adapters) adapter.drain(maxSlots - activeSlots())
+    const ts = new Date().toISOString()
+    const payload: ResourceSnapshot = {
+      mode: 'real', ts, enabled, global: { activeSlots: activeSlots(), maxSlots },
+      providerQuotas: {}, taskMetrics: {}
+    }
+    for (const adapter of adapters) adapter.contribute(payload)
+    store.append({ type: 'metrics.snapshot', ts, payload })
+  }
+
   function save(id: string) {
     const detail = store.detail(id)!
     const cli = adapters.find(adapter => adapter.provider === detail.task.executor)
@@ -45,37 +65,39 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
 
   for (const adapter of adapters) registry.register(adapter, append)
 
-  // Merge once per update. Capacity is global, each CLI owns its own FIFO and limit.
-  registry.register(mock, event => {
-    if (event.type === 'metrics.snapshot') {
-      const { global } = event.payload
-      for (const adapter of adapters) {
-        adapter.drain(global.maxSlots - global.activeSlots - activeSlots())
-      }
-      for (const adapter of adapters) adapter.contribute(event.payload)
-    }
-    append(event)
-  })
-  mock.seed()
-  for (const task of store.overview().tasks) untouchedSeeds.add(task.id)
-  const saved = files?.load() ?? []
-  for (const { detail, cli } of saved) {
+  if (mock) {
+    registry.register(mock, append)
+    mock.seed()
+    for (const task of store.overview().tasks) untouchedSeeds.add(task.id)
+  }
+  for (const { detail, cli } of files?.load() ?? []) {
     const { task } = detail
-    untouchedSeeds.delete(task.id)
-    if (task.executor === 'mock') mock.restore(detail)
-    else adapters.find(adapter => adapter.provider === task.executor)?.restore(detail, cli)
+    if (task.executor === 'mock') {
+      if (!mock) continue
+      untouchedSeeds.delete(task.id)
+      mock.restore(detail)
+    } else {
+      // Keep disabled CLI history readable without routing actions to a demo adapter.
+      adapters.find(adapter => adapter.provider === task.executor)?.restore(detail, cli)
+    }
     store.restore(detail)
   }
-  if (saved.length) refresh()
+  refresh()
   restoring = false
   return {
-    registry,
+    registry, configured,
     track(id: string) { untouchedSeeds.delete(id) },
     flush,
-    tick() { mock.tick(); flush() },
-    configure(settings: HubSettings) {
+    tick() {
+      if (mock) mock.tick()
+      else refresh()
+      flush()
+    },
+    configure(next: HubSettings) {
+      settings = next
       for (const adapter of adapters) adapter.configure(settings)
-      mock.configure(settings)
+      if (mock) mock.configure(settings)
+      else refresh()
     },
     shutdown() {
       for (const adapter of adapters) adapter.shutdown()

@@ -81,17 +81,15 @@ async function hub(t: TestContext, overrides: NodeJS.ProcessEnv = {}) {
   return { store, tick, post, dispatch, detail, action, steer, path }
 }
 
-test('Codex JSONL projects logs, tools, Git, steps and exact usage independently of seeds', async t => {
+test('Codex JSONL projects logs, tools, Git, steps and exact usage without demo tasks', async t => {
   const { store, tick, post, dispatch, detail, action } = await hub(t)
-  const quota = () => store.overview().resources.providerQuotas.codex
+  const quota = () => store.overview().resources.providerQuotas.codex!
   assert.deepEqual(quota(), { executor: 'codex', online: true, usedTokens: 0 })
-  assert.ok(store.overview().tasks.every(task => task.executor === 'mock'))
-  assert.equal((await action('t_105', 'pause')).status, 200)
-  assert.equal(detail('t_105').task.paused, true)
-  const mock: TaskCardState = await (await post('dispatch', {
+  assert.deepEqual(store.overview().tasks, [])
+  assert.equal((await action('t_105', 'pause')).status, 404)
+  assert.equal((await post('dispatch', {
     prompt: 'Demo', provider: 'ollama', taskType: 'coding'
-  })).json()
-  assert.equal(mock.executor, 'mock')
+  })).status, 409)
   const cursor = store.cursor
   const id = await dispatch('literal')
   await until(() => detail(id).task.status === 'completed')
@@ -105,7 +103,8 @@ test('Codex JSONL projects logs, tools, Git, steps and exact usage independently
   assert.equal(tools[0].inputPreview.length, 512)
   assert.equal(tools[0].outputPreview?.length, 1024)
   assert.match(diffs[0]!.patch, /\+literal/)
-  assert.deepEqual(task.metrics, { input_tokens: 17, output_tokens: 3, tok_per_sec: 0 })
+  assert.deepEqual(task.turn.usage, { input_tokens: 17, output_tokens: 3 })
+  assert.ok(task.metrics.tok_per_sec !== undefined && task.metrics.tok_per_sec > 0)
   assert.equal(quota().usedTokens, 20)
   assert.deepEqual(store.overview().resources.taskMetrics[id], task.metrics)
   const events: AgentEvent[] = []
@@ -131,7 +130,7 @@ test('steer queues CLI resume on the same thread; review supports revision, appr
   assert.deepEqual(detail(id).tools.map(tool => tool.status), ['ok', 'ok'])
   assert.ok(detail(id).logs.some(entry => entry.line === 'Resuming'))
   assert.equal(detail(id).diffs[0]?.deletions, 1)
-  assert.equal(store.overview().resources.providerQuotas.codex.usedTokens, 40)
+  assert.equal(store.overview().resources.providerQuotas.codex?.usedTokens, 40)
   assert.equal((await steer(id, 'newer')).status, 200)
   await until(() => detail(id).task.status === 'needs_review')
   assert.equal((await action(id, 'approve')).status, 200)
