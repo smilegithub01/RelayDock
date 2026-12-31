@@ -34,25 +34,42 @@ export interface DiffHunk {
   patch: string;
 }
 
+export interface MockMetrics {
+  tok_per_sec: number;
+  ctx_pct: number;
+  cost_usd: number;
+  ram_mb: number;
+}
+
+export interface TokenMetrics {
+  tok_per_sec: number;
+  input_tokens: number;
+  output_tokens: number;
+}
+
 export interface TaskCardState {
   id: string;
   title: string;
   provider: AgentProvider;
+  executor: 'mock' | 'codex';
   taskType: TaskType;
   status: TaskStatus;
   stepCurrent: number;
   stepTotal: number;
   stepLabel?: string;
   createdAt?: string;
-  metrics: {
-    tok_per_sec: number;
-    ctx_pct: number;
-    cost_usd: number;
-    ram_mb: number;
-  };
+  metrics: MockMetrics | TokenMetrics;
   recentLogs: string[]; // 仅保留最近 2 行摘要供卡片展示
   paused?: boolean;
   updatedAt: string;
+}
+
+export interface MockQuota {
+  executor: 'mock';
+  usedTokens: number;
+  dailyLimitTokens: number;
+  resetAt: string;
+  online: boolean;
 }
 
 export interface ResourceSnapshot {
@@ -66,10 +83,9 @@ export interface ResourceSnapshot {
     sessionCostUsd: number;
     sessionBudgetUsd: number;
   };
-  providerQuotas: Record<AgentProvider, {
+  providerQuotas: Record<AgentProvider, MockQuota | {
+    executor: 'codex';
     usedTokens: number;
-    dailyLimitTokens: number;
-    resetAt: string;
     online: boolean;
   }>;
   taskMetrics: Record<string, TaskCardState['metrics']>;
