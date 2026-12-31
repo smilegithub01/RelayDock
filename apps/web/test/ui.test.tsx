@@ -113,3 +113,79 @@ test('401 locks the dashboard, login restores snapshots, POST and encoded EventS
   assert.ok(container.querySelector('input[type=password]'))
   assert.equal(stream, '')
 })
+
+test('terminal drafts survive failed POST, clear on success and render a grouped follow-up', async t => {
+  const { app, store, tick } = createApp(undefined, {})
+  const task = store.overview().tasks.find(t => t.status === 'completed')!
+  const key = 'relaydock.draft.' + task.id
+  window.localStorage.setItem(key, 'saved question')
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(async () => {
+    await act(() => root.unmount())
+    window.localStorage.clear()
+  })
+  let offline = true
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => {
+    if (offline) throw new Error('Offline')
+    return app.request(path, init)
+  })
+  async function render() {
+    const detail = store.detail(task.id)!
+    await act(() => root.render(<MemoryRouter>
+      <Detail now={store.overview().resources.ts} task={detail.task} detail={detail}/>
+    </MemoryRouter>))
+  }
+  await render()
+  const field = container.querySelector('textarea')!
+  const submit = () => act(() => { field.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
+  assert.equal(field.disabled, false)
+  assert.equal(field.placeholder, 'Ask a follow-up... (keeps context)')
+  assert.equal(field.value, 'saved question')
+  await submit()
+  assert.equal(field.value, 'saved question')
+  assert.equal(window.localStorage.getItem(key), field.value)
+  offline = false
+  await submit()
+  assert.equal(window.localStorage.getItem(key), null)
+  assert.equal(field.value, '')
+  tick()
+  await render()
+  assert.equal(field.placeholder, 'Steer or queue next turn...')
+  assert.equal(container.querySelector('.steer .primary')?.textContent, 'Queue')
+  const turns = Array.from(container.querySelectorAll<HTMLDetailsElement>('details.turn'))
+  assert.deepEqual(turns.map(turn => turn.open), [false, true])
+  assert.match(turns[1]!.textContent, /saved question/)
+  assert.match(container.querySelector('.detail-heading')!.textContent, /Turn 2/)
+})
+
+test('failed and stopped prompts stay editable, and expired sessions can dispatch the previous summary', async t => {
+  const { app, store } = createApp(undefined, {})
+  const review = store.overview().tasks.find(t => t.status === 'needs_review')!
+  const running = store.overview().tasks.find(t => t.status === 'running')!
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
+  for (const [task, action, placeholder] of [
+    [review, 'reject', 'Tell agent how to retry or fix...'],
+    [running, 'stop', 'Resume with new instructions...']
+  ] as const) {
+    await api.act(task.id, { action })
+    const detail = store.detail(task.id)!
+    if (action === 'stop') detail.task = { ...detail.task, sessionIssue: 'expired' }
+    await act(() => root.render(<MemoryRouter><Detail key={task.id} now={store.overview().resources.ts}
+      task={detail.task} detail={detail}/></MemoryRouter>))
+    const field = container.querySelector('textarea')!
+    assert.equal(field.placeholder, placeholder)
+    assert.equal(field.disabled, false)
+  }
+  assert.match(container.textContent, /Session expired/)
+  const button = container.querySelector<HTMLButtonElement>('.steer .primary')!
+  assert.equal(button.textContent, 'New task with summary')
+  await act(() => button.click())
+  const next = store.overview().tasks[0]!
+  assert.notEqual(next.id, running.id)
+  assert.ok(next.title.includes(running.title))
+  assert.ok(next.title.includes('Last result:'))
+})

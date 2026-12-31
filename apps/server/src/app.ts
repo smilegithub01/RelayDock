@@ -6,6 +6,7 @@ import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
 import { actions, availableActions, providers, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, HubSettings } from '@relaydock/protocol'
+import { FollowUpUnavailable } from './CliAdapter.js'
 import { createHub } from './hub.js'
 import { EventStore } from './store.js'
 
@@ -47,7 +48,7 @@ function settings(input: Record<string, unknown>): HubSettings {
 export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.env) {
   const app = new Hono()
   const store = new EventStore(capacity)
-  const { registry, configure, tick, shutdown } = createHub(env, event => store.append(event))
+  const { registry, configure, tick, shutdown, track, flush } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN
   if (token) {
@@ -66,8 +67,11 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     })
   }
   app.use('/api/*', bodyLimit({ maxSize: 16384 }))
-  app.onError((err, c) => err instanceof HTTPException ?
-    c.json({ error: err.message }, err.status) : c.json({ error: 'Internal error' }, 500))
+  app.onError((err, c) => {
+    if (err instanceof HTTPException) return c.json({ error: err.message }, err.status)
+    if (err instanceof FollowUpUnavailable) return c.json({ error: err.message }, 409)
+    return c.json({ error: 'Internal error' }, 500)
+  })
 
   app.get('/api/overview', c => c.json(store.overview()))
   app.get('/api/logs', c => c.json(store.logSnapshot()))
@@ -85,6 +89,14 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return detail
   }
 
+  function executor(id: string) {
+    const { task } = detail(id)
+    const adapter = registry.resolve(task.executor)
+    if (adapter.provider !== task.executor) throw new HTTPException(409, { message: 'CLI is disabled' })
+    track(id)
+    return adapter
+  }
+
   app.get('/api/tasks/:id', c => c.json(detail(c.req.param('id'))))
   app.post('/api/tasks/dispatch', async c => {
     const { provider, taskType, prompt } = await body(c)
@@ -93,6 +105,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       throw new HTTPException(409, { message: 'Provider is disabled' })
     const taskId = `t_${randomUUID()}`
     await registry.resolve(provider).dispatch({ provider, taskType, prompt: command(prompt, token), taskId })
+    flush()
     return c.json(detail(taskId).task, 201)
   })
   app.post('/api/tasks/:id/action', async c => {
@@ -101,17 +114,29 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     const { task } = detail(c.req.param('id'))
     if (!availableActions(task).includes(action))
       throw new HTTPException(409, { message: 'Action unavailable in this state' })
-    await registry.resolve(task.executor)[action](task.id)
+    await executor(task.id)[action](task.id)
+    flush()
     return c.json(detail(task.id).task)
   })
   app.post('/api/tasks/:id/steer', async c => {
-    const instruction = command((await body(c)).instruction, token)
+    const { instruction, cancel } = await body(c)
     const { task } = detail(c.req.param('id'))
-    if (!availableActions(task).length) throw new HTTPException(409, { message: 'Task already closed' })
-    const { global, providerQuotas } = store.overview().resources
-    if (task.status === 'needs_review' && (global.activeSlots >= global.maxSlots || !providerQuotas[task.provider].online))
-      throw new HTTPException(409, { message: 'No slot available for revision' })
-    await registry.resolve(task.executor).steer(task.id, instruction)
+    const adapter = executor(task.id)
+    if (cancel !== undefined) {
+      if (instruction !== undefined || !Array.isArray(cancel) || !cancel.length ||
+          !cancel.every(id => typeof id === 'string')) invalid('Expected pending instruction IDs')
+      if (!cancel.every(id => task.pending.some(item => item.id === id)))
+        throw new HTTPException(409, { message: 'Instruction is no longer queued' })
+      await adapter.steer(task.id, { cancel })
+    } else {
+      const text = command(instruction, token)
+      if (task.pending.reduce((n, item) => n + item.instruction.length + 1, text.length) > 2000)
+        invalid('Merged prompt exceeds 2000 characters')
+      if (!store.overview().resources.providerQuotas[task.provider].online)
+        throw new HTTPException(409, { message: 'Provider is disabled' })
+      await adapter.steer(task.id, { instruction: text })
+    }
+    flush()
     return c.json(detail(task.id).task)
   })
   app.post('/api/settings', async c => {

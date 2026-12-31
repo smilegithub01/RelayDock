@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { lstatSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -15,10 +16,27 @@ export function childEnvironment(env: NodeJS.ProcessEnv) {
 export class CliWorkspace {
   readonly cwd: string
   private tree?: string
+  private initial?: string
 
   constructor(private root: string, taskId: string, private env: NodeJS.ProcessEnv) {
     if (!/^[\w-]+$/.test(taskId)) throw new Error('Invalid task directory')
     this.cwd = join(root, taskId)
+  }
+
+  get baseline() { return this.tree }
+
+  get initialTree() { return this.initial }
+
+  restore(tree: string, initial: string) {
+    const valid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
+    if (!valid.test(tree) || !valid.test(initial)) throw new Error('Invalid Git baseline')
+    this.tree = tree
+    this.initial = initial
+  }
+
+  available() {
+    return lstatSync(this.cwd, { throwIfNoEntry: false })?.isDirectory() &&
+      lstatSync(join(this.cwd, '.git'), { throwIfNoEntry: false })?.isDirectory()
   }
 
   private async git(signal: AbortSignal, ...args: string[]) {
@@ -35,16 +53,35 @@ export class CliWorkspace {
     await mkdir(this.cwd, { mode: 0o700 })
     await this.git(signal, 'init', '-q')
     this.tree = (await this.git(signal, 'write-tree')).trim()
+    this.initial = this.tree
   }
 
   async changes(signal: AbortSignal): Promise<DiffHunk[]> {
-    if (!this.tree) throw new Error('Missing workspace baseline')
+    if (!this.tree || !this.initial) throw new Error('Missing workspace baseline')
     await this.git(signal, 'add', '-A', '--', '.')
     const next = (await this.git(signal, 'write-tree')).trim()
     if (next === this.tree) return []
-    const diff = await this.git(signal, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames',
-      '--numstat', '-z', '-p', this.tree, next, '--')
+    const changes = await this.diff(signal, this.tree, next)
+    // The incremental patch still describes this execution. The detail view needs
+    // the net patch since dispatch, even after a CLI commits or the server restarts.
+    if (this.tree !== this.initial) {
+      const totals = await this.diff(signal, this.initial, next, changes.map(change => change.filePath))
+      const byPath = new Map(totals.map(total => [total.filePath, total]))
+      for (const change of changes) {
+        const total = byPath.get(change.filePath)
+        if (!total) change.cumulative = null
+        else if (change.patch !== total.patch) {
+          change.cumulative = { patch: total.patch, additions: total.additions, deletions: total.deletions }
+        }
+      }
+    }
     this.tree = next
+    return changes
+  }
+
+  private async diff(signal: AbortSignal, from: string, to: string, paths: string[] = []): Promise<DiffHunk[]> {
+    const diff = await this.git(signal, '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-renames',
+      '--numstat', '-z', '-p', from, to, '--', ...paths)
     // -z gives exact paths (including spaces and tabs) before the ordered patches.
     const [stats, patches] = diff.split('\0\0')
     if (!stats || !patches) return []

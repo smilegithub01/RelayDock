@@ -22,7 +22,8 @@ export const compact = (value: number) => Intl.NumberFormat('en', {
 }).format(value)
 export const time = (date: string) => new Date(date).toLocaleTimeString('en-GB')
 export const botKey = (task: TaskCardState) => resolveBotState(task.taskType, task.status)
-export const taskLabel = (task: TaskCardState) => task.paused ? 'Paused' : statusNames[task.status]
+export const taskLabel = (task: TaskCardState) => task.paused ? 'Paused' :
+  task.queuePosition ? 'Queued · #' + task.queuePosition : statusNames[task.status]
 
 export function MetricSummary({ metrics }: { metrics: TaskCardState['metrics'] }) {
   return 'input_tokens' in metrics

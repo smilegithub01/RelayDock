@@ -1,8 +1,13 @@
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { serve } from '@hono/node-server'
 import { cliProviders } from '@relaydock/protocol'
 import { createApp } from './app.js'
 
-const { app, store, tick, shutdown } = createApp()
+const { app, store, tick, shutdown } = createApp(undefined, {
+  ...process.env,
+  RELAYDOCK_DATA_DIR: process.env.RELAYDOCK_DATA_DIR || join(homedir(), '.local/share/relaydock')
+})
 const names = { codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
 for (const provider of cliProviders) {
   const live = store.overview().resources.providerQuotas[provider].executor !== 'mock'
