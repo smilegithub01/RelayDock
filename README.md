@@ -2,7 +2,17 @@
 
 RelayDock 是一个 Web 优先的多 Agent 指挥台。你可以在一个工作区派发任务，观察进度、日志与配额，进入任务详情检查工具调用和代码改动，再发送纠偏指令或审批结果。
 
-**默认全模拟。** 未设置 CLI 开关时，Claude Code、OpenCode、Codex、Antigravity、Local Ollama 和 Mock 都是模拟通道，不会启动 CLI、修改工作文件或产生账单。任务和会话映射默认保存在服务端磁盘，开关、预算和事件环仅保存在本次进程内。启用真实执行器前请先阅读下方安全边界。
+## 真实模式与 Demo 模式
+
+服务端启动时读取 `RELAYDOCK_CODEX`、`RELAYDOCK_ANTIGRAVITY` 和 `RELAYDOCK_OPENCODE`。任意一个值为 `1` 即进入真实模式。使用真实执行器前请先阅读下方安全边界。
+
+| | 真实模式 | Demo 模式（默认，三个开关均未开启） |
+| --- | --- | --- |
+| 总览 | 新目录从空任务开始，点 **Dispatch a task** 输入第一条指令。恢复已保存的真实任务，跳过模拟任务及其日志 | 顶栏标注 **Demo**，生成六张示例卡，支持模拟审批、追问和日志 |
+| 派发和筛选 | 只列当前开启的 CLI。未接入的 Claude Code、Local Ollama 和 Mock 隐藏。服务端拒绝派发到不可用通道 | 六种通道均通过 MockAdapter 模拟，新派发不启动 CLI |
+| Provider quotas | 只列开启的执行器，按任务汇总 CLI 已上报的输入和输出。没有用量时显示 **No usage reported** | 不生成配额或模拟消费数据 |
+
+Settings 只能暂停或重新开启本次启动已注册的通道。关闭后，现有任务可以结束，新任务和追问暂停接收。全部关闭仍保持当前模式，可在 Settings 重新开启。输入 `@codex` 等已知通道名前缀时若通道不可用，界面会阻止派发。
 
 ## 本地运行
 
@@ -41,13 +51,15 @@ pnpm --filter @relaydock/web preview
 
 服务端默认写入 `~/.local/share/relaydock/`，通过 `RELAYDOCK_DATA_DIR` 改为独立目录。每个任务一个私有 JSON 文件，先写临时文件再同目录原子替换，保存卡片、轮次、步骤、受限日志、工具、补丁和用量。CLI 的 thread / conversation / session ID、工作区路径和 Git 树只存后端。文件是明文，目录应放在仓库和 Web 根目录之外，只让一个服务实例写入。不要提交或分享文件。
 
-重启时保持同一数据目录、`RELAYDOCK_WORKSPACE_ROOT`、执行器开关和 CLI 登录环境。已完成任务可继续追问，待审任务仍可审批。排队工作暂停，需手动 Resume。中断的执行标为 stopped，不自动重放命令。高频运行状态每秒合并写入，提交操作及终态及时写入。未交互的演示种子重新生成。资源曲线和 SSE 游标随进程重置，旧游标触发全量刷新。未启用原 CLI 时历史任务仍可查看，操作返回 409。
+重启时保持同一数据目录、`RELAYDOCK_WORKSPACE_ROOT`、执行器开关和 CLI 登录环境。已完成任务可继续追问，待审任务仍可审批。排队工作暂停，需手动 Resume。中断的执行标为 stopped，不自动重放命令。高频运行状态每秒合并写入，提交操作及终态及时写入。只有 Demo 模式重新生成未交互的演示种子。资源曲线和 SSE 游标随进程重置，旧游标触发全量刷新。若启动时未启用原 CLI，其已保存的真实任务仍可只读查看，操作返回 409。
+
+新写入的任务文件使用 v2。读取 v1 时保留真实的正数计数，省略旧版无法区分的零值和模拟指标。读取本身不改写文件。旧版服务无法加载 v2 文件，升级前如需支持回退，请备份数据目录并同时保留对应工作区。
 
 会话丢失或 CLI 报告会话过期时显示 **Session expired**。工作区被清理或路径不符时显示 **Workspace missing**，阻止写入空目录。输入框仍可编辑，点 **New task with summary** 将原目标、最近结果和草稿带入新任务。该操作创建独立会话和工作区。清理时请停用对应实例，按任务 ID 一并处理 JSON 和工作区，CLI 自身的会话数据由各工具管理。
 
 ## 本机执行器和访问令牌
 
-每个开关只在服务端启动时读取，值为 `1` 才会使用真实执行器。启动日志逐项显示 CLI 或 MockAdapter。未开启的通道、六个演示任务、Claude Code 和 Local Ollama 继续走 MockAdapter。Settings 中的开关控制是否接收新工作，无法将模拟通道切换为真实 CLI。
+启动日志会列出已开启的 CLI，或标明 Demo 模式。真实模式下任何执行器缺失或执行失败都会报告错误，不会回退到模拟执行。
 
 | 执行器 | 服务端开关和模型 | 安装与鉴权 | 续跑和权限 |
 | --- | --- | --- | --- |
@@ -66,7 +78,7 @@ OpenCode 可用 `opencode auth list --standalone` 和 `opencode models --standal
 | `RELAYDOCK_TOKEN` | 未设置 | 服务端访问令牌，全模拟模式也可独立开启。未设置时启动日志警告仅限本机 |
 | `RELAYDOCK_DATA_DIR` | `~/.local/share/relaydock` | 服务端私有任务和会话快照目录 |
 | `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | 工作区父目录，每个任务独占一个以任务 ID 命名的子目录 |
-| `RELAYDOCK_<CLI>_MAX` | `2` | 各执行器独立的并发上限。所有执行器和演示任务共享 Settings 全局槽位 |
+| `RELAYDOCK_<CLI>_MAX` | `2` | 各执行器独立的并发上限。所有已开启的 CLI 共享 Settings 全局槽位 |
 | `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | 每轮 30 分钟执行预算，暂停期间仍计时，排队和等待审批不计时 |
 | `RELAYDOCK_PORT` | `8787` | 后端监听本机端口。自定义端口时，在 Vite 的终端设置相同值 |
 
@@ -103,7 +115,8 @@ RELAYDOCK_PORT=8799 pnpm --filter @relaydock/web preview --port 4199
 1. 选择标有 CLI 的通道，派发一个无害的 Coding 任务，例如用一条 shell 命令在当前目录写入 `hello.txt` 并读回。查看详情中的日志、Tool Calls、Diff 和实际文件。新派发的 `@codex`、`@antigravity`、`@opencode` 指令同样会执行本机命令。
 2. 超过上限的任务排队。Pause 和 Resume 使用 SIGSTOP 和 SIGCONT，运行中暂停保留槽位。Stop 和超时会终止进程树。Steer 合并待执行的追问，在当前轮成功后以同一会话续跑。执行失败、遇到 429 或上游过载时不自动重试。
 3. 选择 Review 类型的 CLI 任务会在执行成功后等待审批。Approve 完成，Reject 标记 stopped，Steer 可继续修订。其他类型正常退出后自动完成。每轮用独立索引提取 Git 补丁，详情展示任务累计变更。同一任务的工作区在进程退出后仍保留，按需清理。
-4. 每个真实通道各自累计已保存任务的输入和输出 token，重启时从任务总量恢复一次。Codex 读 `turn.completed.usage`，Antigravity 读 `result.usage`，OpenCode 汇总各次 `step_finish.part.tokens`。不另加缓存、推理或思考字段。缺失的计数按 0 展示，演示任务不增加真实计数。主机资源、日限额和费用演示数据均来自 MockAdapter。暂无真实账单。
+4. 每个真实通道各自累计已保存任务的输入和输出 token，重启时从任务总量恢复一次。Codex 读 `turn.completed.usage`，Antigravity 读 `result.usage`，OpenCode 汇总各次 `step_finish.part.tokens`。不另加缓存、推理或思考字段。总量覆盖当前数据目录中已恢复的任务和本次新建的任务，未上报的字段不显示。CLI 明确上报的 0 有效。
+5. 总览统计实际占用槽位、排队、待审和完成数量。真实任务只列已发现的步骤。卡片和详情中的 tok/s 是最近一轮的平均输出速率，以本轮已上报的输出 token 除以从启动 CLI 到该次上报的经过时间，含启动和工具耗时。新一轮开始后等待新的用量报告。界面不估算费用、预算、CPU、内存、上下文占比或每日限额。
 
 ## 三分钟体验全模拟模式
 
@@ -111,7 +124,7 @@ RELAYDOCK_PORT=8799 pnpm --filter @relaydock/web preview --port 4199
 2. 在底部选择通道和类型，输入任务后按回车。可以在提示开头用 `@codex ` 或其他 provider 标识指定通道。新任务在有空槽时开工，约 12 秒后等待审批。
 3. 点任务卡查看时间线、Diff、Live logs 和 Artifacts。Artifacts 可下载本次模拟的 `.patch`。尝试 Pause、Resume，再用 Steer agent 发送指令，观察新日志和步骤变化。
 4. 待审时可 Approve 完成、Reject 标记失败，或发送纠偏指令重新执行。Stop 终止任务。Rerun 会派发新任务。
-5. 打开 Quotas 查看 UTC 零点重置倒计时与模拟开销，在 Logs 按任务、输出流和文本筛选。Settings 中的开关与并发上限控制新开工，预算只提示超限。如需全新演示，使用新的空数据目录。
+5. 在 Logs 按任务、输出流和文本筛选。Settings 中的开关与并发上限控制新开工。如需全新演示，使用新的空数据目录。
 
 ## 架构与边界
 
@@ -125,14 +138,14 @@ RELAYDOCK_PORT=8799 pnpm --filter @relaydock/web preview --port 4199
 
 | API | 用途 |
 | --- | --- |
-| GET `/api/overview` | 卡片、资源和当前游标 |
+| GET `/api/overview` | 卡片、资源和当前游标。资源包含 `mode`（`real` 或 `demo`）、`enabled`、全局槽位、`providerQuotas` 和 `taskMetrics` |
 | GET `/api/tasks?provider=codex&status=streaming` | 任务列表，筛选参数可省略 |
 | GET `/api/tasks/:id`、`/api/logs` | 按需获取含 `turns[]` 的单任务详情或全局日志 |
 | GET `/api/events/stream` | SSE 具名事件，首次可传 `?since=<cursor>` |
 | POST `/api/tasks/dispatch` | `{"provider":"codex","taskType":"coding","prompt":"检查缓存逻辑"}` |
 | POST `/api/tasks/:id/steer` | `{"instruction":"优先覆盖失效场景"}` 追加追问，`{"cancel":["待撤销的 task.pending 项 ID"]}` |
 | POST `/api/tasks/:id/action` | `{"action":"pause"}`，动作支持 pause、resume、stop、approve、reject |
-| POST `/api/settings` | `enabled` 六个通道的完整布尔开关表（含 `antigravity`）、`maxSlots`、`sessionBudgetUsd` |
+| POST `/api/settings` | `enabled` 使用 `resources.enabled` 中全部且仅有的键，值为布尔型，`maxSlots` 为 1–32 的整数。例如只启动 Codex 时提交 `{"enabled":{"codex":true},"maxSlots":2}` |
 
 浏览器先取快照，再从快照游标接入 SSE。重连时服务优先读取 `Last-Event-ID`，仅重放它之后的事件。游标超出环形缓冲或服务重启时，服务发送 `reset`，前端重拉总览和当前页面快照。前端用 160ms 窗口合并事件。卡片保留最近两行摘要，全局和单任务各保留最多 2,000 行虚拟日志，资源历史最多 60 个采样点。
 
@@ -149,6 +162,7 @@ pnpm build
 - **Phase 2a · 已实现** — 可选 Codex CLI 与单令牌门禁，参见[验收卡](docs/phase2-job-card.md)。
 - **Phase 2b · 已实现** — 可选 Antigravity 和 OpenCode、分通道排队和用量统计，参见[验收卡](docs/phase2b-job-card.md)。
 - **继续追问 · 已实现** — 同任务多轮、合并与撤销、JSON 任务及会话恢复，参见[验收卡](docs/followup-job-card.md)。
+- **Real-Only UI · 已实现** — 真实执行器、任务、配额与演示隔离，参见[验收卡](docs/real-only-job-card.md)。
 - **Phase 3 · 计划** — SQLite 事件持久化与回放、真实成本核算、配额与真实纠偏。
 - **Phase 4 · 可选** — Tauri 桌面版，支持托盘、通知、全局快捷键和本地进程管理。
 
