@@ -16,6 +16,8 @@ function setup(capacity?: number) {
 test('six bots, provider/status filters and a complete snapshot contract', async () => {
   const { store, request, tick } = setup()
   const { tasks, resources } = store.overview()
+  assert.ok(tasks.every(task => task.executor === 'mock' && 'ctx_pct' in task.metrics))
+  assert.equal(resources.providerQuotas.codex.executor, 'mock')
   assert.equal(new Set(tasks.map(t => resolveBotState(t.taskType, t.status))).size, 6)
   const task = tasks.find(t => t.status === 'running')!
   const filtered = await request(`tasks?provider=${task.provider}&status=running`)

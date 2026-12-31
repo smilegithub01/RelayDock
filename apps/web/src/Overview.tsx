@@ -7,7 +7,7 @@ import { providers, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
 import { api } from './feed'
 import { Bot } from './Bot'
-import { botKey, compact, elapsed, StepProgress, money, Panel, Progress, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
+import { botKey, compact, MetricSummary, elapsed, StepProgress, money, Panel, Progress, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
 
 function Metric({ icon: Icon, label, color, value, unit, percent, note }: {
   icon: LucideIcon; label: string; color: string; value: string | number; unit: string; percent: number; note: string
@@ -21,7 +21,7 @@ function Metric({ icon: Icon, label, color, value, unit, percent, note }: {
 
 function Resources({ resources }: { resources: ResourceSnapshot }) {
   const { global: g, providerQuotas, taskMetrics } = resources
-  const quotas = Object.values(providerQuotas)
+  const quotas = Object.values(providerQuotas).filter(q => q.executor === 'mock')
   const used = quotas.reduce((sum, q) => sum + q.usedTokens, 0)
   const total = quotas.reduce((sum, q) => sum + q.dailyLimitTokens, 0)
   const speed = Object.values(taskMetrics).reduce((sum, metrics) => sum + metrics.tok_per_sec, 0)
@@ -30,16 +30,16 @@ function Resources({ resources }: { resources: ResourceSnapshot }) {
     <Metric icon={Boxes} label="Active agents" color="var(--accent)" value={g.activeSlots} unit={'/ ' + g.maxSlots + ' slots'}
       percent={100 * g.activeSlots / g.maxSlots} note={Math.max(0,g.maxSlots - g.activeSlots) + ' idle · ' + g.activeSlots + ' processing'}/>
     <Metric icon={Zap} label="Token rate & quota" color="var(--sky)" value={speed} unit="tok/s"
-      percent={100 * used / total} note={compact(used) + ' / ' + compact(total) + ' daily tokens'}/>
+      percent={100 * used / total} note={compact(used) + ' / ' + compact(total) + ' mock daily tokens'}/>
     <Metric icon={Cpu} label="CPU & memory" color="var(--amber)" value={g.cpuPct + '%'} unit={'· ' + ram}
       percent={g.cpuPct} note="Local host · Mock Hub"/>
-    <Metric icon={Coins} label="Session spend" color={g.sessionCostUsd >= g.sessionBudgetUsd ? 'var(--red)' : 'var(--green)'}
+    <Metric icon={Coins} label={providerQuotas.codex.executor === 'codex' ? 'Mock spend' : 'Session spend'} color={g.sessionCostUsd >= g.sessionBudgetUsd ? 'var(--red)' : 'var(--green)'}
       value={money(g.sessionCostUsd)} unit={'/ ' + money(g.sessionBudgetUsd)} percent={100 * g.sessionCostUsd / g.sessionBudgetUsd}
       note={g.sessionCostUsd >= g.sessionBudgetUsd ? 'Budget reached' : money(g.sessionBudgetUsd - g.sessionCostUsd) + ' remaining'}/>
   </div>
 }
 
-function Card({ task, now }: { task: TaskCardState; now: string }) {
+function Card({ task, now, live }: { task: TaskCardState; now: string; live: boolean }) {
   const { metrics, status } = task
   const { run, busy, message } = useCommand()
   const review = status === 'needs_review'
@@ -47,7 +47,8 @@ function Card({ task, now }: { task: TaskCardState; now: string }) {
   const path = '/tasks/' + task.id
   return <motion.article layoutId={task.id} data-bot={botKey(task)} className="panel task-card">
     <Link to={path} className="card-link" aria-label={task.title}>
-      <span className="row gap-2 provider"><ProviderIcon provider={task.provider}/>{providerNames[task.provider]}</span>
+      <span className="row gap-2 provider"><ProviderIcon provider={task.provider}/>{providerNames[task.provider]}
+        {live && <small>{task.executor === 'codex' ? 'CLI' : 'Demo'}</small>}</span>
       <div className="card-center">
         <div className="min-w-0">
           <h3>{task.title}</h3>
@@ -58,7 +59,7 @@ function Card({ task, now }: { task: TaskCardState; now: string }) {
       <StepProgress task={task}/>
       <div className="row justify-between card-metrics">
         <span className="row gap-1"><Zap size={12}/>{metrics.tok_per_sec} tok/s</span>
-        <span>ctx {Math.round(metrics.ctx_pct)}%</span><span>{money(metrics.cost_usd)}</span>
+        <MetricSummary metrics={metrics}/>
       </div>
       <div className="summary">
         {task.recentLogs.map((line, index) => <div key={index}><span>› </span>{line}</div>)}
@@ -74,7 +75,7 @@ function Card({ task, now }: { task: TaskCardState; now: string }) {
           }
           await api.act(task.id, { action: review ? 'approve' : 'stop' })
           return ''
-        })}>{closed ? 'Rerun' : review ? 'Accept' : status === 'queued' ? 'Cancel' : 'Stop'}</button>
+        })}>{closed ? live && task.executor === 'mock' ? 'Run via CLI' : 'Rerun' : review ? 'Accept' : status === 'queued' ? 'Cancel' : 'Stop'}</button>
         <Link className="button" to={path + (closed ? '?tab=logs' : '')}>{closed ? 'View logs' : review ? 'Review' : 'View'}</Link>
       </div>
     </div>
@@ -100,6 +101,10 @@ function Sidebar({ overview }: { overview: Snapshot }) {
       </div>
       {providers.map(provider => {
         const q = resources.providerQuotas[provider]
+        if (q.executor === 'codex') return <div key={provider} className="quota row justify-between">
+          <span className="row gap-2"><ProviderIcon provider={provider}/>Codex CLI</span>
+          <span className="muted">{q.online ? compact(q.usedTokens) + ' tokens' : 'Off'}</span>
+        </div>
         const percent = Math.round(100 * q.usedTokens / q.dailyLimitTokens)
         return <div key={provider} className="quota">
           <div className="row justify-between">
@@ -147,7 +152,7 @@ function Dispatch({ resources, onSent }: { resources: ResourceSnapshot; onSent: 
     </div>
     <div className="row gap-2 flex-wrap">
       <Select label="Dispatch provider" value={provider} options={providers} onChange={setProvider}>
-        {key => providerNames[key] + (resources.providerQuotas[key].online ? '' : ' (off)')}
+        {key => providerNames[key] + (resources.providerQuotas[key].executor === 'codex' ? ' CLI' : '') + (resources.providerQuotas[key].online ? '' : ' (off)')}
       </Select>
       <Select label="Task type" value={taskType} options={taskTypes} onChange={setTaskType}>{key => typeNames[key]}</Select>
       <button className="primary ml-auto" disabled={busy || !prompt.trim() || !resources.providerQuotas[provider].online}>
@@ -188,7 +193,8 @@ export function Overview({ overview }: { overview: Snapshot }) {
           </div>
         </div>
         <div className="task-grid">
-          {tasks.map(task => <Card key={task.id} task={task} now={overview.resources.ts}/>)}
+          {tasks.map(task => <Card key={task.id} task={task} now={overview.resources.ts}
+            live={overview.resources.providerQuotas[task.provider].executor === 'codex'}/>)}
         </div>
         {!tasks.length && <p className="empty">No tasks match these filters.</p>}
       </section>

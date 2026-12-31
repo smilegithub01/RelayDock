@@ -7,7 +7,7 @@ import type { DiffHunk, TaskCardState, TaskDetail, TaskStep } from '@relaydock/p
 import { api } from './feed'
 import { Bot } from './Bot'
 import { LogList } from './Logs'
-import { botKey, money, Panel, ProviderIcon, providerNames, Status, time, duration, elapsed, StepProgress, Progress, useCommand } from './shared'
+import { botKey, MetricSummary, money, Panel, ProviderIcon, providerNames, Status, time, duration, elapsed, StepProgress, Progress, useCommand } from './shared'
 
 const Chart = lazy(() => import('./Chart'))
 
@@ -68,9 +68,14 @@ function Resources({ detail, now }: { detail: TaskDetail; now: string }) {
       <h2>Resource usage</h2>
       <div className="row justify-between mt-3"><small>Token rate</small><b>{metrics.tok_per_sec} tok/s</b></div>
       <Suspense fallback={<div className="empty">Loading chart…</div>}><Chart history={detail.history}/></Suspense>
-      <div className="row justify-between mb-2"><small>Context window</small>{Math.round(metrics.ctx_pct)}%</div>
-      <Progress percent={metrics.ctx_pct} color="var(--accent)"/>
-      <div className="row justify-between mt-3"><small>Session cost</small>{money(metrics.cost_usd)}</div>
+      {'input_tokens' in metrics ? <>
+        <div className="row justify-between mb-2"><small>Input tokens</small>{metrics.input_tokens.toLocaleString()}</div>
+        <div className="row justify-between"><small>Output tokens</small>{metrics.output_tokens.toLocaleString()}</div>
+      </> : <>
+        <div className="row justify-between mb-2"><small>Context window</small>{Math.round(metrics.ctx_pct)}%</div>
+        <Progress percent={metrics.ctx_pct} color="var(--accent)"/>
+        <div className="row justify-between mt-3"><small>Session cost</small>{money(metrics.cost_usd)}</div>
+      </>}
     </Panel>
     <Panel>
       <h2>Tool calls <span className="count">{detail.tools.length}</span></h2>
@@ -121,7 +126,7 @@ export function Detail({ task, detail, now }: { task: TaskCardState; detail?: Ta
       <Bot state={botKey(task)}/>
       <div className="detail-title min-w-0">
         <div className="row gap-2 flex-wrap mb-2">
-          <ProviderIcon provider={task.provider}/>{providerNames[task.provider]}<Status task={task}/>
+          <ProviderIcon provider={task.provider}/>{providerNames[task.provider]} {task.executor === 'codex' ? 'CLI' : '· Demo'}<Status task={task}/>
         </div>
         <h1>{task.title}</h1>
       </div>
@@ -137,8 +142,7 @@ export function Detail({ task, detail, now }: { task: TaskCardState; detail?: Ta
         <StepProgress task={task}/>
         <div className="row flex-wrap gap-2 mt-3">
           <span>{task.metrics.tok_per_sec} tok/s</span>
-          <span>ctx {Math.round(task.metrics.ctx_pct)}%</span>
-          <span>{money(task.metrics.cost_usd)}</span>
+          <MetricSummary metrics={task.metrics}/>
           <span>Elapsed {elapsed(task, now)}</span>
         </div>
       </div>

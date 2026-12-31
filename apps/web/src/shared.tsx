@@ -24,6 +24,12 @@ export const time = (date: string) => new Date(date).toLocaleTimeString('en-GB')
 export const botKey = (task: TaskCardState) => resolveBotState(task.taskType, task.status)
 export const taskLabel = (task: TaskCardState) => task.paused ? 'Paused' : statusNames[task.status]
 
+export function MetricSummary({ metrics }: { metrics: TaskCardState['metrics'] }) {
+  return 'input_tokens' in metrics
+    ? <><span>{compact(metrics.input_tokens)} in</span><span>{compact(metrics.output_tokens)} out</span></>
+    : <><span>ctx {Math.round(metrics.ctx_pct)}%</span><span>{money(metrics.cost_usd)}</span></>
+}
+
 export function ProviderIcon({ provider }: { provider: AgentProvider }) {
   if (provider === 'mock') return <Box size={17} color="var(--muted)" />
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">

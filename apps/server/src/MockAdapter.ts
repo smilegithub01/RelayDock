@@ -1,13 +1,13 @@
 import { providers } from '@relaydock/protocol'
 import type {
-  AgentEvent, DispatchInput, HubSettings, ResourceSnapshot,
+  AgentProvider, DispatchInput, HubSettings, MockMetrics, MockQuota, ResourceSnapshot,
   TaskCardState, TaskStatus, TaskStep, TaskType, ToolCallRecord
 } from '@relaydock/protocol'
 import type { AgentAdapter } from './adapter.js'
+import { AdapterEvents } from './adapter.js'
 
-type Outgoing<T> = T extends AgentEvent ? Omit<T, 'id' | 'ts'> : never
 interface Run {
-  card: TaskCardState
+  card: TaskCardState & { metrics: MockMetrics }
   ticks: number
   interval: number
   readyAt: number
@@ -31,22 +31,21 @@ const scripts: Record<TaskType, string[]> = {
 const now = () => new Date().toISOString()
 const active = (run: Run) => ['streaming', 'running', 'building'].includes(run.card.status)
 
-export class MockAdapter implements AgentAdapter {
+export class MockAdapter extends AdapterEvents implements AgentAdapter {
   readonly id = 'mock-local'
   readonly provider = 'mock'
-  private readonly listeners = new Set<(event: AgentEvent) => void>()
   private readonly runs = new Map<string, Run>()
-  private sequence = 0
   private clock = 0
   private settings: HubSettings = {
     enabled: { claude_code: true, opencode: true, codex: true, ollama: true, mock: true },
     maxSlots: 6, sessionBudgetUsd: 20
   }
-  private readonly quotas: ResourceSnapshot['providerQuotas']
+  private readonly quotas: Record<AgentProvider, MockQuota>
 
-  constructor() {
-    const quota = (usedTokens: number, dailyLimitTokens: number) => ({
-      usedTokens, dailyLimitTokens, online: true, resetAt: this.nextReset()
+  constructor(private readonly externalSlots = () => 0) {
+    super()
+    const quota = (usedTokens: number, dailyLimitTokens: number): MockQuota => ({
+      executor: 'mock', usedTokens, dailyLimitTokens, online: true, resetAt: this.nextReset()
     })
     this.quotas = {
       claude_code: quota(84620, 120000), opencode: quota(44210, 100000),
@@ -85,22 +84,12 @@ export class MockAdapter implements AgentAdapter {
     this.snapshot()
   }
 
-  subscribe(listener: (event: AgentEvent) => void) {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
-  }
-
-  private emit(event: Outgoing<AgentEvent>) {
-    const message = { ...event, id: String(++this.sequence), ts: now() }
-    for (const listener of this.listeners) listener(message)
-  }
-
   private create(input: DispatchInput, id: string, file: string, interval: number) {
     const run: Run = {
       ticks: 0, interval, file, readyAt: this.clock,
       steps: labels.map((label, index) => ({ index: index + 1, label, status: 'pending' })),
       card: {
-        id, provider: input.provider, taskType: input.taskType, title: input.prompt,
+        id, executor: 'mock', provider: input.provider, taskType: input.taskType, title: input.prompt,
         stepCurrent: 0, stepTotal: labels.length, status: 'queued', createdAt: now(), updatedAt: now(), recentLogs: [],
         metrics: { tok_per_sec: 0, ctx_pct: 0, cost_usd: 0, ram_mb: 0 }
       }
@@ -172,13 +161,14 @@ export class MockAdapter implements AgentAdapter {
   }
 
   private slots() { return Array.from(this.runs.values()).filter(active).length }
+  private hasSlot() { return this.slots() + this.externalSlots() < this.settings.maxSlots }
 
   tick() {
     this.clock++
     for (const run of this.runs.values()) {
       const { card } = run
       if (card.status === 'queued' && !card.paused && run.readyAt <= this.clock &&
-          this.slots() < this.settings.maxSlots && this.settings.enabled[card.provider]) {
+          this.hasSlot() && this.settings.enabled[card.provider]) {
         if (!card.stepCurrent) this.move(run, 1)
         else {
           card.status = work[card.taskType]
@@ -256,7 +246,7 @@ export class MockAdapter implements AgentAdapter {
     const run = this.runs.get(id)!
     run.card.paused = false
     run.readyAt = this.clock
-    if (run.card.stepCurrent && this.slots() < this.settings.maxSlots && this.settings.enabled[run.card.provider]) {
+    if (run.card.stepCurrent && this.hasSlot() && this.settings.enabled[run.card.provider]) {
       run.card.status = work[run.card.taskType]
     }
     this.log(run, active(run) ? 'Resumed' : 'Queued to resume')
@@ -292,7 +282,7 @@ export class MockAdapter implements AgentAdapter {
       this.tool(run, 'ok')
       this.move(run, 2)
     } else if (run.card.status === 'needs_review') {
-      if (this.slots() < this.settings.maxSlots && this.settings.enabled[run.card.provider]) this.move(run, 2)
+      if (this.hasSlot() && this.settings.enabled[run.card.provider]) this.move(run, 2)
       else throw new Error('No slot available for revision')
     } else run.readyAt = this.clock
     this.log(run, `Steer · ${instruction}`)
