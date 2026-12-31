@@ -128,7 +128,9 @@ function Resources({ detail, now, turn }: { detail: TaskDetail; now: string; tur
   </>
 }
 
-export function Detail({ task, detail, now }: { task: TaskCardState; detail?: TaskDetail; now: string }) {
+export function Detail({ task, detail, now, readOnly }: {
+  task: TaskCardState; detail?: TaskDetail; now: string; readOnly?: boolean
+}) {
   const { run, busy, message } = useCommand()
   const [filter, select] = useState<Selection>()
   const selected = filter === 'all' || (filter !== undefined && detail?.turns.some(turn => turn.index === filter))
@@ -150,7 +152,7 @@ export function Detail({ task, detail, now }: { task: TaskCardState; detail?: Ta
         <h1>{task.title}</h1>
       </div>
       <div className="row flex-wrap gap-2">
-        {availableActions(task).map(action =>
+        {readOnly ? <small>CLI disabled · Read only</small> : availableActions(task).map(action =>
           <button key={action} disabled={busy} className={action === 'approve' ? 'primary' : action === 'stop' ? 'danger' : ''} onClick={() => void run(async () => {
             await api.act(task.id, { action })
             if (action === 'reject') document.querySelector<HTMLTextAreaElement>('.steer textarea')?.focus()
@@ -171,7 +173,7 @@ export function Detail({ task, detail, now }: { task: TaskCardState; detail?: Ta
       <Outputs detail={visible}/>
       <aside className="flex flex-col gap-4">
         <Resources detail={visible} now={now} turn={turn}/>
-        <Steer detail={detail}/>
+        {!readOnly && <Steer detail={detail}/>}
       </aside>
     </div> : <p className="empty">Loading task…</p>}
   </>
