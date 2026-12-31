@@ -3,6 +3,9 @@ import { Boxes, Gauge, LayoutGrid, ScrollText, Settings2, Waypoints } from 'luci
 import { Link, NavLink, Route, Routes, useLocation, useMatch } from 'react-router'
 import { connect } from './feed'
 import type { Connection, Feed } from './feed'
+import { Detail } from './Detail'
+import { Logs } from './Logs'
+import { Quotas, Settings } from './Workspace'
 import { Overview } from './Overview'
 
 const nav = [
@@ -34,6 +37,7 @@ export function App() {
   const [connection, setConnection] = useState<Connection>('Connecting')
   const [feed, setFeed] = useState<Feed>()
   useEffect(() => connect(scope, setFeed, setConnection), [scope])
+  const task = feed?.overview.tasks.find(task => task.id === id)
   const title = nav.find(item => item.path === pathname)?.name
   return <>
     <Header connection={connection}/>
@@ -41,6 +45,13 @@ export function App() {
       {title && <h1 className="page-title">{title}</h1>}
       {feed ? <Routes>
         <Route path="/" element={<Overview overview={feed.overview}/>}/>
+        <Route path="/tasks/:id" element={task ?
+          <Detail key={task.id} task={task} detail={feed.detail?.task.id === id ? feed.detail : undefined}/> :
+          <p className="empty">Task not found. <Link to="/">Back to overview</Link></p>}/>
+        <Route path="/quotas" element={<Quotas overview={feed.overview}/>}/>
+        <Route path="/logs" element={feed.globalLogs ?
+          <Logs logs={feed.globalLogs.logs} tasks={feed.overview.tasks}/> : <p className="empty">Loading logs…</p>}/>
+        <Route path="/settings" element={<Settings resources={feed.overview.resources}/>}/>
         <Route path="*" element={<Link to="/">Back to overview</Link>}/>
       </Routes> : <div className="empty">{connection === 'Offline' ? 'Hub offline. Retrying…' : 'Connecting to hub…'}</div>}
     </main>

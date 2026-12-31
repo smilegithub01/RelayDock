@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { JSDOM } from 'jsdom'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router'
+import { logLimit } from '@relaydock/protocol'
+import { createApp } from '../../server/src/app.js'
+import { Detail } from '../src/Detail.js'
+import { LogList, Logs } from '../src/Logs.js'
+import { Overview } from '../src/Overview.js'
+import { Quotas, Settings } from '../src/Workspace.js'
+
+const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true })
+const { window } = dom
+Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true })
+Object.defineProperty(window.HTMLElement.prototype, 'offsetHeight', {
+  get() { return this.className === 'log-viewport' ? 320 : 38 }
+})
+Object.defineProperty(window.HTMLElement.prototype, 'offsetWidth', { value: 390 })
+Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', { get() { return this.offsetHeight } })
+Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get() { return this.offsetWidth } })
+window.HTMLElement.prototype.scrollTo = function (options) {
+  if (typeof options === 'object') this.scrollTop = options.top ?? 0
+}
+
+test('overview and route panels render data from the same adapter, including all six SVGs', async t => {
+  const { store } = createApp()
+  const overview = store.overview()
+  const task = overview.tasks[0]!
+  const detail = store.detail(task.id)!
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter><Overview overview={overview}/></MemoryRouter>))
+  assert.equal(container.querySelectorAll('.metric').length, 4)
+  const bots = Array.from(container.querySelectorAll('svg.bot'), svg => svg.getAttribute('data-bot'))
+  assert.equal(new Set(bots).size, 6)
+  assert.deepEqual(Array.from(container.querySelectorAll('.summary'), node => node.childElementCount),
+    overview.tasks.map(item => item.recentLogs.length))
+  assert.equal(container.querySelectorAll('.dispatch').length, 1)
+  await act(() => root.render(<MemoryRouter><Detail task={task} detail={detail}/></MemoryRouter>))
+  assert.equal(container.querySelectorAll('.detail-grid > *').length, 3)
+  assert.equal(container.querySelectorAll('li').length, task.stepTotal)
+  assert.equal(container.querySelectorAll('.diff').length, detail.diffs.length)
+  assert.match(container.textContent, /Steer agent/)
+  await act(() => root.render(<MemoryRouter>
+    <Quotas overview={overview}/><Settings resources={overview.resources}/>
+    <Logs logs={store.logSnapshot().logs} tasks={overview.tasks}/>
+  </MemoryRouter>))
+  assert.equal(container.querySelectorAll('[role=switch]').length, Object.keys(overview.resources.providerQuotas).length)
+  assert.match(container.textContent, /Resets in/)
+  assert.ok(container.querySelector('.log-row'))
+})
+
+test('virtual rows stay bounded at full log capacity', async t => {
+  const { app, store, tick } = createApp()
+  const id = store.overview().tasks.find(task => task.status === 'running')!.id
+  for (let i = 0; i < 1000; i++) {
+    if (i % 100 === 0) await app.request('/api/tasks/' + id + '/steer', {
+      method: 'POST', body: JSON.stringify({ instruction: 'Continue' })
+    })
+    tick()
+  }
+  const { logs } = store.logSnapshot()
+  assert.equal(logs.length, logLimit)
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter><LogList logs={logs} tasks={store.overview().tasks}/></MemoryRouter>))
+  const count = container.querySelectorAll('.log-row').length
+  t.diagnostic(`${count} mounted of ${logs.length} at 320px simulated viewport height`)
+  assert.ok(count > 0 && count < 40)
+})
