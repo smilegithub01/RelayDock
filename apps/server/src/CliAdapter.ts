@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
-import { awaitingFollowUp } from '@relaydock/protocol'
+import { awaitingFollowUp, reportedTokens } from '@relaydock/protocol'
 import { changePending, setStatus, startFollowUp } from './turns.js'
 import type {
   CliProvider, DispatchInput, HubSettings, ResourceSnapshot, SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep,
@@ -16,7 +16,7 @@ import { childEnvironment, CliWorkspace } from './cliWorkspace.js'
 export class FollowUpUnavailable extends Error {}
 
 interface Job {
-  card: TaskCardState & { metrics: TokenMetrics }
+  card: TaskCardState
   workspace: CliWorkspace
   process: CliProcess
   abort: AbortController
@@ -28,7 +28,23 @@ interface Job {
 }
 
 const now = () => new Date().toISOString()
-const tokens = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0
+
+function parseUsage({ input, output }: NonNullable<CliUpdate['usage']>): TokenMetrics {
+  const usage: TokenMetrics = {}
+  for (const [key, value] of [['input_tokens', input], ['output_tokens', output]] as const) {
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) usage[key] = value
+  }
+  return usage
+}
+
+function addUsage(previous: TokenMetrics, delta: TokenMetrics): TokenMetrics {
+  const totals = { ...previous }
+  for (const key of ['input_tokens', 'output_tokens'] as const) {
+    if (delta[key] !== undefined) totals[key] = (previous[key] ?? 0) + delta[key]
+  }
+  return totals
+}
+
 function setting(value: string | undefined, fallback: number) {
   const n = Number(value)
   if (value === undefined) return fallback
@@ -124,7 +140,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
         id: taskId, taskType, title: this.redact(prompt), provider: this.provider, executor: this.provider,
         turn: { index: 1, prompt: this.redact(prompt), status: 'queued' }, pending: [],
         createdAt: now(), updatedAt: now(), status: 'queued', stepCurrent: 0, stepTotal: 1,
-        recentLogs: [], metrics: { tok_per_sec: 0, input_tokens: 0, output_tokens: 0 }
+        recentLogs: [], metrics: {}
       }
     }
     this.jobs.set(taskId, job)
@@ -141,7 +157,6 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   restore(detail: TaskDetail, cli?: CliCheckpoint) {
     const { task } = detail
-    if (!('input_tokens' in task.metrics)) throw new Error('Invalid CLI metrics')
     const workspace = new CliWorkspace(this.root, task.id, this.env)
     if (cli?.tree && cli.initialTree) workspace.restore(cli.tree, cli.initialTree)
     const job: Job = {
@@ -156,7 +171,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.jobs.set(task.id, job)
     if (task.status === 'queued') this.queue.push(job)
     this.metrics[task.id] = task.metrics
-    this.usedTokens += task.metrics.input_tokens + task.metrics.output_tokens
+    this.usedTokens += reportedTokens(task.metrics) ?? 0
   }
 
   private enqueue(job: Job) {
@@ -194,6 +209,8 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
         this.state(job, 'completed')
       }
       startFollowUp(card)
+      card.metrics = { ...card.metrics }
+      delete card.metrics.tok_per_sec
       job.step = undefined
     }
     job.abort = new AbortController()
@@ -271,22 +288,21 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     }
     if (update.tool) this.tool(job, update.tool)
     if (update.usage) {
-      const input = tokens(update.usage.input)
-      const output = tokens(update.usage.output)
-      this.usedTokens += input + output
-      const { turn } = job.card
-      job.card.turn = { ...turn, usage: {
-        input_tokens: (turn.usage?.input_tokens ?? 0) + input,
-        output_tokens: (turn.usage?.output_tokens ?? 0) + output
-      } }
-      const previous = job.card.metrics
-      job.card.metrics = {
-        tok_per_sec: Math.round(1000 * output / Math.max(1, Date.now() - started)),
-        input_tokens: previous.input_tokens + input, output_tokens: previous.output_tokens + output
+      const delta = parseUsage(update.usage)
+      const count = reportedTokens(delta)
+      if (count === undefined) return
+      this.usedTokens += count
+      const { turn, metrics } = job.card
+      const usage = addUsage(turn.usage ?? {}, delta)
+      job.card.turn = { ...turn, usage }
+      job.card.metrics = addUsage(metrics, delta)
+      // OpenCode reports multiple steps. Use the whole turn's output over the same elapsed interval.
+      const elapsed = Date.now() - started
+      if (usage.output_tokens !== undefined && elapsed > 0) {
+        job.card.metrics.tok_per_sec = Number((1000 * usage.output_tokens / elapsed).toPrecision(3))
       }
       this.state(job, 'running')
       this.refresh()
-      job.card.metrics = { ...job.card.metrics, tok_per_sec: 0 }
     }
   }
 

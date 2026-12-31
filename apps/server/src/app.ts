@@ -35,14 +35,12 @@ function command(value: unknown, token?: string) {
 }
 
 function settings(input: Record<string, unknown>): HubSettings {
-  const { enabled, maxSlots, sessionBudgetUsd } = input
+  const { enabled, maxSlots } = input
   if (!record(enabled) || !providers.every(key => typeof enabled[key] === 'boolean') ||
       Object.keys(enabled).length !== providers.length) invalid('Invalid provider switches')
   if (typeof maxSlots !== 'number' || !Number.isInteger(maxSlots) || maxSlots < 1 || maxSlots > 32)
     invalid('Slots must be between 1 and 32')
-  if (typeof sessionBudgetUsd !== 'number' || !(sessionBudgetUsd > 0 && sessionBudgetUsd <= 100000))
-    invalid('Invalid session budget')
-  return { enabled: enabled as Record<AgentProvider, boolean>, maxSlots, sessionBudgetUsd }
+  return { enabled: enabled as Record<AgentProvider, boolean>, maxSlots }
 }
 
 export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.env) {
@@ -101,7 +99,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   app.post('/api/tasks/dispatch', async c => {
     const { provider, taskType, prompt } = await body(c)
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
-    if (!store.overview().resources.providerQuotas[provider].online)
+    if (!store.overview().resources.enabled[provider])
       throw new HTTPException(409, { message: 'Provider is disabled' })
     const taskId = `t_${randomUUID()}`
     await registry.resolve(provider).dispatch({ provider, taskType, prompt: command(prompt, token), taskId })
@@ -132,7 +130,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       const text = command(instruction, token)
       if (task.pending.reduce((n, item) => n + item.instruction.length + 1, text.length) > 2000)
         invalid('Merged prompt exceeds 2000 characters')
-      if (!store.overview().resources.providerQuotas[task.provider].online)
+      if (!store.overview().resources.enabled[task.provider])
         throw new HTTPException(409, { message: 'Provider is disabled' })
       await adapter.steer(task.id, { instruction: text })
     }

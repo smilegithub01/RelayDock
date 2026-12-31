@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Box, ChevronDown } from 'lucide-react'
 import type { ReactNode, CSSProperties } from 'react'
-import type { AgentProvider, TaskCardState, TaskStatus, TaskType } from '@relaydock/protocol'
+import type { AgentProvider, TaskCardState, TaskStatus, TaskType, TokenMetrics } from '@relaydock/protocol'
 import { resolveBotState } from '@relaydock/protocol'
 
 export const providerNames: Record<AgentProvider, string> = {
@@ -16,19 +16,17 @@ export const statusNames: Record<TaskStatus, string> = {
   building: 'Building', needs_review: 'Needs review', failed: 'Failed', stopped: 'Stopped'
 }
 
-export const money = (value: number) => '$' + value.toFixed(2)
-export const compact = (value: number) => Intl.NumberFormat('en', {
-  notation: 'compact', maximumFractionDigits: 1
-}).format(value)
 export const time = (date: string) => new Date(date).toLocaleTimeString('en-GB')
 export const botKey = (task: TaskCardState) => resolveBotState(task.taskType, task.status)
 export const taskLabel = (task: TaskCardState) => task.paused ? 'Paused' :
   task.queuePosition ? 'Queued · #' + task.queuePosition : statusNames[task.status]
 
-export function MetricSummary({ metrics }: { metrics: TaskCardState['metrics'] }) {
-  return 'input_tokens' in metrics
-    ? <><span>{compact(metrics.input_tokens)} in</span><span>{compact(metrics.output_tokens)} out</span></>
-    : <><span>ctx {Math.round(metrics.ctx_pct)}%</span><span>{money(metrics.cost_usd)}</span></>
+export function MetricSummary({ metrics }: { metrics: TokenMetrics }) {
+  return <>
+    {metrics.tok_per_sec !== undefined && <span title="Average output rate for the latest turn">{metrics.tok_per_sec} tok/s</span>}
+    {metrics.input_tokens !== undefined && <span>{metrics.input_tokens.toLocaleString()} in</span>}
+    {metrics.output_tokens !== undefined && <span>{metrics.output_tokens.toLocaleString()} out</span>}
+  </>
 }
 
 export function ProviderIcon({ provider }: { provider: AgentProvider }) {
@@ -103,6 +101,10 @@ export function elapsed(task: TaskCardState, now: string) {
 }
 
 export function StepProgress({ task }: { task: TaskCardState }) {
+  // The CLI discovers steps as it runs and cannot predict a total.
+  if (task.executor !== 'mock') return task.stepCurrent > 0 && <div className="step">
+    Step {task.stepCurrent}{task.stepLabel && ' · ' + task.stepLabel}
+  </div>
   const percent = Math.round(100 * task.stepCurrent / task.stepTotal)
   return <div className="step">
     <div className="row justify-between gap-2">
