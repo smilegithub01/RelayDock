@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RelayDock 技术规范与 MVP 开发蓝图</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght,ROND,wdth@1..1000,0..100,25..151&family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
+<style>
+:root {
+ color-scheme: light dark;
+ --ff-sans: "Google Sans Flex", "Google Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", Roboto, sans-serif;
+ --ff-mono: "Google Sans Code", "Google Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+ --sp-xs: 4px; --sp-s: 8px; --sp-m: 12px; --sp-l: 16px; --sp-xl: 20px; --sp-2xl: 24px;
+ --r-sm: 12px; --r-sub: 16px; --r-well: 20px; --r-l: 24px; --r-card: 40px; --r-pill: 9999px;
+ --ease: cubic-bezier(0.2, 0, 0, 1);
+ --surface: #faf9f9;
+ --surface-bright: #ffffff;
+ --surface-dim: #f2f0f0;
+ --surface-high: #e6e6e6;
+ --on-surface: #000000;
+ --on-surface-variant: rgba(0, 0, 0, 0.55);
+ --on-surface-low: rgba(0, 0, 0, 0.08);
+ --stroke: rgba(0, 0, 0, 0.12);
+ --accent: #3186ff;     --accent-bg: #f0f5fa;
+ --positive: #008052;   --positive-bg: #eef6f0;
+ --warning: #7a5200;    --warning-bg: #f8f5ec;
+ --error: #c52824;      --error-bg: #faf1f1;
+ --data-1: #000000; --data-2: #6a64fd; --data-3: #3186ff; --data-4: #00bba4; --data-5: #9ce337;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+ color-scheme: dark; --surface: #0f0f0f; --surface-bright: #1f1f1f; --surface-dim: #171717; --surface-high: #2a2a2a;
+ --on-surface: #e6e6e6; --on-surface-variant: rgba(255,255,255,0.58); --on-surface-low: rgba(255,255,255,0.12); --stroke: rgba(255,255,255,0.14);
+ --accent: #9dd2ff; --accent-bg: #18202c; --positive: #0ebc5f; --positive-bg: #15241c; --warning: #d9b566; --warning-bg: #221f18; --error: #ff6b66; --error-bg: #29191a;
+ --data-1: #e0e0e0; --data-2: #8b87ff; --data-3: #5ea1ff; --data-4: #2dd4bf; --data-5: #b2f058;
+} }
+[data-theme="dark"] {
+ color-scheme: dark; --surface: #0f0f0f; --surface-bright: #1f1f1f; --surface-dim: #171717; --surface-high: #2a2a2a;
+ --on-surface: #e6e6e6; --on-surface-variant: rgba(255,255,255,0.58); --on-surface-low: rgba(255,255,255,0.12); --stroke: rgba(255,255,255,0.14);
+ --accent: #9dd2ff; --accent-bg: #18202c; --positive: #0ebc5f; --positive-bg: #15241c; --warning: #d9b566; --warning-bg: #221f18; --error: #ff6b66; --error-bg: #29191a;
+ --data-1: #e0e0e0; --data-2: #8b87ff; --data-3: #5ea1ff; --data-4: #2dd4bf; --data-5: #b2f058;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { max-width: 100%; overflow-x: clip; }
+figure { margin: 0; }
+body {
+ margin: 0; background: var(--surface); color: var(--on-surface);
+ font: 400 17px/24px var(--ff-sans); -webkit-font-smoothing: antialiased;
+}
+main.lumi-root {
+ --page-px: 16px;
+ width: 100%; max-width: 680px; margin-inline: auto; padding: 64px var(--page-px) 48px;
+ display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2xl);
+ container-type: inline-size; container-name: lumi;
+}
+@media (min-width: 560px) {
+ main.lumi-root { --page-px: 24px; padding: 72px var(--page-px) 56px; }
+}
+main.lumi-root > section { width: 100%; }
+main.lumi-root > :not(.pan-container), .lumi-card > *, .item > * { min-width: 0; max-width: 100%; }
+h1 { font-size: 28px; line-height: 36px; font-weight: 350; font-variation-settings: "wght" 350, "ROND" 20; margin: 0 0 8px; text-wrap: balance; }
+.intro { font-size: 16px; line-height: 23px; color: var(--on-surface-variant); margin: 0; }
+h2 { font-size: 22px; line-height: 28px; font-weight: 380; font-variation-settings: "wght" 380, "ROND" 20; margin: 0 0 12px; text-wrap: balance; }
+h3 { font-size: 17px; line-height: 24px; font-weight: 470; margin: 0 0 4px; }
+p, ul, ol { margin: 0 0 12px; }
+p:last-child, ul:last-child, ol:last-child { margin-bottom: 0; }
+li { margin: 0 0 6px; }
+strong, b, .emph { font-weight: 540; font-variation-settings: "wght" 540; }
+.tnum { font-variant-numeric: tabular-nums; }
+code {
+ font-family: var(--ff-mono); font-size: 13px; line-height: 19px;
+ background: var(--surface-dim); padding: 1px 6px; border-radius: 6px;
+}
+pre {
+ margin: 0; width: 100%; max-width: 100%; overflow-x: auto;
+ background: var(--surface-dim); border-radius: var(--r-sub); padding: 14px 16px;
+ font-family: var(--ff-mono); font-size: 13px; line-height: 19px; color: var(--on-surface);
+ -webkit-overflow-scrolling: touch;
+}
+pre code { background: none; padding: 0; border-radius: 0; font-size: 13px; line-height: 19px; }
+a {
+ color: inherit;
+ text-decoration-line: underline;
+ text-decoration-style: dotted;
+ text-decoration-color: currentColor;
+ text-decoration-thickness: 0.08em;
+ text-decoration-skip-ink: none;
+ text-underline-offset: 0.23em;
+}
+summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lumi-card {
+ width: 100%; margin: 0;
+ background: var(--surface-bright); border-radius: var(--r-card); padding: var(--sp-2xl);
+ display: flex; flex-direction: column; gap: var(--sp-xl);
+}
+@container lumi (max-width: 420px) {
+ .lumi-card { border-radius: 28px; padding: 20px 16px; gap: 16px; }
+}
+.item-stack { width: 100%; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.item {
+ width: 100%; margin: 0;
+ background: var(--surface-bright); border-radius: var(--r-l); padding: 18px 20px;
+ display: flex; flex-direction: column; gap: 6px;
+}
+.item > .tag:first-child { margin-inline-start: -10px; margin-bottom: 4px; }
+.item h3 { font-size: 20px; line-height: 26px; font-weight: 380; font-variation-settings: "wght" 380, "ROND" 20; margin: 0; }
+.meta { font-size: 13px; line-height: 18px; color: var(--on-surface-variant); margin-top: 2px; }
+.callout {
+ width: 100%; margin: 12px 0 0;
+ background: var(--surface-dim); border-radius: var(--r-well); padding: 14px 16px;
+ font-size: 14px; line-height: 20px; display: flex; flex-direction: column; gap: 4px;
+}
+.callout--info { background: var(--accent-bg); }
+.callout--info .callout-title { color: var(--on-surface); }
+.callout-title { font-size: 14px; line-height: 20px; font-weight: 540; }
+.facts { width: 100%; margin: 0 0 14px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@container lumi (max-width: 520px) {
+ .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.fact { background: var(--surface-bright); border-radius: var(--r-l); padding: 14px 16px; min-width: 0; overflow-wrap: anywhere; }
+.fact b { display: block; font-size: 20px; line-height: 26px; font-weight: 340; font-variation-settings: "wght" 340, "ROND" 100; font-variant-numeric: tabular-nums; font-family: var(--ff-mono); }
+.fact span { font-size: 13px; line-height: 17px; color: var(--on-surface-variant); }
+.dual { width: 100%; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@container lumi (max-width: 440px) { .dual { grid-template-columns: 1fr; } }
+.dual > div { background: var(--surface-bright); border-radius: var(--r-l); padding: 16px 18px; min-width: 0; overflow-wrap: anywhere; }
+.dual > div > .tag:first-child { margin-inline-start: -10px; margin-bottom: 8px; }
+.dual ul { padding-left: 18px; font-size: 14px; line-height: 21px; }
+.tag {
+ display: inline-flex; align-items: center; gap: 4px; width: fit-content;
+ font-size: 13px; line-height: 17px; font-weight: 540;
+ padding: 2px 10px; border-radius: var(--r-pill); background: var(--surface-dim); color: var(--on-surface);
+}
+.tag--pos { background: var(--positive-bg); color: var(--positive); }
+.tag--warn { background: var(--warning-bg); color: var(--warning); }
+.tag--info { background: var(--accent-bg); color: #1957b8; box-shadow: inset 0 0 0 1px rgba(49, 134, 255, 0.2); }
+@media (prefers-color-scheme: dark) {
+ :root:not([data-theme="light"]) .tag--info { color: var(--accent); box-shadow: inset 0 0 0 1px rgba(157, 210, 255, 0.22); }
+}
+.dense-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.dense-row + .dense-row { border-top: 1px solid var(--on-surface-low); }
+.dense-lead { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.dense-title { font-size: 15px; line-height: 20px; font-weight: 540; font-family: var(--ff-mono); }
+.dense-sub { font-size: 13px; line-height: 18px; color: var(--on-surface-variant); }
+.pan-container {
+ overflow-x: auto; -webkit-overflow-scrolling: touch;
+ margin-inline-start: 0; margin-inline-end: calc(-1 * var(--page-px));
+ width: calc(100% + var(--page-px)); max-width: calc(100% + var(--page-px));
+}
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 20px; }
+th, td { text-align: left; padding: 10px 12px; vertical-align: top; }
+th:first-child, td:first-child { padding-inline-start: 0; }
+th:last-child, td:last-child { padding-inline-end: var(--page-px); }
+th { font-size: 13px; font-weight: 540; color: var(--on-surface-variant); border-bottom: 1px solid var(--stroke); white-space: nowrap; }
+td { border-top: 1px solid var(--on-surface-low); font-size: 13px; line-height: 19px; }
+tbody tr:first-child td { border-top: 0; }
+td:first-child { font-weight: 540; }
+td code { font-size: 13px; }
+@container lumi (max-width: 460px) {
+ th:first-child, td:first-child { position: sticky; inset-inline-start: 0; background: var(--surface); }
+}
+.timeline .slot { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; padding: 10px 0; }
+.timeline .slot + .slot { border-top: 1px solid var(--on-surface-low); }
+.timeline time { font-size: 13px; font-weight: 540; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; font-family: var(--ff-mono); }
+.slot-desc { font-size: 14px; line-height: 20px; }
+.check { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
+.check li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; margin: 0; }
+.check li + li { border-top: 1px solid var(--on-surface-low); }
+.check-box {
+ width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; flex-shrink: 0;
+ border: 1.5px solid var(--stroke);
+}
+.check-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.check-title { font-size: 15px; line-height: 20px; font-weight: 540; }
+.check-sub { font-size: 13px; line-height: 19px; color: var(--on-surface-variant); }
+details.lumi-fold { border-top: 1px solid var(--on-surface-low); margin-top: 8px; }
+details.lumi-fold > summary {
+ list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+ gap: 8px; min-height: 44px; padding: 8px 0; font-size: 14px; font-weight: 540;
+}
+details.lumi-fold > summary::-webkit-details-marker { display: none; }
+details.lumi-fold .chev { color: var(--on-surface-variant); transition: transform 150ms var(--ease); flex-shrink: 0; }
+details.lumi-fold[open] > summary .chev { transform: rotate(180deg); }
+.section-note { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<main class="lumi-root">
+
+<header>
+  <h1>RelayDock 技术规范与 MVP 开发蓝图</h1>
+  <p class="intro">面向 OpenCode 与 Claude Code 的工程规格书，覆盖架构选型、<code>@relaydock/protocol</code> 统一协议、适配器接口、动画状态机、路由 API 及分阶段交付路线。</p>
+</header>
+
+<section>
+  <h2>项目定位与设计基准</h2>
+  <div class="facts">
+    <div class="fact"><b>#0A0A0C</b><span>主画布背景色</span></div>
+    <div class="fact"><b>#121216</b><span>卡片表面色</span></div>
+    <div class="fact"><b>#27272A</b><span>极细边框色</span></div>
+    <div class="fact"><b>Tauri</b><span>可选桌面端壳层</span></div>
+  </div>
+  <p><strong>RelayDock</strong> 是 Web 优先的暗黑 SaaS 多 Agent 聚合指挥台，延续 Vercel / Linear 克制视觉，后期可封装 <strong>Tauri</strong> 获得系统托盘、完成通知、全局快捷键与本地进程管理能力。</p>
+  <p class="section-note">五大核心支柱：聚合 Claude Code、OpenCode、Codex 与 Local Ollama；全局资源与配额视图；任务进度（<code>Step x/y</code>、实时日志、Diff）；可穿透三栏详情页与 Steer Agent 纠偏输入；状态联动机器人动画。</p>
+</section>
+
+<section>
+  <h2>总体架构与技术栈</h2>
+  <div class="dual">
+    <div>
+      <span class="tag tag--info">前端应用层</span>
+      <ul>
+        <li><strong>核心框架：</strong>React 19 + TypeScript + Vite（或 Next.js App Router）</li>
+        <li><strong>样式组件：</strong>Tailwind CSS v4 + shadcn/ui + Lucide Icons</li>
+        <li><strong>动效视觉：</strong>Motion（<code>layoutId</code> 卡片转详情）、Magic UI 微光边框</li>
+        <li><strong>数据渲染：</strong>Recharts（sparklines 与配额条）、<code>shiki</code>、<code>@git-diff-view/react</code></li>
+        <li><strong>日志与动画：</strong><code>@tanstack/react-virtual</code>（或 <code>xterm.js</code>）、Rive（<code>@rive-app/react-canvas</code>）或 Lottie</li>
+      </ul>
+    </div>
+    <div>
+      <span class="tag">后端 Hub 与桌面</span>
+      <ul>
+        <li><strong>运行服务：</strong>Node.js（Hono / Fastify）或 Python（FastAPI）轻量本地/边缘 Hub</li>
+        <li><strong>核心职责：</strong>Adapter Hub 多进程聚合 + 内存/SQLite 事件存储</li>
+        <li><strong>上行控制：</strong>REST POST 动作（<code>dispatch</code>、<code>pause</code>、<code>resume</code>、<code>stop</code>、<code>approve</code>、<code>steer</code>）</li>
+        <li><strong>下行推送：</strong>SSE 单向实时流（进度、日志、指标、Diff）</li>
+        <li><strong>桌面扩展：</strong>后期可选 Tauri 封装，不改动前端业务代码</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout callout--info">
+    <span class="callout-title">为何 MVP 选 SSE + POST 而非 WebSocket</span>
+    <span>SSE 原生基于 HTTP，自带 <code>Last-Event-ID</code> 断线续传、跨反向代理穿透稳定，且把“高频只读流”与“低频控制写操作”彻底解耦，调试与鉴权复杂度远低于双向 WebSocket 状态同步。</span>
+  </div>
+</section>
+
+<section>
+  <h2>统一事件协议与数据模型</h2>
+  <p class="section-note">前后端通过共享包 <code>@relaydock/protocol</code>（<code>packages/protocol</code>）同步类型，所有异构 Agent 输出必须在适配器层归一化。</p>
+  <pre><code>// @relaydock/protocol
+export type AgentProvider =
+  | 'claude_code' | 'opencode' | 'codex' | 'ollama' | 'mock';
+
+export type TaskStatus =
+  | 'queued' | 'running' | 'streaming' | 'building'
+  | 'needs_review' | 'completed' | 'failed' | 'stopped';
+
+export type TaskType =
+  | 'coding' | 'streaming_doc' | 'building' | 'review' | 'audit' | 'general';
+
+export interface TaskStep {
+  index: number;
+  label: string;
+  status: 'pending' | 'active' | 'done' | 'failed';
+  startedAt?: string;
+  finishedAt?: string;
+}
+
+export interface ToolCallRecord {
+  id: string;
+  name: string;
+  inputPreview: string;
+  outputPreview?: string;
+  durationMs?: number;
+  status: 'running' | 'ok' | 'error';
+}
+
+export interface DiffHunk {
+  filePath: string;
+  additions: number;
+  deletions: number;
+  patch: string;
+}
+
+export interface TaskCardState {
+  id: string;
+  title: string;
+  provider: AgentProvider;
+  taskType: TaskType;
+  status: TaskStatus;
+  stepCurrent: number;
+  stepTotal: number;
+  metrics: {
+    tok_per_sec: number;
+    ctx_pct: number;
+    cost_usd: number;
+    ram_mb: number;
+  };
+  recentLogs: string[]; // 仅保留最近 2 行摘要供卡片展示
+  updatedAt: string;
+}
+
+export interface ResourceSnapshot {
+  ts: string;
+  global: {
+    activeSlots: number;
+    maxSlots: number;
+    cpuPct: number;
+    ramMb: number;
+    sessionCostUsd: number;
+    sessionBudgetUsd: number;
+  };
+  providerQuotas: Record&lt;AgentProvider, {
+    usedTokens: number;
+    dailyLimitTokens: number;
+    resetAt: string;
+    online: boolean;
+  }&gt;;
+  taskMetrics: Record&lt;string, TaskCardState['metrics']&gt;;
+}
+
+export type AgentEvent =
+  | { id: string; type: 'task.state'; ts: string; payload: TaskCardState }
+  | { id: string; type: 'task.step'; ts: string; taskId: string; payload: TaskStep }
+  | { id: string; type: 'task.log'; ts: string; taskId: string; line: string; stream: 'stdout' | 'stderr' }
+  | { id: string; type: 'task.tool'; ts: string; taskId: string; payload: ToolCallRecord }
+  | { id: string; type: 'task.diff'; ts: string; taskId: string; payload: DiffHunk }
+  | { id: string; type: 'metrics.snapshot'; ts: string; payload: ResourceSnapshot };</code></pre>
+  <details class="lumi-fold">
+    <summary>查看 SSE JSON 消息示例 <span class="chev">▾</span></summary>
+    <pre><code>id: evt_0194b8c2
+event: task.state
+data: {"id":"evt_0194b8c2","type":"task.state","ts":"2026-12-31T08:35:10Z","payload":{"id":"t_104","title":"Refactor SSE parser","provider":"claude_code","taskType":"coding","status":"running","stepCurrent":3,"stepTotal":5,"metrics":{"tok_per_sec":48.2,"ctx_pct":42,"cost_usd":0.18,"ram_mb":312},"recentLogs":["Writing src/sse/client.ts","Running vitest sse.spec.ts"],"updatedAt":"2026-12-31T08:35:10Z"}}</code></pre>
+  </details>
+</section>
+
+<section>
+  <h2>多 Agent 适配器设计</h2>
+  <p class="section-note">通过统一接口屏蔽 CLI 子进程与 HTTP API 差异，新增 Agent 只需在 <code>@relaydock/server</code> 注册实现类。</p>
+  <pre><code>export interface AgentAdapter {
+  id: string;
+  provider: AgentProvider;
+  dispatch(input: { taskId: string; prompt: string; cwd?: string }): Promise&lt;void&gt;;
+  stop(taskId: string): Promise&lt;void&gt;;
+  pause(taskId: string): Promise&lt;void&gt;;
+  steer(taskId: string, instruction: string): Promise&lt;void&gt;;
+  subscribe(onEvent: (event: AgentEvent) =&gt; void): () =&gt; void;
+}</code></pre>
+  <div class="item-stack" style="margin-top:12px;">
+    <article class="item">
+      <span class="tag tag--pos">Phase 1 优先</span>
+      <h3>MockAdapter</h3>
+      <p class="meta">内置状态剧本模拟器：按定时器推送 6 类机器人状态切换、伪造流式日志、Diff Hunk 与配额波动，零外部 Key 即可完成 UI 与交互联调。</p>
+    </article>
+    <article class="item">
+      <span class="tag">CLI Subprocess</span>
+      <h3>Claude Code / OpenCode / Codex</h3>
+      <p class="meta">通过子进程包装器拉起 CLI，逐行解析 <code>stdout</code> / JSON-line 事件流，配合 PTY 或日志文件 tail 监听补全原始 ANSI 输出与 Diff 抓取。</p>
+    </article>
+    <article class="item">
+      <span class="tag">HTTP Streaming</span>
+      <h3>Local Ollama</h3>
+      <p class="meta">直连本地 <code>/api/chat</code> 流式 NDJSON 端点累计 <code>tok_per_sec</code> 与上下文占比，同时独立轮询 GPU / RAM 遥测写入 <code>ResourceSnapshot</code>。</p>
+    </article>
+  </div>
+</section>
+
+<section>
+  <h2>机器人动画状态机规范</h2>
+  <p class="section-note">状态映射函数为纯函数 <code>resolveBotState(taskType, status)</code>，对齐设计稿的 6 种视觉状态。</p>
+  <div class="pan-container">
+    <table>
+      <thead>
+        <tr>
+          <th>(taskType, status)</th>
+          <th>视觉色系</th>
+          <th>状态机键</th>
+          <th>动作与道具</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>coding</code> + <code>running</code></td>
+          <td>Emerald</td>
+          <td><code>coder_typing</code></td>
+          <td>绿调程序员在笔记本上敲击代码</td>
+        </tr>
+        <tr>
+          <td><code>streaming_doc</code> + <code>streaming</code></td>
+          <td>Sky-blue</td>
+          <td><code>courier_beam</code></td>
+          <td>天蓝信使投射数据光点</td>
+        </tr>
+        <tr>
+          <td><code>building</code> + <code>building</code></td>
+          <td>Amber</td>
+          <td><code>engineer_wrench</code></td>
+          <td>琥珀工程师用扳手组装数据库模块</td>
+        </tr>
+        <tr>
+          <td><code>review</code> + <code>needs_review</code></td>
+          <td>Violet</td>
+          <td><code>analyst_clip</code></td>
+          <td>紫调分析师手持报告剪贴板等待审批</td>
+        </tr>
+        <tr>
+          <td><code>any</code> + <code>queued</code></td>
+          <td>Dim Slate</td>
+          <td><code>idle_sleep</code></td>
+          <td>暗灰睡眠机器人漂浮 <code>Zzz</code></td>
+        </tr>
+        <tr>
+          <td><code>audit/any</code> + <code>completed</code></td>
+          <td>Emerald</td>
+          <td><code>guardian_ok</code></td>
+          <td>翠绿守护者站立于盾牌对勾旁</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="section-note" style="margin-top:10px;"><strong>资源占位策略：</strong>MVP 阶段先用轻量内联 SVG / APNG 或 CSS keyframes 实现 6 个状态，待交互与节奏稳定后平滑替换为 Rive <code>.riv</code> 状态机。</p>
+</section>
+
+<section>
+  <h2>页面路由与核心 API 清单</h2>
+  <div class="lumi-card">
+    <div>
+      <div class="dense-row">
+        <div class="dense-lead"><span class="dense-title">/</span></div>
+        <span class="dense-sub">总览网格 + 顶部 4 KPI 资源条 + 右侧配额/进度 + 底部 Dispatch 输入</span>
+      </div>
+      <div class="dense-row">
+        <div class="dense-lead"><span class="dense-title">/tasks/:id</span></div>
+        <span class="dense-sub">三栏详情：执行时间线 ｜ Diff/实时日志/产物 ｜ 资源曲线 + Tool Calls + Steer</span>
+      </div>
+      <div class="dense-row">
+        <div class="dense-lead"><span class="dense-title">/quotas</span></div>
+        <span class="dense-sub">各 Provider 每日 Token 额度、重置倒计时与成本明细</span>
+      </div>
+      <div class="dense-row">
+        <div class="dense-lead"><span class="dense-title">/logs</span></div>
+        <span class="dense-sub">跨任务全局虚拟滚动日志检视与过滤</span>
+      </div>
+      <div class="dense-row">
+        <div class="dense-lead"><span class="dense-title">/settings</span></div>
+        <span class="dense-sub">Adapter 开关、并发槽位上限与预算阈值配置</span>
+      </div>
+    </div>
+  </div>
+  <div class="pan-container" style="margin-top:16px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Method &amp; Path</th>
+          <th>协议</th>
+          <th>职责与关键参数</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>GET /api/events/stream</code></td>
+          <td>SSE</td>
+          <td>全局事件流，支持 <code>Last-Event-ID</code> 续传</td>
+        </tr>
+        <tr>
+          <td><code>GET /api/overview</code></td>
+          <td>REST</td>
+          <td>首页首屏聚合：KPI、配额、整体进度</td>
+        </tr>
+        <tr>
+          <td><code>GET /api/tasks</code></td>
+          <td>REST</td>
+          <td>任务列表，支持 <code>provider</code> 与 <code>status</code> 过滤</td>
+        </tr>
+        <tr>
+          <td><code>GET /api/tasks/:id</code></td>
+          <td>REST</td>
+          <td>三栏详情初始快照（步骤、Diff、Tool Calls）</td>
+        </tr>
+        <tr>
+          <td><code>POST /api/tasks/dispatch</code></td>
+          <td>REST</td>
+          <td>派发新任务 <code>{ provider, prompt, taskType }</code></td>
+        </tr>
+        <tr>
+          <td><code>POST /api/tasks/:id/steer</code></td>
+          <td>REST</td>
+          <td>运行中纠偏指令 <code>{ instruction }</code></td>
+        </tr>
+        <tr>
+          <td><code>POST /api/tasks/:id/action</code></td>
+          <td>REST</td>
+          <td>动作控制 <code>pause|resume|stop|approve|reject</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>目录结构与分阶段路线图</h2>
+  <pre><code>relaydock/
+├── AGENTS.md             # AI 编程护栏规范（可软链为 CLAUDE.md / agent.md）
+├── apps/
+│   ├── web/              # @relaydock/web (React 19 + Vite + Tailwind v4 + Rive)
+│   └── server/           # @relaydock/server (Hono/Fastify + Adapter Hub)
+├── packages/
+│   └── protocol/         # @relaydock/protocol (共享 TS 类型与状态机映射)
+└── package.json          # pnpm workspace 根配置</code></pre>
+  <div class="timeline" style="margin-top:14px;">
+    <div class="slot">
+      <time>Phase 1</time>
+      <div class="slot-desc">搭建 UI 骨架与 <code>MockAdapter</code>，跑通 SSE 实时流、机器人占位动画与三栏详情页 <code>layoutId</code> 转场。</div>
+    </div>
+    <div class="slot">
+      <time>Phase 2</time>
+      <div class="slot-desc">接通 1–2 个真实执行端（Claude Code / OpenCode CLI 或 Local Ollama），完成真实日志与 Diff 抓取。</div>
+    </div>
+    <div class="slot">
+      <time>Phase 3</time>
+      <div class="slot-desc">上线资源配额条、成本核算、<code>steer</code> 实时纠偏与 SQLite 事件持久化回放。</div>
+    </div>
+    <div class="slot">
+      <time>Phase 4</time>
+      <div class="slot-desc">可选：封装 Tauri 桌面壳，补齐系统托盘、任务完成通知与全局唤起快捷键。</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>关键工程注意点</h2>
+  <ul class="check">
+    <li>
+      <span class="check-box" aria-hidden="true"></span>
+      <div class="check-main">
+        <span class="check-title">日志虚拟滚动与 SSE 批处理节流</span>
+        <span class="check-sub">日志流使用 <code>@tanstack/react-virtual</code>（或 <code>xterm.js</code>）控制 DOM 规模；前端将 SSE 事件按 100–250ms 窗口批量 merge 进状态树，避免高频 Token 触发渲染抖动。</span>
+      </div>
+    </li>
+    <li>
+      <span class="check-box" aria-hidden="true"></span>
+      <div class="check-main">
+        <span class="check-title">基于 Last-Event-ID 的优雅断线重连</span>
+        <span class="check-sub">后端维护环形事件缓冲（或 SQLite 序号游标）；断线重连携带 <code>Last-Event-ID</code> 时自动补发遗漏增量，游标过期则提示前端全量刷新 <code>/api/overview</code>。</span>
+      </div>
+    </li>
+    <li>
+      <span class="check-box" aria-hidden="true"></span>
+      <div class="check-main">
+        <span class="check-title">密钥与凭证严格后端隔离</span>
+        <span class="check-sub">所有 Provider API Key 仅存放在后端 <code>.env</code> 或系统钥匙串，严禁下发浏览器或写入前端环境变量，客户端仅通过本地/受保护 Hub 端点发起指令。</span>
+      </div>
+    </li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>
