@@ -154,3 +154,43 @@ git status --porcelain
 - grep 检查 apps、packages 源码及测试的 any、TS 检查绕过、禁用 lint、Monaco，包声明中的 Monaco，应用内重复协议类型与状态映射、服务端 shell 拼接，Web 源码、测试、配置及构建产物中的凭证字面量与 VITE 密钥变量。各组均 0 命中。运行版 Web 未含服务端令牌变量，冒烟令牌未出现在服务输出或 API 数据中。
 - 使用本机已有的 Chromium 161 和 Playwright，在独立预览上用 Mock 种子和 Antigravity fixture 检查总览、详情、配额和设置。1280px 总览与详情均为三列，390px 均为单列。页面实际滚动宽度分别为 1280 和 390，检测的卡片、标题和主要面板没有横向溢出或卡片重叠。六种 SVG 状态的颜色变量和运行中的动画均验证，筛选和派发可选 Antigravity，设置有六个开关。机器检查不替代小莲的设计复核。
 - 使用 agy 的 `--no-server` 和 OpenCode 的 `--standalone` 避免接入共享后台。暂停、停止、超时、Steer 和异常由 fixture 验证，未为这些操作追加真实模型调用。Codex 真实结果沿用 2a，本轮仅做回归。没有真实计费、持久化或强沙箱。启用 CLI 的服务应只处理可信测试任务，设置访问令牌并限制账号权限。下一步由小莲复核两个宽度的视觉效果。
+
+## 继续追问 Turn MVP 与最小落盘（2026-12-31，Oracle）
+
+**结论**　[Follow-up Job Card](docs/followup-job-card.md) 9 项通过。一次真实 OpenCode 派发、两次追问全部 completed。第二次追问前重启独立后端，恢复同一任务、会话、文件和 8,326 tokens，最终 9,002 tokens。真实冒烟没有遇到 429 或上游过载，没有重试。分支 `feat/followup-turns`，基线 `4ce03a6`，未合并 main、未开 PR、未改仓库设置、未添加 license。
+
+### 逐项验收
+
+| Done Check | 结果与证据 |
+| --- | --- |
+| 1 · 终态可追问 | 通过。三个 CLI 共用按任务保留的会话和独立工作区。真实 completed 续跑见下表。OpenCode fixture 在同一任务依次得到 failed、stopped、completed，最后日志为 Revised。Codex fixture 验证运行中追问等本轮完成再 resume。Mock 和三种 CLI 的待审任务均可直接发送修订意见。 |
+| 2 · Turn 模型与用量 | 通过。`packages/protocol` 定义 TaskTurn 和待跑指令。`task.state` 传递当前轮与待跑消息，步骤、工具和日志带 turnIndex，服务端和前端共用投影生成详情 `turns[]`。卡片显示 Turn N。重复的 OpenCode step_finish 和重复的 Antigravity result 都只计一次。真实三轮的详情合计、任务 metrics、配额一致。 |
+| 3 · 详情页输入 | 通过。jsdom 覆盖运行、完成、失败、停止四种指定 placeholder、Queue / Follow up、失败保留草稿及成功清除。Chromium 手机端实际输入、刷新后找回草稿。390 × 844 视口下输入区 fixed，底边实测 844px，带 safe-area-inset-bottom。1280px 桌面右栏保留 static 布局。 |
+| 4 · Timeline 和累计 Diff | 通过。两种宽度实测两轮 details.open 都是 [false, true]。轮头含指令摘要与状态，可展开查看步骤。All / T1 / T2 可切换日志、工具和已上报的用量。Git 保留初始树和最近树，三种 CLI 的恢复测试均验证覆盖同一文件时单次删除 1 行、累计删除 0 行。真实追加 3 次后累计 +3 / −0。 |
+| 5 · 排队、合并和取消 | 通过。单槽 fixture 中两任务分别排 #1 和 #2，撤销第一项后第二项前移为 #1。a、b、c 删掉 b 后实际文件为 `a\nc\n`，只执行一轮，过期取消请求返回 409。两次首轮和一次追问共计 105 tokens。浏览器实测满槽下合并两条、删除一条、Cancel 剩余一条，历史仍为 2 轮。 |
+| 6 · 任务和 session 落盘 | 通过。`RELAYDOCK_DATA_DIR` 默认 `~/.local/share/relaydock`。每任务 JSON 同目录临时文件写入、刷新、原子替换。真实快照权限 0600，4,552 字节。Codex thread、Antigravity conversation、OpenCode session 三组 fixture 分别重启两次，合计仍为 40、28、70 tokens。测试覆盖中断任务、队列暂停、Mock 审批恢复、禁用 CLI、工作区删除、会话失效及黄条 Session expired，输入保持可编辑，New task with summary 能带目标和结果另开任务。 |
+| 7 · 回归与红线 | 通过。原 33 项保留，按新契约更新两处终态拒绝断言和 Mock 等待节奏。新增 11 项，44/44 通过，0 失败、0 跳过。四项 pnpm 命令退出码和 grep 范围见下。限流与过载测试只用本地 fixture。 |
+| 8 · 真实冒烟 | 通过。OpenCode 使用独立 XDG 目录、standalone 模式和免费模型。T1 只写 alpha，T2 从会话记住 cedar，T3 重启后追加 omega。三轮均核对任务 ID、私有 session ID 一致、工作区、磁盘内容、Git、SSE 及 token 合计。 |
+| 9 · 文档与推送 | 通过。README 更新了交互、队列、API、持久化、恢复与安全边界。实现及文档分步提交 `af77bf6`、`4b3cdbb`、`f67454f`、`b06eae4`、`043565a`、`da8c9d5`。追加本章前，远端分支和本地 HEAD 均为 `da8c9d56e9aaaa05223695be9f93801259533aae`，工作区干净。含本章的最终 SHA 与状态见交付消息。 |
+
+### 真实 OpenCode 记录
+
+使用 `$HOME/.opencode/bin/opencode` 和 `opencode/deepseek-v4.1-flash-free`。通过 4199 独立 preview 代理访问 8799，启动前后均验证未授权 overview 返回 401。临时访问令牌只给验收进程使用。任务 ID 为 `t_d0434d7a-34f0-4071-b61b-b80a25a27541`。临时文件路径为 `/tmp/relaydock-turns.fBCr7Gze/real/workspaces/t_d0434d7a-34f0-4071-b61b-b80a25a27541/turns.txt`，系统清理临时目录后可能失效。报告省略私有会话标识。
+
+| 轮次与实际 prompt | HTTP 与状态 | 文件读回、工具与耗时 | 本轮输入 + 输出，任务累计 |
+| --- | --- | --- | --- |
+| T1 · In the current directory only, create turns.txt containing exactly alpha and a newline. Remember the word cedar for later, do not write it yet. Reply OK. | dispatch 201，running → completed | `alpha\n`，6 字节，write ok，5,231 ms | 7,645 + 58 = 7,703，累计 7,703 |
+| T2 · Append the word I asked you to remember as line two of the same file, with a newline. Change nothing else. Reply OK. | steer 200，running → completed | `alpha\ncedar\n`，12 字节，edit ok，3,686 ms | 543 + 80 = 623，累计 8,326 |
+| T3 · Append omega as line three of the same file, with a newline. Change nothing else. Reply OK. | 重启后 steer 200，running → completed | `alpha\ncedar\nomega\n`，18 字节，edit ok，3,944 ms | 591 + 85 = 676，累计 9,002 |
+
+- 8799 后端 PID 从 1213744 变为 1213916，4199 代理保持 1213743。重启前后共用私有数据目录、工作区和 OpenCode 环境。首次启动有 6 个种子，重启后恢复为 7 个任务，原任务 completed，两轮元数据逐项相同，文件仍为 12 字节。恢复时 8,188 输入 + 138 输出 = 8,326。T3 后 8,779 输入 + 223 输出 = 9,002，与 provider usedTokens 一致。三轮各 1 条日志、1 次成功工具调用，T2、T3 步骤均为 Resume OpenCode。
+- 每轮新增 +1 / −0，累计分别 +1、+2、+3。三次 Last-Event-ID 补发的游标尾号分别 108 → 109、163 → 164、109 → 110，均捕获 task.state、task.step、task.log、task.tool、task.diff、metrics.snapshot。重启后旧游标收到 reset。服务输出和接口返回未出现临时令牌，详情及补发事件未出现私有 session ID。
+- 独立 curl Mock 冒烟另测任务 `t_5e940ef8-b955-40af-98d4-7d3cbd35b880`。dispatch 入队，pause 后 paused=true，追问 pending=1，resume 恢复 running，stop 后 stopped，再追问排 #1。携带过期 since 和有效 Last-Event-ID，补发 108 → 109。
+
+### 回归、视觉及剩余边界
+
+- Node 26.15.1、pnpm 12.31.0。仓库实跑 `pnpm typecheck`、`pnpm lint`、`pnpm test`，退出码依次为 0、0、0。为保护演示 dist，在独立源码副本使用同一锁文件 `pnpm install --offline --frozen-lockfile`，实跑 `pnpm build` 退出码 0。浏览器和真实冒烟均使用该构建。每次命令的 PATH 均包含 `$HOME/.opencode/bin`。
+- 六组 rg 均 0 命中。检查 apps、packages 源码、测试及包声明中的 any、TS 绕过、禁用 ESLint、Monaco，应用内重复协议类型或机器人映射，服务端 shell 拼接，Web 源码、测试、Vite 配置和产物中的密钥字面量及 VITE 密钥变量，Web 运行路径中的后端令牌变量和直连执行器。
+- Playwright 与 Chromium 161.0.8219.4 实测总览和两轮详情。1280px 两页均三列、滚动宽度 1280px，390px 两页均单列、滚动宽度 390px。卡片和主面板无重叠，标题、按钮与轮头无横向溢出。六种 SVG 的颜色变量与活动动画均通过检查。以上为浏览器自动测量，未做真机软键盘或人工设计复核。
+- 仅启动并关闭临时 8799 / 4199 实例。演示 8787 和 4173 的监听 PID 始终分别为 1202040 和 1200840。未对 cloudflared、Alma 或 sing-box 执行操作。
+- 适用单机、单写入进程。JSON 是私有明文，需保护数据目录、工作区和 CLI 自身会话。重启不会自动执行命令，运行中的任务转 stopped，队列暂停等待恢复。高频状态按秒刷盘，异常断电可能丢失最后一个窗口。超时按轮计算。真实冒烟只使用 OpenCode，其他两路由 fixture 验证。本期不含按轮 Diff、多用户、完整事件回放或真实计费。
