@@ -28,7 +28,7 @@ window.HTMLElement.prototype.scrollTo = function (options) {
 }
 
 test('overview and route panels render data from the same adapter, including all six SVGs', async t => {
-  const { store } = createApp()
+  const { store } = createApp(undefined, {})
   const overview = store.overview()
   const task = overview.tasks[0]!
   const detail = store.detail(task.id)!
@@ -57,7 +57,7 @@ test('overview and route panels render data from the same adapter, including all
 })
 
 test('virtual rows stay bounded at full log capacity', async t => {
-  const { app, store, tick } = createApp()
+  const { app, store, tick } = createApp(undefined, {})
   const id = store.overview().tasks.find(task => task.status === 'running')!.id
   for (let i = 0; i < 1000; i++) {
     if (i % 100 === 0) await app.request('/api/tasks/' + id + '/steer', {

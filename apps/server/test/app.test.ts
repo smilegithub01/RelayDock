@@ -6,7 +6,7 @@ import type { AgentEvent, HubSettings, TaskCardState, TaskDetail } from '@relayd
 import { createApp } from '../src/app.js'
 
 function setup(capacity?: number) {
-  const hub = createApp(capacity)
+  const hub = createApp(capacity, {})
   const request = (path: string, data?: unknown) => hub.app.request('/api/' + path,
     data ? { method: 'POST', body: JSON.stringify(data), headers: { 'Content-Type': 'application/json' } } : {})
   const dispatch = () => request('tasks/dispatch', { prompt: 'Test', provider: 'mock', taskType: 'coding' })
@@ -134,4 +134,21 @@ test('token gate covers reads, writes and SSE before body validation; query is S
     assert.equal(response.status, 200)
     assert.match(await response.text(), /event: reset/)
   }
+})
+
+test('credentials pasted in prompts or steer cannot enter cards or the event stream', async () => {
+  const token = randomUUID()
+  const { app, store } = createApp(undefined, { RELAYDOCK_TOKEN: token })
+  const start = store.cursor
+  for (const [path, data] of [
+    ['dispatch', { provider: 'mock', taskType: 'general', prompt: 'Run ' + token }],
+    ['t_106/steer', { instruction: 'Use ' + token }]
+  ] as const) {
+    const result = await app.request('/api/tasks/' + path, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: JSON.stringify(data)
+    })
+    assert.equal(result.status, 400)
+    assert.ok(!(await result.text()).includes(token))
+  }
+  assert.equal(store.cursor, start)
 })

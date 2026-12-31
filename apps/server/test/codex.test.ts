@@ -1,11 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { statSync } from 'node:fs'
 import type { AgentEvent, TaskCardState, TaskType } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { constants, existsSync, statSync } from 'node:fs'
+import { access, mkdtemp, readFile, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -14,10 +13,13 @@ import { CodexProcess } from '../src/codexProcess.js'
 import { childEnvironment, CodexWorkspace } from '../src/codexWorkspace.js'
 
 async function setupEnv(t: TestContext) {
+  const fixtures = join(import.meta.dirname, 'fixtures')
+  // Never fall through to a globally installed CLI if the fixture loses its mode.
+  await access(join(fixtures, 'codex'), constants.X_OK)
   const root = await mkdtemp(join(tmpdir(), 'relaydock-'))
   t.after(() => rm(root, { recursive: true }))
   return {
-    PATH: join(import.meta.dirname, 'fixtures') + ':' + process.env.PATH,
+    PATH: fixtures + ':' + process.env.PATH,
     RELAYDOCK_TOKEN: randomUUID(), RELAYDOCK_WORKSPACE_ROOT: root,
     RELAYDOCK_CODEX: '1'
   }
@@ -200,4 +202,32 @@ test('CLI is opt-in; dispatch defaults to MockAdapter', async t => {
   tick()
   assert.equal(detail(id).task.executor, 'mock')
   assert.equal(detail(id).task.status, 'running')
+})
+
+test('default limit reserves two slots and cancelled queued work never starts', async t => {
+  const { dispatch, detail, action, path } = await hub(t)
+  const first = await dispatch('wait')
+  const second = await dispatch('wait')
+  const cancelled = await dispatch('cancelled')
+  const last = await dispatch('last')
+  assert.equal(detail(cancelled).task.status, 'queued')
+  assert.equal(detail(last).task.status, 'queued')
+  await action(cancelled, 'stop')
+  await until(() => existsSync(path(first, 'heartbeat')) && existsSync(path(second, 'heartbeat')))
+  await action(first, 'stop')
+  await until(() => detail(last).task.status === 'completed')
+  assert.equal(detail(cancelled).task.status, 'stopped')
+  assert.equal(existsSync(path(cancelled, '.git')), false)
+  await action(second, 'stop')
+})
+
+test('missing CLI fails the task without leaking the parent environment or hanging the queue', async t => {
+  const bin = await mkdtemp(join(tmpdir(), 'relaydock-bin-'))
+  t.after(() => rm(bin, { recursive: true }))
+  await symlink('/usr/bin/git', join(bin, 'git'))
+  const { dispatch, detail } = await hub(t, { PATH: bin, RELAYDOCK_CODEX_MAX: '1' })
+  const first = await dispatch('missing')
+  const second = await dispatch('missing')
+  await until(() => [first, second].every(id => detail(id).task.status === 'failed'))
+  assert.equal(detail(first).logs.at(-1)?.line, 'Unable to start Codex')
 })

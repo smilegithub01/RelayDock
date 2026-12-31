@@ -29,8 +29,9 @@ function choice<T extends string>(list: readonly T[], value: unknown): value is 
   return list.some(item => item === value)
 }
 
-function command(value: unknown) {
+function command(value: unknown, token?: string) {
   if (typeof value !== 'string' || !value.trim() || value.length > 2000) invalid('Enter 1–2000 characters')
+  if (token && value.includes(token)) invalid('Remove the access token from the instruction')
   return value.trim()
 }
 
@@ -101,7 +102,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     if (!store.overview().resources.providerQuotas[provider].online)
       throw new HTTPException(409, { message: 'Provider is disabled' })
     const taskId = `t_${randomUUID()}`
-    await registry.resolve(provider).dispatch({ provider, taskType, prompt: command(prompt), taskId })
+    await registry.resolve(provider).dispatch({ provider, taskType, prompt: command(prompt, token), taskId })
     return c.json(detail(taskId).task, 201)
   })
   app.post('/api/tasks/:id/action', async c => {
@@ -114,7 +115,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return c.json(detail(task.id).task)
   })
   app.post('/api/tasks/:id/steer', async c => {
-    const instruction = command((await body(c)).instruction)
+    const instruction = command((await body(c)).instruction, token)
     const { task } = detail(c.req.param('id'))
     if (!availableActions(task).length) throw new HTTPException(409, { message: 'Task already closed' })
     const { global, providerQuotas } = store.overview().resources
