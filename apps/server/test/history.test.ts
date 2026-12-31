@@ -144,3 +144,33 @@ test('all CLI fixtures resume the original ID in place, or require a replacement
   assert.deepEqual(publicHub.store.overview().tasks, [])
   publicHub.shutdown()
 })
+
+test('missing sources are quiet and the default page never embeds transcript bodies', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'rd-pages-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const token = randomUUID()
+  const headers = { Authorization: 'Bearer ' + token }
+  async function list(offset: number) {
+    const { app } = createApp(undefined, { HOME: root, RELAYDOCK_TOKEN: token })
+    const res = await app.request('/api/history?offset=' + offset, { headers })
+    return await res.json() as HistoryPage
+  }
+  const empty = await list(0)
+  assert.equal(empty.total, 0)
+  assert.deepEqual(empty.skipped, { codex: 0, opencode: 0, antigravity: 0 })
+  const folder = join(root, '.codex/sessions/nested')
+  await mkdir(folder, { recursive: true })
+  for (let i = 0; i < 61; i++) {
+    const records = [
+      { type: 'session_meta', payload: { id: 'thread-' + i } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ text: 'Question ' + i }] } },
+      { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ text: 'Private body' }] } }
+    ]
+    await writeFile(join(folder, i + '.jsonl'), records.map(e => JSON.stringify(e)).join('\n'))
+  }
+  const start = await list(0)
+  assert.equal(start.total, 61)
+  assert.equal(start.items.length, 15)
+  assert.doesNotMatch(JSON.stringify(start), /Private body|thread-/)
+  assert.equal((await list(60)).items.length, 1)
+})

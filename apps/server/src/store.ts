@@ -31,7 +31,7 @@ export class EventStore {
       const task = event.payload
       const prev = this.details.get(task.id)
       this.details.set(task.id, prev ? updateDetail(prev, event) : {
-        cursor: event.id, task, turns: projectTurns([], task), steps: [], logs: [], history: [], tools: [], diffs: []
+        cursor: event.id, task, turns: projectTurns([], task), steps: [], logs: [], history: [], tools: [], diffs: [], blocks: [], turnDiffs: []
       })
     } else {
       const prev = this.details.get(event.taskId)

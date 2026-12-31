@@ -124,6 +124,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
     Dispatch is paused. <Link to="/settings" className="underline">Enable a provider in Settings</Link>
   </p>
   function submit() {
+    if (!provider) return
     void run(async () => {
       const prefix = prompt.trimStart().split(/\s+/, 1)[0]!.toLowerCase()
       const mention = providers.find(key => prefix === '@' + key)
@@ -133,7 +134,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
       setSending(text)
       setError('')
       try {
-        const task = await api.dispatch({ provider: mention ?? provider!, taskType, prompt: text })
+        const task = await api.dispatch({ provider: mention ?? provider, taskType, prompt: text })
         void navigate('/tasks/' + task.id)
       } catch (error) {
         setError(error instanceof Error ? error.message : 'Dispatch failed')
@@ -144,22 +145,23 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   return <div className="dispatch-wrap">
     {sending && <Outgoing prompt={sending} error={error} retry={submit}/>}
     <form className="dispatch panel" onSubmit={e => { e.preventDefault(); submit() }}>
-    <div className="row gap-3 grow">
-      <Terminal size={19} color="var(--accent)"/>
-      <input id="dispatch" value={prompt} onChange={e => { setSending(''); setPrompt(e.target.value) }} placeholder="Describe a task…" aria-label="Task prompt"
-        required maxLength={2000} disabled={busy}/>
-    </div>
-    <div className="row gap-2 flex-wrap">
-      <Select label="Dispatch provider" value={provider} options={choices} onChange={setProvider}>
-        {key => providerNames[key] + (resources.mode === 'real' ? ' CLI' : ' · Demo')}
-      </Select>
-      <Select label="Task type" value={taskType} options={taskTypes} onChange={setTaskType}>{key => typeNames[key]}</Select>
-      <button className="primary ml-auto" disabled={busy || !prompt.trim()}>
-        Dispatch <kbd>↵</kbd><ArrowUp size={15}/>
-      </button>
-    </div>
-    {message && <span className="feedback" role="status">{message}</span>}
-  </form></div>
+      <div className="row gap-3 grow">
+        <Terminal size={19} color="var(--accent)"/>
+        <input id="dispatch" value={prompt} onChange={e => { setSending(''); setPrompt(e.target.value) }} placeholder="Describe a task…" aria-label="Task prompt"
+          required maxLength={2000} disabled={busy}/>
+      </div>
+      <div className="row gap-2 flex-wrap">
+        <Select label="Dispatch provider" value={provider} options={choices} onChange={setProvider}>
+          {key => providerNames[key] + (resources.mode === 'real' ? ' CLI' : ' · Demo')}
+        </Select>
+        <Select label="Task type" value={taskType} options={taskTypes} onChange={setTaskType}>{key => typeNames[key]}</Select>
+        <button className="primary ml-auto" disabled={busy || !prompt.trim()}>
+          Dispatch <kbd>↵</kbd><ArrowUp size={15}/>
+        </button>
+      </div>
+      {message && <span className="feedback" role="status">{message}</span>}
+    </form>
+  </div>
 }
 
 export function Overview({ overview }: { overview: Snapshot }) {

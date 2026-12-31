@@ -120,7 +120,7 @@ button.dismiss, button.dismiss:enabled:hover { position: fixed; inset: 0; width:
 .markdown a { color: var(--sky); text-decoration: underline; }
 .markdown blockquote { color: var(--muted); border-left: 2px solid var(--line); padding-left: 12px; }
 .markdown :not(pre) > code { background: #1e1e24; font-size: 13px; padding: 2px 4px; border-radius: 4px; }
-.markdown .raw { white-space: pre-wrap; }
+.raw { white-space: pre-wrap; }
 .raw-toggle { opacity: .65; }
 .table-scroll, .code-card pre { overflow-x: auto; white-space: pre; }
 .markdown table { white-space: nowrap; font-size: 14px; }

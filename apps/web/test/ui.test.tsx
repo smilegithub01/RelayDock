@@ -350,3 +350,21 @@ test('tool runs group only adjacent successful calls, keep errors open and separ
   assert.equal(container.querySelectorAll('.markdown').length, 1)
   assert.ok(!container.querySelector('.cursor'))
 })
+
+test('long transcripts mount one segment initially and reveal earlier turns on demand', async t => {
+  const { store } = createApp(undefined, {})
+  const task = store.overview().tasks.find(t => t.status === 'completed')!
+  const detail = store.detail(task.id)!
+  detail.turns = Array.from({ length: 150 }, (_, i) => ({ ...task.turn, prompt: 'Question ' + (i + 1), index: i + 1 }))
+  detail.task = { ...task, turn: detail.turns[149]! }
+  detail.blocks = detail.turns.map(turn => ({ kind: 'reply', turnIndex: turn.index, id: String(turn.index), text: 'Answer' }))
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter><Detail task={detail.task} now={task.updatedAt} detail={detail}/></MemoryRouter>))
+  assert.equal(container.querySelectorAll('.bubble').length, 20)
+  assert.equal(container.querySelector('.bubble')?.textContent, 'Question 131')
+  await act(() => container.querySelector<HTMLButtonElement>('.older')!.click())
+  assert.equal(container.querySelectorAll('.bubble').length, 40)
+  assert.equal(container.querySelector('.bubble')?.textContent, 'Question 111')
+})
