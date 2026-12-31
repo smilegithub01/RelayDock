@@ -12,7 +12,7 @@ export function childEnvironment(env: NodeJS.ProcessEnv) {
     !key.startsWith('RELAYDOCK_') && !key.startsWith('GIT_')))
 }
 
-export class CodexWorkspace {
+export class CliWorkspace {
   readonly cwd: string
   private tree?: string
 
@@ -22,7 +22,7 @@ export class CodexWorkspace {
   }
 
   private async git(signal: AbortSignal, ...args: string[]) {
-    // Keep a private index for snapshots. Leave Codex's staged changes untouched.
+    // Keep a private index for snapshots. Leave the CLI's staged changes untouched.
     const { stdout } = await execute('git', args, {
       cwd: this.cwd, signal, maxBuffer: 4 * 1024 * 1024,
       env: { ...this.env, GIT_INDEX_FILE: join(this.cwd, '.git', 'relaydock-index') }

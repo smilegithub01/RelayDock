@@ -2,6 +2,30 @@ import { spawn } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
+import type { CliProvider, ToolCallRecord } from '@relaydock/protocol'
+
+// Each driver translates its own wire format. Only the adapter emits protocol events.
+export interface CliUpdate {
+  session?: string
+  log?: string
+  tool?: Pick<ToolCallRecord, 'id' | 'name' | 'status' | 'durationMs'> & { input?: string; output?: string }
+  usage?: { input: unknown; output: unknown }
+  completed?: boolean
+  failure?: string
+  diagnostic?: string
+}
+
+export interface CliDriver {
+  provider: CliProvider
+  name: string
+  command: string
+  turn(prompt: string, session?: string, model?: string): {
+    args: string[]
+    stdin?: string
+    read(event: Record<string, unknown>): CliUpdate | undefined
+  }
+}
+
 type Control = 'SIGSTOP' | 'SIGCONT' | 'SIGKILL'
 
 function signalProcess(pid: number, signal: Control) {
@@ -11,7 +35,7 @@ function signalProcess(pid: number, signal: Control) {
   }
 }
 
-// Codex tools may start their own process groups. On Linux include children
+// CLI tools may start their own process groups. On Linux include children
 // forked by worker threads as well as the detached CLI's process group.
 function signalTree(pid: number, signal: Control) {
   if (signal !== 'SIGCONT') signalProcess(-pid, 'SIGSTOP')
@@ -42,7 +66,7 @@ function signalTree(pid: number, signal: Control) {
 function parseEvent(line: string): Record<string, unknown> | undefined {
   try {
     const value: unknown = JSON.parse(line)
-    if (isObject(value) && typeof value.type === 'string') return value
+    if (isObject(value)) return value
   } catch { /* Ignore non-JSON diagnostics and partial final lines. */ }
 }
 
@@ -52,18 +76,20 @@ export function isObject(value: unknown): value is Record<string, unknown> {
 
 const rateLimited = /(?<![.\d])\b429\b|too many requests/i
 
-export class CodexProcess {
+export class CliProcess {
+  constructor(private driver: CliDriver, private model?: string) {}
+
   private pid?: number
 
   control(signal: Control) {
     if (this.pid) signalTree(this.pid, signal)
   }
 
-  async run(cwd: string, env: NodeJS.ProcessEnv, prompt: string, thread: string | undefined,
-    onEvent: (event: Record<string, unknown>) => void) {
-    const flags = ['--json', '--dangerously-bypass-approvals-and-sandbox', '--']
-    const args = thread ? ['exec', 'resume', ...flags, thread, '-'] : ['exec', ...flags, '-']
-    const child = spawn('codex', args, { cwd, env, detached: true, stdio: 'pipe', shell: false })
+  async run(cwd: string, env: NodeJS.ProcessEnv, prompt: string, session: string | undefined,
+    onUpdate: (update: CliUpdate) => void) {
+    const { command, name, turn } = this.driver
+    const { args, stdin, read } = turn(prompt, session, this.model)
+    const child = spawn(command, args, { cwd, env, detached: true, stdio: 'pipe', shell: false })
     this.pid = child.pid
     const lines = createInterface({ input: child.stdout })
     let diagnostics = ''
@@ -77,17 +103,16 @@ export class CodexProcess {
     }
     lines.on('line', (line: string) => {
       const event = parseEvent(line)
-      if (!event) return
-      if (event.type === 'turn.completed') completed = true
-      if (event.type === 'item.completed' && isObject(event.item) && event.item.type === 'error' &&
-          typeof event.item.message === 'string' && rateLimited.test(event.item.message)) return limit()
-      if (event.type === 'error' || event.type === 'turn.failed') {
-        const message = isObject(event.error) ? event.error.message : event.message
-        if (typeof message === 'string' && rateLimited.test(message)) return limit()
-        if (event.type === 'turn.failed') failure = 'Codex turn failed'
-        if (typeof message === 'string') diagnostics = (diagnostics + '\n' + message).slice(-4096)
+      if (!event || failure) return
+      const update = read(event)
+      if (!update) return
+      if (update.diagnostic) {
+        if (rateLimited.test(update.diagnostic)) return limit()
+        diagnostics = (diagnostics + '\n' + update.diagnostic).slice(-4096)
       }
-      onEvent(event)
+      if (update.failure) failure = update.failure
+      if (update.completed !== undefined) completed = update.completed
+      onUpdate(update)
     })
     child.stderr.setEncoding('utf8').on('data', (text: string) => {
       const combined = diagnostics + text
@@ -96,13 +121,13 @@ export class CodexProcess {
     })
     // A failed spawn or early exit can close the pipe before the write completes.
     child.stdin.on('error', () => {})
-    child.stdin.end(prompt)
+    child.stdin.end(stdin)
     return new Promise<string | undefined>(resolve => {
-      child.on('error', () => { failure = 'Unable to start Codex' })
+      child.on('error', () => { failure = 'Unable to start ' + name })
       child.on('close', (code, signal) => {
         this.pid = undefined
-        if (!failure && code !== 0) failure = 'Codex exited ' + (signal ?? code)
-        if (!failure && !completed) failure = 'Missing turn.completed'
+        if (!failure && code !== 0) failure = name + ' exited ' + (signal ?? code)
+        if (!failure && !completed) failure = name + ' did not report completion'
         resolve(failure ? [failure, diagnostics.trim()].filter(Boolean).join('\n') : undefined)
       })
     })
