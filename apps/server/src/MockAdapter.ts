@@ -148,9 +148,10 @@ export class MockAdapter implements AgentAdapter {
       payload: {
         id: `${run.card.id}-${step}`, name, status,
         inputPreview: step === 3 ? 'pnpm test' : run.file,
-        outputPreview: status === 'ok' ? (step === 3 ? 'Checks passed' : 'Processed 1 file') :
-          status === 'error' ? 'Cancelled' : undefined,
-        durationMs: status === 'running' ? undefined : 120 * step + run.ticks * 10
+        ...(status !== 'running' && {
+          outputPreview: status === 'error' ? 'Cancelled' : step === 3 ? 'Checks passed' : 'Processed 1 file',
+          durationMs: 120 * step + run.ticks * 10
+        })
       }
     })
   }

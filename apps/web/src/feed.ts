@@ -1,0 +1,126 @@
+import { eventNames, logLimit, updateDetail } from '@relaydock/protocol'
+import type {
+  ActionInput, AgentEvent, DispatchInput, HubSettings, LogSnapshot, Overview,
+  SteerInput, TaskCardState, TaskDetail
+} from '@relaydock/protocol'
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
+
+async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch('/api/' + path, options)
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw new ApiError(body.error || response.statusText, response.status)
+  }
+  return response.json()
+}
+
+function post<T>(path: string, data: DispatchInput | ActionInput | SteerInput | HubSettings) {
+  return request<T>(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+  })
+}
+
+export const api = {
+  dispatch: (input: DispatchInput) => post<TaskCardState>('tasks/dispatch', input),
+  act: (id: string, input: ActionInput) => post<TaskCardState>(`tasks/${id}/action`, input),
+  steer: (id: string, input: SteerInput) => post<TaskCardState>(`tasks/${id}/steer`, input),
+  configure: (input: HubSettings) => post<Overview>('settings', input),
+}
+
+export type Connection = 'Connecting' | 'Live' | 'Reconnecting' | 'Offline'
+export interface Feed {
+  overview: Overview
+  detail?: TaskDetail
+  globalLogs?: LogSnapshot
+}
+
+function sequence(cursor: string) { return Number(cursor.split(':')[1]) }
+
+export function mergeBatch(feed: Feed, events: AgentEvent[]): Feed {
+  let { detail, globalLogs } = feed
+  let { tasks, resources, cursor } = feed.overview
+  const cards = new Map(tasks.map(task => [task.id, task]))
+  const logs = []
+  for (const event of events) {
+    cursor = event.id
+    if (event.type === 'task.state') {
+      const task = event.payload
+      if (!cards.has(task.id)) tasks = [task, ...tasks]
+      cards.set(task.id, task)
+    } else if (event.type === 'metrics.snapshot') {
+      resources = event.payload
+      for (const [id, metrics] of Object.entries(resources.taskMetrics)) {
+        const task = cards.get(id)
+        if (task) cards.set(id, { ...task, metrics })
+      }
+    }
+    // The on-demand snapshot may already include events newer than the overview.
+    if (detail && sequence(event.id) > sequence(detail.cursor)) detail = updateDetail(detail, event)
+    if (globalLogs && event.type === 'task.log' && sequence(event.id) > sequence(globalLogs.cursor)) logs.push(event)
+  }
+  if (globalLogs && logs.length) globalLogs = { cursor, logs: [...globalLogs.logs, ...logs].slice(-logLimit) }
+  if (detail && sequence(cursor) > sequence(detail.cursor)) detail = { ...detail, cursor }
+  return { overview: { tasks: tasks.map(task => cards.get(task.id)!), resources, cursor }, detail, globalLogs }
+}
+
+export const batchMs = 160
+
+// Keep a single EventSource per route. Only request the full detail/log window when needed.
+export function connect(scope: string, publish: (feed: Feed) => void, status: (state: Connection) => void) {
+  const controller = new AbortController()
+  const { signal } = controller
+  let source: EventSource | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  function close() {
+    source?.close()
+    clearTimeout(retry)
+    clearTimeout(timer)
+    timer = undefined
+  }
+
+  async function bootstrap() {
+    close()
+    status('Connecting')
+    try {
+      const overview = await request<Overview>('overview', { signal })
+      let feed: Feed = { overview }
+      if (scope === 'logs') feed.globalLogs = await request<LogSnapshot>('logs', { signal })
+      if (scope.startsWith('tasks/')) {
+        try { feed.detail = await request<TaskDetail>(scope, { signal }) }
+        catch (err) { if (!(err instanceof ApiError && err.status === 404)) throw err }
+      }
+      if (signal.aborted) return
+      publish(feed)
+      const stream = new EventSource('/api/events/stream?since=' + encodeURIComponent(overview.cursor))
+      source = stream
+      stream.onopen = () => status('Live')
+      stream.onerror = () => {
+        status('Reconnecting')
+        if (stream.readyState === EventSource.CLOSED) retry = setTimeout(bootstrap, 2000)
+      }
+      stream.addEventListener('reset', bootstrap)
+      const pending: AgentEvent[] = []
+      const receive = (message: MessageEvent<string>) => {
+        pending.push(JSON.parse(message.data))
+        timer ??= setTimeout(() => {
+          timer = undefined
+          feed = mergeBatch(feed, pending.splice(0))
+          publish(feed)
+        }, batchMs)
+      }
+      for (const name of eventNames) stream.addEventListener(name, receive)
+    } catch {
+      if (!signal.aborted) {
+        status('Offline')
+        retry = setTimeout(bootstrap, 2000)
+      }
+    }
+  }
+  void bootstrap()
+  return () => { controller.abort(); close() }
+}

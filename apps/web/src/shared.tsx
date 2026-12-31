@@ -1,0 +1,83 @@
+import { useState } from 'react'
+import { Box, ChevronDown } from 'lucide-react'
+import type { ReactNode, CSSProperties } from 'react'
+import type { AgentProvider, TaskCardState, TaskStatus, TaskType } from '@relaydock/protocol'
+import { resolveBotState } from '@relaydock/protocol'
+
+export const providerNames: Record<AgentProvider, string> = {
+  claude_code: 'Claude Code', opencode: 'OpenCode', codex: 'Codex', ollama: 'Local Ollama', mock: 'Mock'
+}
+export const typeNames: Record<TaskType, string> = {
+  coding: 'Coding', streaming_doc: 'Documentation', building: 'Build',
+  review: 'Review', audit: 'Audit', general: 'General'
+}
+export const statusNames: Record<TaskStatus, string> = {
+  queued: 'Queued', completed: 'Completed', running: 'Running', streaming: 'Streaming',
+  building: 'Building', needs_review: 'Needs review', failed: 'Failed', stopped: 'Stopped'
+}
+
+export const money = (value: number) => '$' + value.toFixed(2)
+export const compact = (value: number) => Intl.NumberFormat('en', {
+  notation: 'compact', maximumFractionDigits: 1
+}).format(value)
+export const time = (date: string) => new Date(date).toLocaleTimeString('en-GB')
+export const botKey = (task: TaskCardState) => resolveBotState(task.taskType, task.status)
+export const taskLabel = (task: TaskCardState) => task.paused ? 'Paused' : statusNames[task.status]
+
+export function ProviderIcon({ provider }: { provider: AgentProvider }) {
+  if (provider === 'mock') return <Box size={17} color="var(--muted)" />
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    {provider === 'claude_code' && <g stroke="#ec9266" strokeWidth="2.5" strokeLinecap="round">
+      {Array.from({ length: 12 }, (_, i) =>
+        <path key={i} d={i % 2 ? 'M12 12V3.5' : 'M12 12V1.5'} transform={`rotate(${i * 30} 12 12)`} />)}
+    </g>}
+    {provider === 'opencode' && <path fill="#d4c2ff" fillRule="evenodd" d="M3 2H21V22H3ZM8 7V17H16V7Z"/>}
+    {provider === 'codex' && <g stroke="#7db7ff" strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round">
+      <path d="m12 2 9 5v10l-9 5-9-5V7Z"/><path d="m8 9 3 3-3 3m5 0h3"/>
+    </g>}
+    {provider === 'ollama' && <g stroke="#d3d7e1" strokeWidth="1.7" strokeLinecap="round">
+      <path d="M6 10Q2 0 6 2L10 8H14L18 2Q22 0 18 10Q23 20 12 22Q1 20 6 10Z"/>
+      <path d="M9 13h.2m5.6 0h.2M10 18q2-4 4 0"/>
+    </g>}
+  </svg>
+}
+
+export function Status({ task }: { task: TaskCardState }) {
+  return <span className="badge" data-bot={botKey(task)}><i className="dot"/>{taskLabel(task)}</span>
+}
+
+export function Progress({ percent, color }: { percent: number; color?: string }) {
+  return <div className="meter" aria-hidden="true">
+    <div style={{ width: Math.min(100, Math.max(0, percent)) + '%', background: color }}/>
+  </div>
+}
+
+export function Select<T extends string>({ label, value, options, onChange, children, style }: {
+  label: string; value: T; options: readonly T[]; onChange: (key: T) => void
+  children: (key: T) => string; style?: CSSProperties
+}) {
+  return <label className="select" style={style}>
+    <select aria-label={label} value={value} onChange={e => onChange(e.target.value as T)}>
+      {options.map(key => <option key={key} value={key}>{children(key)}</option>)}
+    </select>
+    <ChevronDown size={13}/>
+  </label>
+}
+
+export function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <section className={'panel ' + className}>{children}</section>
+}
+
+export function useCommand() {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  async function run(operation: () => Promise<string>) {
+    if (busy) return
+    setBusy(true)
+    setMessage('')
+    try { setMessage(await operation()) }
+    catch (error) { setMessage(error instanceof Error ? error.message : 'Command failed') }
+    finally { setBusy(false) }
+  }
+  return { busy, message, run }
+}
