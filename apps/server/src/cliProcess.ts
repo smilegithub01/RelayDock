@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-
 import type { CliProvider, ToolCallRecord } from '@relaydock/protocol'
 
 // Each driver translates its own wire format. Only the adapter emits protocol events.
@@ -72,6 +71,12 @@ function parseEvent(line: string): Record<string, unknown> | undefined {
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function preview(value: unknown): string | undefined {
+  if (typeof value === 'string') return value
+  if (value == null) return
+  try { return JSON.stringify(value) } catch { return }
 }
 
 const rateLimited = /(?<![.\d])\b429\b|too many requests/i

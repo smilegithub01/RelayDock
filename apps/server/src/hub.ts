@@ -1,6 +1,8 @@
 import type { AgentEvent, HubSettings } from '@relaydock/protocol'
 import { AdapterRegistry } from './adapter.js'
 import type { CliAdapter } from './CliAdapter.js'
+import { AntigravityAdapter } from './AntigravityAdapter.js'
+import { OpenCodeAdapter } from './OpenCodeAdapter.js'
 import { CodexAdapter } from './CodexAdapter.js'
 import { MockAdapter } from './MockAdapter.js'
 
@@ -11,6 +13,8 @@ export function createHub(env: NodeJS.ProcessEnv, append: (event: AgentEvent) =>
   const mock = new MockAdapter(activeSlots)
   const refresh = () => mock.snapshot()
   if (env.RELAYDOCK_CODEX === '1') adapters.push(new CodexAdapter(env, refresh))
+  if (env.RELAYDOCK_ANTIGRAVITY === '1') adapters.push(new AntigravityAdapter(env, refresh))
+  if (env.RELAYDOCK_OPENCODE === '1') adapters.push(new OpenCodeAdapter(env, refresh))
   for (const adapter of adapters) registry.register(adapter, append)
 
   // Merge once per update. Capacity is global, each CLI owns its own FIFO and limit.

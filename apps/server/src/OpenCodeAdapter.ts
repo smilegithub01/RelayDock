@@ -1,0 +1,61 @@
+import { CliAdapter } from './CliAdapter.js'
+import { isObject, preview } from './cliProcess.js'
+import type { CliDriver, CliUpdate } from './cliProcess.js'
+
+const openCode: CliDriver = {
+  provider: 'opencode', name: 'OpenCode', command: 'opencode',
+  turn(prompt, session, model) {
+    const args = ['run', '--format', 'json', '--standalone']
+    if (model) args.push('--model', model)
+    if (session) args.push('--session', session)
+    args.push('--', prompt)
+    const counted = new Set<string>()
+    function read(event: Record<string, unknown>): CliUpdate | undefined {
+      if (event.type === 'error') {
+        const error = event.error
+        const data = isObject(error) && isObject(error.data) ? error.data : error
+        const diagnostic = isObject(data) ? preview(data.statusCode === 429 ? 429 : data.message) : preview(data)
+        return { failure: 'OpenCode turn failed', diagnostic }
+      }
+      if (!isObject(event.part)) return
+      const part = event.part
+      const id = event.sessionID ?? part.sessionID
+      const session = typeof id === 'string' ? id : undefined
+      if (event.type === 'step_start') return { session, completed: false }
+      if (event.type === 'text' && typeof part.text === 'string') return { session, log: part.text }
+      if (event.type === 'step_finish') {
+        // Each model request emits one step. A tool call still needs a follow-up step.
+        if (typeof part.id === 'string') {
+          if (counted.has(part.id)) return
+          counted.add(part.id)
+        }
+        const tokens = isObject(part.tokens) ? part.tokens : {}
+        return {
+          session, completed: part.reason === 'stop',
+          usage: { input: tokens.input, output: tokens.output }
+        }
+      }
+      if (event.type !== 'tool_use' || !isObject(part.state)) return
+      const state = part.state
+      const call = part.callID ?? part.id ?? part.partID
+      if (typeof call !== 'string' || typeof part.tool !== 'string') return
+      const status = state.status === 'completed' ? 'ok' : state.status === 'error' ? 'error'
+        : state.status === 'running' || state.status === 'pending' ? 'running' : undefined
+      if (!status) return
+      const time = isObject(state.time) ? state.time : {}
+      const durationMs = typeof time.start === 'number' && typeof time.end === 'number'
+        ? Math.max(0, time.end - time.start) : undefined
+      return { session, tool: {
+        id: call, name: part.tool, status, durationMs,
+        input: preview(state.input), output: preview(state.output ?? state.error)
+      } }
+    }
+    return { args, read }
+  }
+}
+
+export class OpenCodeAdapter extends CliAdapter {
+  constructor(env: NodeJS.ProcessEnv, refresh: () => void) {
+    super(openCode, env, refresh)
+  }
+}
