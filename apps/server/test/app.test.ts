@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { eventNames, providers, resolveBotState } from '@relaydock/protocol'
+import type { AgentEvent, HubSettings, TaskCardState, TaskDetail } from '@relaydock/protocol'
+import { createApp } from '../src/app.js'
+
+function setup(capacity?: number) {
+  const hub = createApp(capacity)
+  const request = (path: string, data?: unknown) => hub.app.request('/api/' + path,
+    data ? { method: 'POST', body: JSON.stringify(data), headers: { 'Content-Type': 'application/json' } } : {})
+  const dispatch = () => request('tasks/dispatch', { prompt: 'Test', provider: 'mock', taskType: 'coding' })
+  return { ...hub, request, dispatch }
+}
+
+test('six bots, provider/status filters and a complete snapshot contract', async () => {
+  const { store, request, tick } = setup()
+  const { tasks, resources } = store.overview()
+  assert.equal(new Set(tasks.map(t => resolveBotState(t.taskType, t.status))).size, 6)
+  const task = tasks.find(t => t.status === 'running')!
+  const filtered = await request(`tasks?provider=${task.provider}&status=running`)
+  assert.deepEqual(await filtered.json(), [task])
+  tick()
+  const detail: TaskDetail = await (await request('tasks/' + task.id)).json()
+  assert.equal(detail.steps.length, task.stepTotal)
+  assert.equal(detail.steps[task.stepCurrent - 1]?.label, task.stepLabel)
+  assert.ok(task.createdAt && detail.tools[0]?.startedAt && resources.global.ramTotalMb)
+  assert.ok(detail.diffs.length && detail.tools.length && detail.history.length)
+  assert.ok(detail.logs.length > detail.task.recentLogs.length)
+  assert.deepEqual(detail.task.recentLogs, detail.logs.slice(-2).map(log => log.line))
+  assert.ok(store.overview().resources.providerQuotas[task.provider].usedTokens > resources.providerQuotas[task.provider].usedTokens)
+})
+
+test('dispatch, pause, resume, steer, review and terminal action guards', async () => {
+  const { request, dispatch, tick, store } = setup()
+  const start = store.cursor
+  const response = await dispatch()
+  assert.equal(response.status, 201)
+  const task: TaskCardState = await response.json()
+  const path = 'tasks/' + task.id
+  const action = (action: string) => request(path + '/action', { action })
+  const current = () => store.detail(task.id)!.task
+  assert.equal(task.status, 'queued')
+  tick()
+  assert.equal(current().status, 'running')
+  await action('pause')
+  for (let i = 0; i < 10; i++) tick()
+  assert.equal(current().paused, true)
+  assert.equal(current().metrics.tok_per_sec, 0)
+  await action('resume')
+  assert.equal(current().status, 'running')
+  assert.equal((await request(path + '/steer', { instruction: 'Change scope' })).status, 200)
+  assert.match(current().recentLogs.at(-1)!, /Change scope/)
+  for (let i = 0; i < 8; i++) tick()
+  assert.equal(current().status, 'needs_review')
+  assert.equal((await action('approve')).status, 200)
+  assert.equal(current().status, 'completed')
+  assert.equal((await action('stop')).status, 409)
+  assert.equal((await request(path + '/steer', { instruction: 'again' })).status, 409)
+  const events: AgentEvent[] = []
+  let next = store.next(start)
+  while (next) { events.push(next); next = store.next(next.id) }
+  assert.deepEqual(new Set(events.map(e => e.type)), new Set(eventNames))
+  assert.equal(events[0]?.type, 'task.state')
+  assert.equal(events.at(-1)?.id, store.cursor)
+})
+
+test('validation, stop, reject and slot and adapter switches', async () => {
+  const { store, tick, request, dispatch } = setup()
+  const review = store.overview().tasks.find(t => t.status === 'needs_review')!
+  await request(`tasks/${review.id}/action`, { action: 'reject' })
+  assert.equal(store.detail(review.id)?.task.status, 'failed')
+  const enabled = Object.fromEntries(providers.map(p => [p, true])) as HubSettings['enabled']
+  const config = { maxSlots: 1, sessionBudgetUsd: 1, enabled }
+  assert.equal((await request('settings', config)).status, 200)
+  const task: TaskCardState = await (await dispatch()).json()
+  tick()
+  assert.equal(store.detail(task.id)?.task.status, 'queued')
+  await request(`tasks/${task.id}/action`, { action: 'stop' })
+  assert.equal(store.detail(task.id)?.task.status, 'stopped')
+  enabled.mock = false
+  await request('settings', config)
+  assert.equal((await dispatch()).status, 409)
+  assert.equal((await request('settings', { ...config, maxSlots: 0 })).status, 400)
+  assert.equal((await request('tasks/dispatch', {})).status, 400)
+  assert.equal((await request('tasks/unknown')).status, 404)
+})
+
+test('SSE header wins over query, replay is exclusive, overflow and restarts signal reset', async () => {
+  const { app, store, tick } = setup(32)
+  const cursor = store.cursor
+  tick()
+  const first = store.next(cursor)!
+  const response = await app.request('/api/events/stream?since=stale', { headers: { 'Last-Event-ID': cursor } })
+  assert.match(response.headers.get('content-type')!, /text\/event-stream/)
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let data = ''
+  while (!data.includes('data:')) data += (await reader.read()).value
+  assert.ok(data.includes('id: ' + first.id))
+  assert.ok(data.includes('event: ' + first.type))
+  assert.ok(data.includes(JSON.stringify(first)))
+  await reader.cancel()
+  for (let i = 0; i < 10; i++) tick()
+  for (const stale of [cursor, setup().store.cursor]) {
+    const reset = await app.request('/api/events/stream', { headers: { 'Last-Event-ID': stale } })
+    assert.match(await reset.text(), /event: reset/)
+  }
+})
