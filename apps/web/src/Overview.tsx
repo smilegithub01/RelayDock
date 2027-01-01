@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, ArrowUp, Boxes, CheckCheck, Cpu, SlidersHorizontal, Terminal, Coins } from 'lucide-react'
+import { ArrowRight, ArrowUp, Boxes, ChartColumn, CheckCheck, Cpu, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes, turnIndex } from '@relaydock/protocol'
@@ -22,7 +22,7 @@ function Resources({ overview }: { overview: Snapshot }) {
       <small>排队 {count('queued')}</small>
     </Panel>
     <Panel className="metric">
-      <div className="row gap-2 muted" title="Asia/Shanghai"><Coins size={16} color="var(--sky)"/>今日用量 · 上海</div>
+      <div className="row gap-2 muted" title="Asia/Shanghai"><ChartColumn size={16} color="var(--sky)"/>今日用量 · 上海</div>
       {total === undefined ? <p className="unavailable">暂无上报</p> : <>
         <div className="metric-value">{total.toLocaleString()} <span>tokens</span></div>
         <small className="row gap-2 flex-wrap"><MetricSummary metrics={today}/></small>
