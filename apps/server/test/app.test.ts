@@ -103,6 +103,57 @@ test('dispatch, pause, resume, steer, review and terminal action guards', async 
   assert.equal(events.at(-1)?.id, store.cursor)
 })
 
+test('wait observes the requested task through a queued follow-up and returns terminal states immediately', async () => {
+  const { request, dispatch, tick, store } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const path = 'tasks/' + id
+  const waiting = request(path + '/wait?timeoutMs=2000')
+  tick()
+  await request(path + '/steer', { instruction: 'Continue' })
+  for (let i = 0; i < 23; i++) tick()
+  const task = store.detail(id)!.task
+  assert.equal(task.turn.index, 2)
+  assert.deepEqual(await (await waiting).json(), { id, status: 'needs_review', updatedAt: task.updatedAt, timedOut: false })
+  assert.equal((await (await request(path + '/wait')).json()).status, 'needs_review')
+  await request(path + '/action', { action: 'approve' })
+  assert.equal((await (await request(path + '/wait')).json()).status, 'completed')
+  const review = store.tasks().find(task => task.status === 'needs_review')!
+  await request('tasks/' + review.id + '/action', { action: 'reject' })
+  assert.equal((await (await request('tasks/' + review.id + '/wait')).json()).status, 'failed')
+})
+
+test('wait validates timeouts and returns the latest nonterminal state without claiming a slot', async () => {
+  const { request, dispatch, tick, store } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const path = 'tasks/' + id + '/wait'
+  assert.equal((await request('tasks/missing/wait')).status, 404)
+  for (const value of ['', '0', '-1', '1.5', '1e3', '600001', 'abc', '1&timeoutMs=2']) {
+    assert.equal((await request(path + '?timeoutMs=' + value)).status, 400)
+  }
+  const waiting = request(path + '?timeoutMs=10')
+  tick()
+  const response = await waiting
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), {
+    id, status: 'running', updatedAt: store.detail(id)!.task.updatedAt, timedOut: true
+  })
+  assert.equal(store.overview().resources.global.activeSlots, 4)
+})
+
+test('aborting a wait leaves the task and other waiters alone', async () => {
+  const { app, dispatch, request, store } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const path = 'tasks/' + id
+  const controller = new AbortController()
+  const aborted = app.request('/api/' + path + '/wait?timeoutMs=600000', { signal: controller.signal })
+  const waiting = request(path + '/wait')
+  controller.abort()
+  assert.equal((await aborted).status, 204)
+  assert.equal(store.detail(id)!.task.status, 'queued')
+  await request(path + '/action', { action: 'stop' })
+  assert.equal((await (await waiting).json()).status, 'stopped')
+})
+
 test('validation, stop, reject and slot and adapter switches', async () => {
   const { store, tick, request, dispatch } = setup()
   const review = store.overview().tasks.find(t => t.status === 'needs_review')!

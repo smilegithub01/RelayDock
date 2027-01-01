@@ -16,6 +16,7 @@ import { redactor } from './redact.js'
 import { historyIndex, exists } from './history/index.js'
 import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
+import { waitForTask } from './taskQueries.js'
 
 function invalid(message: string): never {
   throw new HTTPException(400, { message })
@@ -182,6 +183,15 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   }
 
   app.get('/api/tasks/:id', c => c.json(detail(c.req.param('id'))))
+  app.get('/api/tasks/:id/wait', async c => {
+    const values = c.req.queries('timeoutMs') ?? ['30000']
+    const timeout = values[0]!
+    if (values.length !== 1 || !/^\d+$/.test(timeout) || Number(timeout) < 1 || Number(timeout) > 600000)
+      invalid('timeoutMs must be an integer between 1 and 600000')
+    const { task } = detail(c.req.param('id'))
+    const result = await waitForTask(store, task, Number(timeout), c.req.raw.signal)
+    return result ? c.json(result) : c.body(null, 204)
+  })
   app.post('/api/tasks/dispatch', async c => {
     const { provider, taskType, prompt, cwd, model } = await body(c)
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')

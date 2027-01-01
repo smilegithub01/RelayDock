@@ -98,6 +98,14 @@ export interface TaskCardState {
   updatedAt: string;
 }
 
+export interface TaskWaitResult extends Pick<TaskCardState, 'id' | 'status' | 'updatedAt'> {
+  timedOut: boolean
+}
+
+export function isTerminalStatus(status: TaskStatus) {
+  return ['completed', 'failed', 'stopped', 'needs_review'].includes(status)
+}
+
 export interface HostUsage {
   cpu: number
   memory: number
