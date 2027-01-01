@@ -1,7 +1,7 @@
 import { eventNames, logLimit, updateDetail } from '@relaydock/protocol'
 import type {
   ActionInput, AgentEvent, AgentProvider, DispatchInput, HubSettings, LogSnapshot, ModelCatalog, Overview,
-  SteerInput, TaskCardState, TaskDetail, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult
+  SteerInput, TaskCommandResult, TaskCardState, TaskDetail, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult
 } from '@relaydock/protocol'
 
 export class ApiError extends Error {
@@ -47,7 +47,33 @@ function post<T>(path: string, data: DispatchInput | ActionInput | SteerInput | 
   })
 }
 
+// One instance per composer or card. Retain the key after a lost response, but
+// never reuse it for a changed draft or an independent control.
+export function taskCommands() {
+  let last: { body: string; key: string; until: number } | undefined
+  async function send(path: string, input: DispatchInput | SteerInput | ResumeInput) {
+    const body = JSON.stringify([path, input])
+    if (!last || last.body !== body || Date.now() >= last.until) {
+      // getRandomValues is also available on LAN origins without HTTPS.
+      const key = input.idempotencyKey ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        byte => byte.toString(16).padStart(2, '0')).join('')
+      last = { body, key, until: Infinity }
+    }
+    const attempt = last
+    const result = await post<TaskCommandResult>(path, { ...input, idempotencyKey: attempt.key })
+    // Cover a second click on Rerun even when the first response was very fast.
+    attempt.until = Date.now() + (path === 'tasks/dispatch' ? 500 : 0)
+    return result
+  }
+  return {
+    resume: (id: string, input: ResumeInput) => send('history/' + encodeURIComponent(id) + '/resume', input),
+    dispatch: (input: DispatchInput) => send('tasks/dispatch', { ...input, source: 'window' }),
+    steer: (id: string, input: SteerInput) => send(`tasks/${id}/steer`, input)
+  }
+}
+
 export const api = {
+  ...taskCommands(),
   models: (provider: AgentProvider, signal: AbortSignal) =>
     request<ModelCatalog>('models?provider=' + encodeURIComponent(provider), { signal }),
   visibility: (input: VisibilityInput) => post<VisibilityResult>('visibility', input),
@@ -55,10 +81,7 @@ export const api = {
   historyEnabled: () => Boolean(accessToken()),
   history: (params: URLSearchParams, signal: AbortSignal) => request<HistoryPage>('history?' + params, { signal }),
   transcript: (id: string, signal: AbortSignal) => request<HistoryDetail>('history/' + encodeURIComponent(id), { signal }),
-  resume: (id: string, input: ResumeInput) => post<TaskCardState>('history/' + encodeURIComponent(id) + '/resume', input),
-  dispatch: (input: DispatchInput) => post<TaskCardState>('tasks/dispatch', { ...input, source: 'window' }),
   act: (id: string, input: ActionInput) => post<TaskCardState>(`tasks/${id}/action`, input),
-  steer: (id: string, input: SteerInput) => post<TaskCardState>(`tasks/${id}/steer`, input),
   configure: (input: HubSettings) => post<Overview>('settings', input),
 }
 

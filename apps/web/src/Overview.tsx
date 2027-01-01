@@ -4,7 +4,7 @@ import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
-import { api } from './feed'
+import { api, taskCommands } from './feed'
 import { useDispatchModel } from './useDispatchModel'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
 import { HistoryList } from './History'
@@ -61,6 +61,7 @@ function relativeTime(date: string, now: string) {
 function Card({ task, resources }: { task: TaskCardState; resources: ResourceSnapshot }) {
   const { metrics, status } = task
   const { run, busy, message } = useCommand()
+  const [commands] = useState(taskCommands)
   const review = status === 'needs_review'
   const retry = status === 'failed'
   const closed = status === 'completed' || status === 'stopped'
@@ -92,14 +93,14 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         title={retry && task.sessionIssue ? '无法继续原会话，请进入详情恢复' : undefined}
         className={review || retry || closed ? 'accept' : 'stop'} onClick={() => void run(async () => {
         if (retry) {
-          await api.steer(task.id, { instruction: task.turn.prompt })
+          await commands.steer(task.id, { instruction: task.turn.prompt })
           return ''
         }
         if (closed) {
-          await api.dispatch({ provider: task.provider, model: task.model, prompt: task.title, taskType: task.taskType })
+          await commands.dispatch({ provider: task.provider, model: task.model, prompt: task.title, taskType: task.taskType })
           return 'Dispatched again'
         }
-        if (awaitingFollowUp(task)) await api.steer(task.id, { cancel: task.pending.map(item => item.id) })
+        if (awaitingFollowUp(task)) await commands.steer(task.id, { cancel: task.pending.map(item => item.id) })
         else await api.act(task.id, { action: review ? 'approve' : 'stop' })
         return ''
       })}>{retry ? '重试' : closed ? 'Rerun' : review ? 'Accept' : status === 'queued' ? 'Cancel' : 'Stop'}</button> : <small>Read only</small>}
@@ -149,6 +150,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   const { model, models, select, loading, restoring } = useDispatchModel(provider)
   const [taskType, setTaskType] = useState<TaskType>('coding')
   const { run, busy, message } = useCommand()
+  const [commands] = useState(taskCommands)
   if (!provider) return <p className="panel muted text-center" id="dispatch" tabIndex={-1}>
     Dispatch is paused. <Link to="/settings" className="underline">Enable a provider in Settings</Link>
   </p>
@@ -161,7 +163,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
       setSending(text)
       setError('')
       try {
-        const task = await api.dispatch({ provider, taskType, prompt: text, model: model || undefined })
+        const task = await commands.dispatch({ provider, taskType, prompt: text, model: model || undefined })
         void navigate('/tasks/' + task.id)
       } catch (error) {
         setError(error instanceof Error ? error.message : 'Dispatch failed')

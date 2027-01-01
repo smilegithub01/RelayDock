@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Shell } from '../src/Shell.js'
 import { App } from '../src/App.js'
-import { api } from '../src/feed.js'
+import { api, taskCommands } from '../src/feed.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
@@ -551,4 +551,25 @@ test('title filter composes with provider and status while real KPI scope remain
   assert.equal(container.querySelectorAll('article').length, 0)
   await render('q=AUDIT')
   assert.match(container.querySelector('article')!.textContent, /Audit dependencies/)
+})
+
+test('window dispatch keeps the key through a lost response and rapid clicks, then renews it', async t => {
+  const { app, store } = createApp(undefined, {})
+  const count = store.tasks().length
+  const keys: string[] = []
+  t.mock.method(globalThis, 'fetch', async (path: string, init: RequestInit) => {
+    keys.push(JSON.parse(String(init.body)).idempotencyKey)
+    const response = await app.request(path, init)
+    if (keys.length === 1) throw new Error('Lost response')
+    return response
+  })
+  const commands = taskCommands()
+  const send = (prompt = 'Test') => commands.dispatch({ provider: 'mock', taskType: 'general', prompt })
+  await assert.rejects(send(), /Lost response/)
+  assert.equal((await send()).deduplicated, true)
+  assert.equal((await send()).deduplicated, true)
+  assert.equal(store.tasks().length, count + 1)
+  assert.ok(keys[0] && keys.every(key => key === keys[0]))
+  assert.equal((await send('Different')).deduplicated, undefined)
+  assert.notEqual(keys[3], keys[0])
 })
