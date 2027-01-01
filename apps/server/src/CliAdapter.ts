@@ -77,6 +77,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.provider = driver.provider
     this.id = this.provider + '-cli'
     const prefix = 'RELAYDOCK_' + this.provider.toUpperCase()
+    this.driver = { ...driver, command: env[prefix + '_BIN'] ?? driver.command }
     this.model = env[prefix + '_MODEL']
     this.root = resolve(env.RELAYDOCK_WORKSPACE_ROOT || resolve(homedir(), 'work/relaydock-workspaces'))
     this.snapshots = resolve(env.RELAYDOCK_DATA_DIR || this.root, 'snapshots')

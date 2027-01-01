@@ -553,3 +553,18 @@ test('archive keeps CLI snapshots, provider totals and daily usage through resta
   assert.equal((await post('visibility', { scope, action: 'undo', operation: hidden.operation })).status, 200)
   assert.equal(restart().overview().tasks[0]?.id, id)
 })
+
+test('an absolute CLI override runs the selected executable outside PATH', async t => {
+  const { root, dispatch, until, restart } = await setup(t, ['opencode'])
+  const bin = join(root, 'custom executable')
+  await symlink(join(import.meta.dirname, 'fixtures', 'opencode'), bin)
+  // Only Git and Node are available by name, so the default command cannot satisfy this test.
+  const path = join(root, 'bin')
+  await mkdir(path)
+  await symlink(process.execPath, join(path, 'node'))
+  await symlink(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), join(path, 'git'))
+  restart({ PATH: path, RELAYDOCK_OPENCODE_BIN: bin })
+  const id = await dispatch('opencode', 'chosen')
+  const result = await until(id, detail => detail.task.status === 'completed')
+  assert.equal(result.diffs[0]?.filePath, 'sample.txt')
+})

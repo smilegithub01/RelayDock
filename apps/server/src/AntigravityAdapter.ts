@@ -1,9 +1,10 @@
+import { commands } from './config.js'
 import { CliAdapter } from './CliAdapter.js'
 import { diagnostic, isObject, preview } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
 
 const antigravity: CliDriver = {
-  provider: 'antigravity', name: 'Antigravity', command: 'agy',
+  provider: 'antigravity', name: 'Antigravity', command: commands.antigravity,
   turn(prompt, session, model) {
     const args = ['--print', prompt, '--output-format', 'stream-json', '--dangerously-skip-permissions', '--no-server']
     if (model) args.push('--model', model)
