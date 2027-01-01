@@ -32,6 +32,7 @@ export function changePending(card: TaskCardState, input: SteerInput) {
 }
 
 export function startFollowUp(card: TaskCardState) {
+  delete card.interrupted
   card.turn = pendingTurn(card)
   card.pending = []
   card.stepCurrent = 0

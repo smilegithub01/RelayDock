@@ -616,6 +616,8 @@ test('restart never auto-executes queued work and restores mock review turns', a
   assert.equal(live.detail('t_106'), undefined)
   assert.ok(live.logSnapshot().logs.every(event => event.taskId === active || event.taskId === queued))
   assert.equal(detail(active).task.status, 'stopped')
+  assert.equal(detail(active).task.interrupted?.reason, 'server_shutdown')
+  assert.ok(Date.parse(detail(active).task.interrupted!.at))
   assert.equal(detail(queued).task.paused, true)
   assert.equal(existsSync(join(root, queued)), false)
   await action(queued, 'resume')

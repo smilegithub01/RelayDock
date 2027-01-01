@@ -431,6 +431,10 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   shutdown() {
     this.enabled = false
-    for (const job of this.active) this.terminate(job, 'stopped', 'Server shutdown')
+    for (const job of this.active) {
+      if (job.abort.signal.aborted) continue
+      job.card.interrupted = { reason: 'server_shutdown', at: now() }
+      this.terminate(job, 'stopped', 'Server shutdown')
+    }
   }
 }

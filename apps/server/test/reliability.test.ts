@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -77,4 +77,56 @@ test('invalid keys and rejected operations do not reserve keys or create events'
   assert.equal(f.hub.store.cursor, cursor)
   const result = await f.post('t_106/steer', { instruction: 'edit', idempotencyKey })
   assert.equal((await result.json()).pending.length, 1)
+})
+
+test('private, rotating snapshots recover the newest valid generation and repair the primary', async t => {
+  const f = await fixture(t)
+  const { id } = await (await f.dispatch('example')).json()
+  const path = join(f.directory, id + '.json')
+  for (const instruction of ['first', 'second', 'third'])
+    await f.post(id + '/steer', { instruction, idempotencyKey: instruction })
+  const files = await readdir(f.directory)
+  assert.deepEqual(files.sort(), [id + '.json', id + '.json.bak', id + '.json.bak.1'])
+  for (const name of files) assert.equal((await stat(join(f.directory, name))).mode & 0o777, 0o600)
+  const warnings: string[] = []
+  t.mock.method(console, 'warn', (message: string) => warnings.push(message))
+  await writeFile(path, '{"private prompt":')
+  f.restart()
+  assert.equal(f.hub.store.detail(id)?.task.pending.length, 2)
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).detail.task.pending.length, 2)
+  assert.match(warnings[0]!, /Recovered .*\.json from .*\.json\.bak /)
+  assert.doesNotMatch(warnings[0]!, /private prompt/)
+  assert.equal((await f.dispatch('example')).status, 200)
+  await rm(path)
+  await writeFile(path + '.bak', '{"version":2,"detail":{}}')
+  f.restart()
+  assert.equal(f.hub.store.detail(id)?.task.pending.length, 1)
+  assert.match(warnings[1]!, /\.bak\.1 /)
+})
+
+test('active work is durably interrupted once, while operator stops remain distinct', async t => {
+  const f = await fixture(t)
+  const { id } = await (await f.dispatch('crash')).json()
+  f.hub.tick()
+  assert.equal(f.hub.store.detail(id)?.task.status, 'running')
+  f.restart()
+  const detail = () => f.hub.store.detail(id)!
+  const { task, steps, tools } = detail()
+  assert.equal(task.status, 'stopped')
+  assert.deepEqual(task.interrupted, { reason: 'server_restart', at: task.updatedAt })
+  assert.equal(task.turn.finishedAt, task.updatedAt)
+  assert.equal(steps[0]?.status, 'failed')
+  assert.equal(tools[0]?.status, 'error')
+  f.restart()
+  assert.deepEqual(detail().task.interrupted, task.interrupted)
+  const report = await f.hub.app.request('/api/tasks/' + id + '/report')
+  assert.deepEqual((await report.json()).interrupted, task.interrupted)
+  await f.post(id + '/steer', { instruction: 'resume' })
+  f.hub.tick()
+  assert.equal(detail().task.status, 'running')
+  assert.equal(detail().task.interrupted, undefined)
+  await f.post(id + '/action', { action: 'stop' })
+  f.restart()
+  assert.equal(detail().task.status, 'stopped')
+  assert.equal(detail().task.interrupted, undefined)
 })
