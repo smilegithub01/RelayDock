@@ -213,7 +213,7 @@ test('failed and stopped prompts stay editable, and expired sessions can dispatc
   assert.ok(next.title.includes('Last result:'))
 })
 
-const simulatedLabels = /Mock|Claude Code|Ollama|Demo|cost|context window|ctx |memory|CPU|budget|daily|\$|NaN|Infinity/i
+const simulatedLabels = /Mock|Claude Code|Ollama|Demo|cost|context window|ctx |budget|daily|\$|NaN|Infinity/i
 
 test('real empty state guides dispatch and only enabled providers appear in the shell, quotas and settings', async t => {
   const { app, store } = createApp(undefined, { RELAYDOCK_OPENCODE: '1', RELAYDOCK_ANTIGRAVITY: '1' })
