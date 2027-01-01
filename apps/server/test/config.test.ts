@@ -51,6 +51,28 @@ test('env overrides individual config fields including false and bin paths', t =
   assert.equal(sources.RELAYDOCK_OPENCODE_BIN, 'env')
 })
 
+test('explicit model lists override discovery unless opted in, with field-level env precedence', t => {
+  const { root, write } = fixture(t)
+  write({ executors: {
+    opencode: { defaultModel: 'vendor/default', models: ['vendor/first', 'vendor/next#high'] },
+    codex: { models: ['fallback'], discoverModels: true }
+  } })
+  const { env, sources } = loadConfig({}, root)
+  assert.equal(env.RELAYDOCK_OPENCODE_MODEL, 'vendor/default')
+  assert.equal(env.RELAYDOCK_OPENCODE_MODELS, 'vendor/first,vendor/next#high')
+  assert.equal(sources.RELAYDOCK_OPENCODE_MODEL, 'config')
+  assert.equal(env.RELAYDOCK_OPENCODE_DISCOVER_MODELS, '0')
+  assert.equal(env.RELAYDOCK_CODEX_DISCOVER_MODELS, '1')
+  assert.equal(env.RELAYDOCK_ANTIGRAVITY_DISCOVER_MODELS, '1')
+  const override = loadConfig({
+    RELAYDOCK_OPENCODE_MODEL: 'new', RELAYDOCK_OPENCODE_MODELS: 'x,y', RELAYDOCK_CODEX_DISCOVER_MODELS: '0'
+  }, root)
+  assert.equal(override.env.RELAYDOCK_OPENCODE_MODEL, 'new')
+  assert.equal(override.env.RELAYDOCK_OPENCODE_MODELS, 'x,y')
+  assert.equal(override.sources.RELAYDOCK_OPENCODE_MODELS, 'env')
+  assert.equal(override.env.RELAYDOCK_CODEX_DISCOVER_MODELS, '0')
+})
+
 test('configuration errors identify the invalid field and fix without exposing secrets or JSON fragments', t => {
   const { root, path, write } = fixture(t)
   const load = () => loadConfig({}, root)
@@ -61,6 +83,10 @@ test('configuration errors identify the invalid field and fix without exposing s
     [{ workspaceRoot: 'work' }, /workspaceRoot = "work".*absolute/],
     [{ executors: { codex: { enabled: 1 } } }, /executors.codex.enabled = 1.*true or false/],
     [{ executors: { opencode: { bin: 'opencode' } } }, /executors.opencode.bin = "opencode".*absolute/],
+    [{ executors: { opencode: { defaultModel: '--help' } } }, /opencode.defaultModel.*model ID/],
+    [{ executors: { codex: { models: ['valid', 'bad id'] } } }, /codex.models.*array/],
+    [{ executors: { codex: { models: 'wrong' } } }, /codex.models.*array/],
+    [{ executors: { codex: { discoverModels: 1 } } }, /codex.discoverModels.*true or false/],
     [{ executors: { unknown: {} } }, /executors.unknown.*Allowed fields/]
   ] as const) {
     write(config)
@@ -72,6 +98,8 @@ test('configuration errors identify the invalid field and fix without exposing s
   writeFileSync(path, secret + ' {')
   assert.throws(load, /invalid JSON/)
   write({})
+  assert.throws(() => loadConfig({ RELAYDOCK_CODEX_MODEL: 'bad;id' }, root), /CODEX_MODEL.*model ID/)
+  assert.throws(() => loadConfig({ RELAYDOCK_CODEX_MODELS: 'id, ' }, root), /CODEX_MODELS.*comma/)
   assert.throws(() => loadConfig({ RELAYDOCK_ANTIGRAVITY: 'yes' }, root), /ANTIGRAVITY = "yes".*enable/)
   assert.throws(() => loadConfig({ RELAYDOCK_CODEX_BIN: 'codex' }, root), /CODEX_BIN = "codex".*absolute/)
   assert.throws(() => loadConfig({ RELAYDOCK_PORT: 'x' }, root), /PORT = "x".*65535/)
