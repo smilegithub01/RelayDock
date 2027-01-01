@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { lstatSync } from 'node:fs'
+import { lstatSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -18,9 +18,9 @@ export class CliWorkspace {
   private tree?: string
   private initial?: string
 
-  constructor(private root: string, taskId: string, private env: NodeJS.ProcessEnv) {
+  constructor(private root: string, taskId: string, private env: NodeJS.ProcessEnv, private external?: string) {
     if (!/^[\w-]+$/.test(taskId)) throw new Error('Invalid task directory')
-    this.cwd = join(root, taskId)
+    this.cwd = external ?? join(root, taskId)
   }
 
   get baseline() { return this.tree }
@@ -35,6 +35,7 @@ export class CliWorkspace {
   }
 
   available() {
+    if (this.external) return statSync(this.cwd, { throwIfNoEntry: false })?.isDirectory()
     return lstatSync(this.cwd, { throwIfNoEntry: false })?.isDirectory() &&
       lstatSync(join(this.cwd, '.git'), { throwIfNoEntry: false })?.isDirectory()
   }
@@ -49,6 +50,7 @@ export class CliWorkspace {
   }
 
   async init(signal: AbortSignal) {
+    if (this.external) throw new Error('Cannot initialize an imported workspace')
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     await mkdir(this.cwd, { mode: 0o700 })
     await this.git(signal, 'init', '-q')
@@ -57,6 +59,8 @@ export class CliWorkspace {
   }
 
   async changes(signal: AbortSignal): Promise<DiffHunk[]> {
+    // Never create a Git index, stage, or snapshot a user's existing project.
+    if (this.external) return []
     if (!this.tree || !this.initial) throw new Error('Missing workspace baseline')
     await this.git(signal, 'add', '-A', '--', '.')
     const next = (await this.git(signal, 'write-tree')).trim()

@@ -203,3 +203,23 @@ test('mock review queues under load, cancellation restores review and a revision
   assert.equal(detail().logs.at(-1)?.turnIndex, 2)
   assert.ok(detail().turns[0]?.finishedAt && detail().turns[1]?.startedAt)
 })
+
+test('conversation snapshots preserve tool positions, separate replies from logs and retain per-turn patches', async () => {
+  const { store, dispatch, tick, request } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const snapshots = []
+  for (let i = 0; i < 12; i++) {
+    tick()
+    const tail = store.detail(id)!.blocks?.at(-1)
+    if (tail?.kind === 'reply') snapshots.push(tail.text)
+  }
+  assert.equal(new Set(snapshots).size, 4)
+  const detail = store.detail(id)!
+  assert.deepEqual(detail.blocks?.map(block => block.kind), ['tool', 'tool', 'tool', 'reply'])
+  assert.deepEqual(detail.tools.map(tool => tool.status), ['ok', 'ok', 'ok'])
+  assert.ok(!JSON.stringify(detail.blocks).includes('Queued'))
+  await request('tasks/' + id + '/steer', { instruction: 'Revise' })
+  for (let i = 0; i < 12; i++) tick()
+  assert.deepEqual(store.detail(id)?.turnDiffs?.map(d => d.turnIndex), [1, 2])
+  assert.deepEqual(store.detail(id)?.blocks?.filter(b => b.kind === 'reply').map(b => b.turnIndex), [1, 2])
+})

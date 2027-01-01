@@ -57,6 +57,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         this.move(run, step)
         this.tool(run, 'ok', 1)
         if (step >= 2) this.diff(run)
+        this.reply(run, scripts[taskType][0]!)
         this.log(run, step === 4 ? 'Waiting for review' : step === 5 ? 'All checks passed' : 'Workspace loaded')
       }
     }
@@ -108,6 +109,12 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     run.card.recentLogs = [...run.card.recentLogs, line].slice(-2)
     this.emit({ type: 'task.log', taskId: run.card.id, turnIndex: run.card.turn.index, line, stream })
     this.state(run)
+  }
+
+  private reply({ card }: Run, text: string) {
+    this.emit({ type: 'task.reply', taskId: card.id, payload: {
+      kind: 'reply', id: String(card.stepCurrent), turnIndex: card.turn.index, text
+    } })
   }
 
   private move(run: Run, index: number) {
@@ -185,6 +192,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       run.ticks++
       if (run.ticks >= run.interval) {
         this.tool(run, 'ok')
+        if (card.stepCurrent === 3) this.reply(run, '**Checks passed.** The changes are ready for review.')
         if (card.stepCurrent === 3 && card.pending.length) {
           this.move(run, 5)
           card.status = 'queued'
@@ -193,6 +201,9 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         } else this.move(run, card.stepCurrent + 1)
       } else {
         const script = scripts[card.taskType]
+        if (card.stepCurrent === 3 && run.ticks <= 3) {
+          this.reply(run, ['**Checks', '**Checks passed.**', '**Checks passed.** The changes are ready'][run.ticks - 1]!)
+        }
         this.log(run, `${script[run.ticks % script.length]} · ${run.ticks}/${run.interval}`)
       }
     }
