@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
-import { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -38,8 +38,8 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
   const post = (path: string, data: unknown) => server.app.request('/api/' + path, {
     method: 'POST', body: JSON.stringify(data), headers: { Authorization: 'Bearer ' + env.RELAYDOCK_TOKEN }
   })
-  async function dispatch(provider: CliProvider, prompt: string, taskType: TaskType = 'coding') {
-    const response = await post('tasks/dispatch', { provider, prompt, taskType })
+  async function dispatch(provider: CliProvider, prompt: string, taskType: TaskType = 'coding', cwd?: string) {
+    const response = await post('tasks/dispatch', { provider, prompt, taskType, cwd })
     assert.equal(response.status, 201)
     const task: TaskCardState = await response.json()
     assert.equal(task.executor, provider)
@@ -60,6 +60,69 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
   const resources = () => server.store.overview().resources
   return { root, post, dispatch, action, detail, until, tick: () => server.tick(), restart, resources, secret: env.FIXTURE_API_KEY! }
 }
+
+test('dispatch rejects invalid cwd before creating a CLI task or snapshot', async t => {
+  const { root, restart, post } = await setup(t, ['opencode'], true)
+  const store = restart()
+  const cursor = store.cursor
+  for (const cwd of ['.', '', join(root, 'missing'), import.meta.filename, null, 42, [], root + '\0']) {
+    const response = await post('tasks/dispatch', { provider: 'opencode', prompt: 'Test', taskType: 'coding', cwd })
+    assert.equal(response.status, 400)
+    assert.match((await response.json()).error, /cwd/)
+  }
+  assert.equal(store.cursor, cursor)
+  assert.deepEqual(store.tasks(), [])
+  assert.deepEqual(await readdir(join(root, 'state')), [])
+})
+
+test('external dispatch pins the real cwd across follow-ups and restart, and never recreates it', async t => {
+  const { root, restart, dispatch, post, detail, until } = await setup(t, ['opencode'], true)
+  const cwd = join(root, 'existing project')
+  const link = join(root, 'link')
+  await mkdir(cwd)
+  await symlink(cwd, link)
+  restart({ FIXTURE_CWD: cwd })
+  const id = await dispatch('opencode', 'first', 'coding', link)
+  const completed = () => until(id, data => data.task.status === 'completed')
+  const steer = (instruction: string) => post('tasks/' + id + '/steer', { instruction })
+  const first = await completed()
+  assert.deepEqual(first.diffs, [])
+  assert.ok(!JSON.stringify(first).includes(root))
+  assert.deepEqual(await readdir(cwd), ['sample.txt'])
+  const { cli } = JSON.parse(await readFile(join(root, 'state', id + '.json'), 'utf8'))
+  assert.equal(cli.cwd, cwd)
+  await rm(link)
+  for (const instruction of ['second', 'after restart']) {
+    if (instruction === 'after restart') restart({ FIXTURE_CWD: cwd })
+    assert.equal((await steer(instruction)).status, 200)
+    await completed()
+    assert.equal(await readFile(join(cwd, 'sample.txt'), 'utf8'), instruction + '\n')
+  }
+  await rm(cwd, { recursive: true })
+  assert.equal((await steer('missing')).status, 409)
+  assert.equal(detail(id).task.sessionIssue, 'workspace_missing')
+  restart()
+  assert.equal(detail(id).task.sessionIssue, 'workspace_missing')
+  assert.equal((await steer('missing')).status, 409)
+  assert.ok(!existsSync(cwd) && !existsSync(join(root, id)))
+})
+
+test('a queued external dispatch cannot start in a replacement workspace after restart', async t => {
+  const { root, dispatch, restart, action, detail, until } = await setup(t, ['opencode'], true)
+  const cwd = join(root, 'temporary')
+  await mkdir(cwd)
+  const active = await dispatch('opencode', 'wait')
+  await until(active, data => data.tools.length === 1)
+  const id = await dispatch('opencode', 'queued', 'coding', cwd)
+  assert.equal(detail(id).task.status, 'queued')
+  await rm(cwd, { recursive: true })
+  restart()
+  assert.equal(detail(id).task.sessionIssue, 'workspace_missing')
+  await action(id, 'resume')
+  await until(id, data => data.task.status === 'failed')
+  assert.equal(detail(id).task.sessionIssue, 'workspace_missing')
+  assert.ok(!existsSync(cwd) && !existsSync(join(root, id)))
+})
 
 for (const [provider, tool, input, output] of [
   ['antigravity', 'write_file', 11, 3], ['opencode', 'write', 30, 5]

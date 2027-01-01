@@ -171,6 +171,7 @@ export interface DispatchInput {
   provider: AgentProvider
   prompt: string
   taskType: TaskType
+  cwd?: string
 }
 export type SteerInput = { instruction: string } | { cancel: string[] }
 export interface ActionInput { action: TaskAction }

@@ -18,7 +18,7 @@ export class CliWorkspace {
   private tree?: string
   private initial?: string
 
-  constructor(private root: string, taskId: string, private env: NodeJS.ProcessEnv, private external?: string) {
+  constructor(private root: string, taskId: string, private env: NodeJS.ProcessEnv, readonly external?: string) {
     if (!/^[\w-]+$/.test(taskId)) throw new Error('Invalid task directory')
     this.cwd = external ?? join(root, taskId)
   }
@@ -35,7 +35,10 @@ export class CliWorkspace {
   }
 
   available() {
-    if (this.external) return statSync(this.cwd, { throwIfNoEntry: false })?.isDirectory()
+    if (this.external) {
+      try { return statSync(this.cwd).isDirectory() }
+      catch { return false }
+    }
     return lstatSync(this.cwd, { throwIfNoEntry: false })?.isDirectory() &&
       lstatSync(join(this.cwd, '.git'), { throwIfNoEntry: false })?.isDirectory()
   }
@@ -50,7 +53,7 @@ export class CliWorkspace {
   }
 
   async init(signal: AbortSignal) {
-    if (this.external) throw new Error('Cannot initialize an imported workspace')
+    if (this.external) throw new Error('Cannot initialize an external workspace')
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     await mkdir(this.cwd, { mode: 0o700 })
     await this.git(signal, 'init', '-q')

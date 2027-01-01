@@ -8,6 +8,7 @@ import { setStatus } from './turns.js'
 // Private adapter state never goes into the event ring or an HTTP snapshot.
 export interface CliCheckpoint {
   cwd: string
+  external?: boolean
   tree?: string
   initialTree?: string
   session?: string
