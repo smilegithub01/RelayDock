@@ -66,6 +66,7 @@ export async function doctor(config: ReturnType<typeof loadConfig>, print = cons
     const listSource = source === 'configured' ? sources[key + '_MODELS'] : source
     print(redact(`     ${name} default model: ${defaultModel ?? 'CLI default'} [${sources[key + '_MODEL']}] · models: ${models.length} [${listSource}]`))
   }
+  print(`     Stuck threshold ${env.RELAYDOCK_STUCK_THRESHOLD_MS} ms [${sources.RELAYDOCK_STUCK_THRESHOLD_MS}]`)
   for (const key of ['RELAYDOCK_PORT', 'RELAYDOCK_WEB_PORT']) {
     const ok = await available(Number(env[key]))
     report(ok, `${key} ${env[key]} [${sources[key]}] ${ok ? 'free' : 'unavailable'}`, 'Select a free loopback port.')

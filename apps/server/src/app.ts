@@ -98,13 +98,15 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return value
   }
 
-  async function once(c: Context, value: unknown, status: 200 | 201, operation: (id: string) => Promise<void>) {
+  async function once(c: Context, value: unknown, kind: 'dispatch' | 'steer' | 'resume',
+    operation: (id: string) => Promise<void>) {
     const key = identifier(value, 'idempotencyKey')
-    const id = status === 201 ? 't_' + randomUUID() : c.req.param('id')!
-    const result = key ? await submit(c.req.path + '|' + key, id, operation) : await operation(id)
+    const target = c.req.param('id') ?? ''
+    const id = kind === 'steer' ? target : 't_' + randomUUID()
+    const result = key ? await submit(kind + ':' + target + '|' + key, id, operation) : await operation(id)
     flush()
     const { task } = detail(result?.id ?? id)
-    return result?.deduplicated ? c.json({ ...task, deduplicated: true }) : c.json(task, status)
+    return result?.deduplicated ? c.json({ ...task, deduplicated: true }) : c.json(task, kind === 'steer' ? 200 : 201)
   }
 
   const history = token ? historyIndex(env, visibility) : undefined
@@ -147,7 +149,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     })
     app.post('/api/history/:id/resume', async c => {
       const input = await body(c)
-      return once(c, input.idempotencyKey, 201, async id => {
+      return once(c, input.idempotencyKey, 'resume', async id => {
         const instruction = command(input.instruction, token)
         const { doc, workspaceMissing } = await load(c.req.param('id'))
         const cli = cliFor(doc.provider)
@@ -227,7 +229,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     if (jobCardPath !== undefined && (typeof jobCardPath !== 'string' || jobCardPath.length > 4096 ||
         !isAbsolute(jobCardPath) || /\p{Cc}/u.test(jobCardPath) || redact(jobCardPath) !== jobCardPath))
       invalid('jobCardPath must be an absolute path of at most 4096 characters')
-    return once(c, input.idempotencyKey, 201, async taskId => {
+    return once(c, input.idempotencyKey, 'dispatch', async taskId => {
       const directory = await workingDirectory(cwd)
       const adapter = registry.resolve(provider)
       if (!adapter || !store.overview().resources.enabled[provider])
@@ -250,7 +252,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   })
   app.post('/api/tasks/:id/steer', async c => {
     const input = await body(c)
-    return once(c, input.idempotencyKey, 200, async id => {
+    return once(c, input.idempotencyKey, 'steer', async id => {
       const { instruction, cancel } = input
       const { task } = detail(id)
       const adapter = executor(task.id)

@@ -105,6 +105,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
     tick() {
       if (mock) mock.tick()
       else refresh()
+      requests.sweep()
       store.checkActivity()
       flush()
     },
