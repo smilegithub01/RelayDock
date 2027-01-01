@@ -6,7 +6,12 @@ export function setStatus(card: TaskCardState, status: TaskStatus) {
   const now = new Date().toISOString()
   card.status = status
   card.turn = { ...card.turn, status }
-  if (status !== 'queued') card.turn.startedAt ??= now
+  // A merged follow-up counts once, when it actually starts. Neither a
+  // cancelled queue entry nor resuming the same paused turn adds a start.
+  if (status !== 'queued' && status !== 'stopped' && !card.turn.startedAt) {
+    card.turn.startedAt = now
+    card.observedTurns++
+  }
   if (['completed', 'failed', 'stopped'].includes(status)) card.turn.finishedAt ??= now
 }
 

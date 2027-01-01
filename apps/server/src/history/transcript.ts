@@ -96,7 +96,8 @@ export class Transcript {
     const first = this.turns[0]!
     return {
       task: {
-        suspectedStuck: false, id, provider: this.provider, executor: this.provider, source: 'unknown', title: first.prompt.slice(0, 120),
+        observedTurns: 0, suspectedStuck: false,
+        id, provider: this.provider, executor: this.provider, source: 'unknown', title: first.prompt.slice(0, 120),
         turn, pending: [], taskType: 'general', status: turn.status, createdAt: first.startedAt,
         updatedAt: this.updatedAt!, metrics: {}, stepCurrent: 0, stepTotal: 0, recentLogs: []
       },

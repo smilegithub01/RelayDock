@@ -1,4 +1,5 @@
 import { mkdirSync, readdirSync } from 'node:fs'
+import { importedTurns } from './dashboard.js'
 import { readSnapshot, saveSnapshot } from './snapshots.js'
 import { join } from 'node:path'
 import { projectTurns, reportedTokens, statuses, providers, cliProviders } from '@relaydock/protocol'
@@ -32,6 +33,8 @@ function legacyUsage(metrics: TokenMetrics): TokenMetrics {
 
 function recover({ version, detail }: SavedTask) {
   const { task } = detail
+  const prefix = importedTurns(detail)
+  task.observedTurns ??= detail.turns.filter(turn => turn.index > prefix && turn.startedAt).length
   task.suspectedStuck = false
   task.source ??= 'unknown'
   // Old CLI snapshots kept agent text only in stdout. Migrate once on read.

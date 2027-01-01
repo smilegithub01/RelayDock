@@ -83,7 +83,8 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       ticks: 0, interval, file, readyAt: this.clock,
       steps: this.steps(1),
       card: {
-        suspectedStuck: false, id, executor: 'mock', cwdLabel: 'demo', provider: input.provider, ...(input.model && { model: input.model }),
+        observedTurns: 0, suspectedStuck: false,
+        id, executor: 'mock', cwdLabel: 'demo', provider: input.provider, ...(input.model && { model: input.model }),
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
         taskType: input.taskType, title: input.prompt,
         turn: { index: 1, prompt: input.prompt, status: 'queued' }, pending: [],

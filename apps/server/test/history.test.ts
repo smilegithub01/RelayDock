@@ -139,6 +139,7 @@ test('all CLI fixtures resume the original ID in place, or require a replacement
     const detail = () => hub.store.detail(task.id)!
     await t.waitFor(() => assert.equal(detail().task.status, 'completed'))
     assert.equal(detail().turns[1]?.prompt, instruction)
+    assert.equal(detail().task.observedTurns, 1)
     assert.match(detail().turns[0]!.prompt, /^Original/)
     const name = item.provider === 'codex' ? 'hello world.txt' : 'sample.txt'
     assert.equal((await readFile(join(cwd, name), 'utf8')).trim(), instruction)

@@ -31,7 +31,7 @@ export function taskReport({ task, blocks, diffs }: TaskDetail, cwd: string | nu
   const text = reply && reply.kind === 'reply' ? reply.text : ''
   const excerpt = Array.from(text.slice(0, finalReplyLimit * 2 + 1))
   return {
-    suspectedStuck: task.suspectedStuck, interrupted: task.interrupted,
+    observedTurns: task.observedTurns, suspectedStuck: task.suspectedStuck, interrupted: task.interrupted,
     id, provider, model: model ?? null, source, jobCardPath: jobCardPath ?? null, cwd, status,
     createdAt: createdAt ?? null, updatedAt, durationMs: duration >= 0 ? duration : null,
     usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens },
