@@ -100,7 +100,7 @@ export class Transcript {
         turn, pending: [], taskType: 'general', status: turn.status, createdAt: first.startedAt,
         updatedAt: this.updatedAt!, metrics: {}, stepCurrent: 0, stepTotal: 0, recentLogs: []
       },
-      imported: true, cursor: '', turns: this.turns, blocks: this.blocks, tools: this.tools,
+      imported: true, importedTurnCount: this.turns.length, cursor: '', turns: this.turns, blocks: this.blocks, tools: this.tools,
       steps: [], diffs: [], logs: [], history: []
     }
   }

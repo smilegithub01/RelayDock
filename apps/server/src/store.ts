@@ -1,3 +1,4 @@
+import { hostSampler, todayUsage } from './dashboard.js'
 import { randomUUID } from 'node:crypto'
 import { logLimit, projectTurns, updateDetail } from '@relaydock/protocol'
 import type { AgentEvent, LogEntry, Overview, ResourceSnapshot, TaskDetail } from '@relaydock/protocol'
@@ -10,10 +11,16 @@ export class EventStore {
   private readonly ring: AgentEvent[] = []
   private readonly listeners = new Set<() => void>()
   private readonly details = new Map<string, TaskDetail>()
+  private readonly sampleHost = hostSampler()
   private resources?: ResourceSnapshot
   private logs: LogEntry[] = []
 
   constructor(private readonly capacity = 2048) {}
+
+  dashboard(ts: string) {
+    const host = this.sampleHost()
+    return { today: todayUsage(this.details.values(), ts), ...(host && { host }) }
+  }
 
   get cursor() { return `${this.epoch}:${this.sequence}` }
 
