@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Bell, Boxes, ChevronRight, CircleUserRound, Gauge, LayoutGrid, ListTodo, Menu, Plus, ScrollText, Search, Server, Settings2, Waypoints, X } from 'lucide-react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import type { Overview, TaskCardState } from '@relaydock/protocol'
+import { connectionLabel } from './feed'
 import type { Connection } from './feed'
 import { enabledProviders, ProviderIcon, providerNames } from './shared'
 
@@ -53,10 +54,10 @@ function Sidebar({ overview, connection, close }: { overview?: Overview; connect
       </Link>)}
     </nav>
     <div className="node-status row gap-2">
-      <i className={'dot ' + connection}/>Local Node · {connection === 'Live' ? 'Online' : connection}
+      <i className={'dot ' + connection}/>Local Node · {connection === 'Live' ? 'Online' : connectionLabel(connection)}
     </div>
     <Link to="/settings" className="operator row gap-2">
-      <CircleUserRound size={26}/><div>Local operator<small>{mode === 'demo' ? 'Demo' : connection}</small></div>
+      <CircleUserRound size={26}/><div>Local operator<small>{mode === 'demo' ? 'Demo' : connectionLabel(connection)}</small></div>
     </Link>
   </aside>
 }
