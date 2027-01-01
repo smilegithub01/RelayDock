@@ -59,7 +59,8 @@ button[aria-pressed=true] { color: var(--accent); }
 .detail-heading { position: sticky; top: 0; display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--canvas); color: #d4d4d8; min-width: 0; }
 .task-heading { flex: 1; min-width: 0; padding-block: 6px; }
 .detail-heading h1 { font-size: 14px; max-height: 20dvh; overflow-y: auto; }
-.task-heading .task-model { display: block; overflow-wrap: anywhere; max-height: 12dvh; overflow-y: auto; }
+.task-heading .task-meta { display: flex; flex-wrap: wrap; column-gap: 12px; overflow-wrap: anywhere; max-height: 12dvh; overflow-y: auto; }
+.job-card-path { white-space: pre-wrap; font-size: 13px; }
 .detail-heading .badge { white-space: nowrap; }
 .detail-heading button { padding: 5px 9px; font-size: 12px; }
 .actions { display: flex; gap: 6px; }

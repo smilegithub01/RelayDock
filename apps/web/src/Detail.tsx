@@ -69,7 +69,10 @@ function Heading({ task, detail, now, readOnly, open }: {
     <span className="row gap-2" title={providerNames[task.provider]}><ProviderIcon provider={task.provider}/><span className="provider-name">{providerNames[task.provider]}</span></span>
     <div className="task-heading">
       <h1 title={task.title}>{task.title}</h1>
-      <small className="task-model">模型 · {task.model ?? '默认'}</small>
+      <div className="task-meta">
+        <small className="task-model">模型 · {task.model ?? '默认'}</small>
+        <small className="task-source">来源 · {task.source}</small>
+      </div>
     </div>
     <Status task={task}/>
     <button aria-label="任务信息" aria-expanded={show} onClick={() => toggle(!show)}><Activity size={16}/></button>
@@ -77,6 +80,7 @@ function Heading({ task, detail, now, readOnly, open }: {
     {show && <button className="dismiss" aria-label="关闭任务信息" onClick={() => toggle(false)}/>}
     <aside className="panel info-panel" hidden={!show}>
       <h2>{task.title}</h2>
+      {task.jobCardPath && <p className="job-card-path"><small>任务书路径</small><br/>{task.jobCardPath}</p>}
       {task.archived && <p>已归档，可在 Settings 恢复</p>}
       <div className="row flex-wrap gap-2"><small>Turn {turnIndex(task)}</small>
         {task.createdAt && <small>Elapsed {elapsed(task, now)}</small>}<MetricSummary metrics={metrics}/>

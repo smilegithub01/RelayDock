@@ -16,6 +16,7 @@ import { redactor } from './redact.js'
 import { historyIndex, exists } from './history/index.js'
 import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
+import { taskReport, waitForTask } from './taskQueries.js'
 
 function invalid(message: string): never {
   throw new HTTPException(400, { message })
@@ -63,7 +64,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   const app = new Hono()
   const visibility = new Visibility(env.RELAYDOCK_DATA_DIR)
   const store = new EventStore(capacity, visibility)
-  const { registry, cliFor, configured, configure, tick, shutdown, track, flush } = createHub(env, store)
+  const { registry, cliFor, cwdFor, configured, configure, tick, shutdown, track, flush } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN
   const redact = redactor(env)
@@ -182,17 +183,39 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   }
 
   app.get('/api/tasks/:id', c => c.json(detail(c.req.param('id'))))
+  app.get('/api/tasks/:id/report', c => {
+    const snapshot = detail(c.req.param('id'))
+    const cwd = cwdFor(snapshot.task)
+    return c.json(taskReport(snapshot, cwd ? redact(cwd) : null))
+  })
+  app.get('/api/tasks/:id/wait', async c => {
+    const values = c.req.queries('timeoutMs') ?? ['30000']
+    const timeout = values[0]!
+    if (values.length !== 1 || !/^\d+$/.test(timeout) || Number(timeout) < 1 || Number(timeout) > 600000)
+      invalid('timeoutMs must be an integer between 1 and 600000')
+    const { task } = detail(c.req.param('id'))
+    const result = await waitForTask(store, task, Number(timeout), c.req.raw.signal)
+    return result ? c.json(result) : c.body(null, 204)
+  })
   app.post('/api/tasks/dispatch', async c => {
-    const { provider, taskType, prompt, cwd, model } = await body(c)
+    const { provider, taskType, prompt, cwd, model, source, jobCardPath } = await body(c)
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
     if (model !== undefined && !isModelId(model, redact)) invalid('Invalid model identifier')
+    if (source !== undefined && (!isModelId(source, redact) || source.length > 64))
+      invalid('Invalid source identifier (1–64 characters)')
+    // The job card may be on the dispatcher's machine. Never resolve or open it here.
+    if (jobCardPath !== undefined && (typeof jobCardPath !== 'string' || jobCardPath.length > 4096 ||
+        !isAbsolute(jobCardPath) || /\p{Cc}/u.test(jobCardPath) || redact(jobCardPath) !== jobCardPath))
+      invalid('jobCardPath must be an absolute path of at most 4096 characters')
     const directory = await workingDirectory(cwd)
     const adapter = registry.resolve(provider)
     if (!adapter || !store.overview().resources.enabled[provider])
       throw new HTTPException(409, { message: 'Provider is disabled' })
     const taskId = `t_${randomUUID()}`
     const selected = model ?? (adapter.provider === 'mock' ? (await catalog(provider)).defaultModel : undefined)
-    await adapter.dispatch({ provider, taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory })
+    await adapter.dispatch({
+      provider, taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory, source, jobCardPath
+    })
     flush()
     return c.json(detail(taskId).task, 201)
   })

@@ -76,7 +76,10 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         <span className="truncate">{providerNames[task.provider]}</span>
         <time className="ml-auto" dateTime={task.updatedAt} title={task.updatedAt}>{relativeTime(task.updatedAt, resources.ts)}</time>
       </div>
-      <small className="task-model truncate" title={task.model}>模型 · {task.model ?? '默认'}</small>
+      <div className="task-meta row gap-3">
+        <small className="task-model truncate" title={task.model}><span>模型 · </span>{task.model ?? '默认'}</small>
+        <small className="task-source truncate" title={'来源 · ' + task.source}><span>来源 · </span>{task.source}</small>
+      </div>
       <h3 className="line-clamp-1" title={task.title}>{task.title}</h3>
       <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>
       <Bot state={botKey(task)}/>

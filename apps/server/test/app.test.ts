@@ -44,23 +44,28 @@ test('demo dispatch validates cwd without exposing it or starting a CLI', async 
   assert.equal(response.status, 201)
   const task: TaskCardState = await response.json()
   assert.equal(task.executor, 'mock')
+  assert.equal(task.source, 'unknown')
+  assert.equal(task.jobCardPath, undefined)
   assert.equal('cwd' in task, false)
   assert.equal(task.cwdLabel, 'demo')
 })
 
-test('demo model is projected consistently to the dispatch response, SSE, overview and detail', async () => {
+test('demo dispatch metadata is projected consistently to the response, SSE, overview and detail', async () => {
   const { request, store, tick } = setup()
-  const model = 'vendor/brand-new@latest'
+  const metadata = { model: 'vendor/brand-new@latest', source: 'xiaolian', jobCardPath: '/remote/任务 1.md' }
+  function check({ model, source, jobCardPath }: TaskCardState) {
+    assert.deepEqual({ model, source, jobCardPath }, metadata)
+  }
   const start = store.cursor
-  const response = await request('tasks/dispatch', { provider: 'mock', prompt: 'Test', taskType: 'general', model })
+  const response = await request('tasks/dispatch', { provider: 'mock', prompt: 'Test', taskType: 'general', ...metadata })
   const task: TaskCardState = await response.json()
-  assert.equal(task.model, model)
+  check(task)
   const first = store.next(start)
   assert.ok(first?.type === 'task.state')
-  assert.equal(first.payload.model, model)
+  check(first.payload)
   tick()
-  assert.equal(store.overview().tasks.find(t => t.id === task.id)?.model, model)
-  assert.equal((await (await request('tasks/' + task.id)).json()).task.model, model)
+  check(store.overview().tasks.find(t => t.id === task.id)!)
+  check((await (await request('tasks/' + task.id)).json()).task)
 })
 
 test('dispatch, pause, resume, steer, review and terminal action guards', async () => {
@@ -101,6 +106,88 @@ test('dispatch, pause, resume, steer, review and terminal action guards', async 
   assert.deepEqual(new Set(events.map(e => e.type)), new Set(eventNames))
   assert.equal(events[0]?.type, 'task.state')
   assert.equal(events.at(-1)?.id, store.cursor)
+})
+
+test('wait observes the requested task through a queued follow-up and returns terminal states immediately', async () => {
+  const { request, dispatch, tick, store } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const path = 'tasks/' + id
+  const waiting = request(path + '/wait?timeoutMs=2000')
+  tick()
+  await request(path + '/steer', { instruction: 'Continue' })
+  for (let i = 0; i < 23; i++) tick()
+  const task = store.detail(id)!.task
+  assert.equal(task.turn.index, 2)
+  assert.deepEqual(await (await waiting).json(), { id, status: 'needs_review', updatedAt: task.updatedAt, timedOut: false })
+  assert.equal((await (await request(path + '/wait')).json()).status, 'needs_review')
+  await request(path + '/action', { action: 'approve' })
+  assert.equal((await (await request(path + '/wait')).json()).status, 'completed')
+  const review = store.tasks().find(task => task.status === 'needs_review')!
+  await request('tasks/' + review.id + '/action', { action: 'reject' })
+  assert.equal((await (await request('tasks/' + review.id + '/wait')).json()).status, 'failed')
+})
+
+test('wait validates timeouts and returns the latest nonterminal state without claiming a slot', async () => {
+  const { request, dispatch, tick, store } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const path = 'tasks/' + id + '/wait'
+  assert.equal((await request('tasks/missing/wait')).status, 404)
+  for (const value of ['', '0', '-1', '1.5', '1e3', '600001', 'abc', '1&timeoutMs=2']) {
+    assert.equal((await request(path + '?timeoutMs=' + value)).status, 400)
+  }
+  const waiting = request(path + '?timeoutMs=10')
+  tick()
+  const response = await waiting
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), {
+    id, status: 'running', updatedAt: store.detail(id)!.task.updatedAt, timedOut: true
+  })
+  assert.equal(store.overview().resources.global.activeSlots, 4)
+})
+
+test('aborting a wait leaves the task and other waiters alone', async () => {
+  const { app, dispatch, request, store } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const path = 'tasks/' + id
+  const controller = new AbortController()
+  const aborted = app.request('/api/' + path + '/wait?timeoutMs=600000', { signal: controller.signal })
+  const waiting = request(path + '/wait')
+  controller.abort()
+  assert.equal((await aborted).status, 204)
+  assert.equal(store.detail(id)!.task.status, 'queued')
+  await request(path + '/action', { action: 'stop' })
+  assert.equal((await (await waiting).json()).status, 'stopped')
+})
+
+test('reports show live status, null unknowns and a Unicode-safe bounded reply for the current turn', async () => {
+  const { dispatch, request, store, tick } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const path = 'tasks/' + id
+  const report = async () => (await request(path + '/report')).json()
+  assert.equal((await request('tasks/missing/report')).status, 404)
+  const queued = await report()
+  assert.equal(queued.status, 'queued')
+  assert.equal(queued.cwd, null)
+  assert.equal(queued.usage, null)
+  assert.equal(queued.finalReply, null)
+  assert.equal(queued.changedFiles, 0)
+  assert.ok(queued.durationMs >= 0)
+  tick()
+  assert.equal((await report()).status, 'running')
+  for (let i = 0; i < 11; i++) tick()
+  const text = '📋'.repeat(2000)
+  store.append({ taskId: id, type: 'task.reply', ts: new Date().toISOString(),
+    payload: { kind: 'reply', turnIndex: 1, id: 'last', text: text + 'extra' } })
+  const review = await report()
+  assert.equal(review.status, 'needs_review')
+  assert.equal(review.finalReply, text)
+  assert.equal(review.finalReplyLimit, 2000)
+  assert.equal(review.finalReplyTruncated, true)
+  assert.equal(review.changedFiles, 1)
+  await request(path + '/steer', { instruction: 'Next' })
+  tick()
+  await request(path + '/action', { action: 'stop' })
+  assert.equal((await report()).finalReply, null)
 })
 
 test('validation, stop, reject and slot and adapter switches', async () => {
@@ -148,7 +235,7 @@ test('SSE header wins over query, replay is exclusive, overflow and restarts sig
 test('token gate covers reads, writes and SSE before body validation; query is SSE-only', async () => {
   const token = randomUUID()
   const { app } = createApp(undefined, { RELAYDOCK_TOKEN: token })
-  for (const path of ['overview', 'logs', 'tasks', 'tasks/t_106', 'events/stream', 'unknown']) {
+  for (const path of ['overview', 'logs', 'tasks', 'tasks/t_106', 'tasks/t_106/wait', 'tasks/t_106/report', 'events/stream', 'unknown']) {
     const response = await app.request('/api/' + path)
     assert.equal(response.status, 401)
     assert.ok(!(await response.text()).includes(token))

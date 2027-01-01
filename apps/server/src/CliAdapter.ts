@@ -144,6 +144,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       card: {
         id: taskId, taskType, ...(model && { model }), cwdLabel: this.redact(basename(workspace.cwd)), title: this.redact(prompt),
         provider: this.provider, executor: this.provider,
+        source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
         turn: { index: 1, prompt: this.redact(prompt), status: 'queued' }, pending: [],
         createdAt: now(), updatedAt: now(), status: 'queued', stepCurrent: 0, stepTotal: 1,
         recentLogs: [], metrics: {}

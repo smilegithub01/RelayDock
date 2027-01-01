@@ -5,7 +5,7 @@ import { projectTurns, reportedTokens } from '@relaydock/protocol'
 import type { TaskDetail, TokenMetrics } from '@relaydock/protocol'
 import { setStatus } from './turns.js'
 
-// Private adapter state never goes into the event ring or an HTTP snapshot.
+// Keep checkpoints private. Only the workspace path is projected into task reports.
 export interface CliCheckpoint {
   cwd: string
   external?: boolean
@@ -30,6 +30,7 @@ function legacyUsage(metrics: TokenMetrics): TokenMetrics {
 
 function recover({ version, detail }: SavedTask) {
   const { task } = detail
+  task.source ??= 'unknown'
   // Old CLI snapshots kept agent text only in stdout. Migrate once on read.
   // New snapshots always carry blocks, even before the first model reply.
   if (!detail.blocks) {

@@ -10,7 +10,7 @@ export class EventStore {
   private readonly epoch = randomUUID()
   private sequence = 0
   private readonly ring: AgentEvent[] = []
-  private readonly listeners = new Set<() => void>()
+  private readonly listeners = new Set<(event: AgentEvent) => void>()
   private readonly details = new Map<string, TaskDetail>()
   private readonly sampleHost = hostSampler()
   private resources?: ResourceSnapshot
@@ -69,7 +69,7 @@ export class EventStore {
         if (this.logs.length > logLimit) this.logs.shift()
       }
     }
-    for (const notify of this.listeners) notify()
+    for (const notify of this.listeners) notify(event)
   }
 
   restore(detail: TaskDetail) {
@@ -78,7 +78,7 @@ export class EventStore {
       .sort((a, b) => a.ts.localeCompare(b.ts)).slice(-logLimit)
   }
 
-  subscribe(notify: () => void) {
+  subscribe(notify: (event: AgentEvent) => void) {
     this.listeners.add(notify)
     return () => this.listeners.delete(notify)
   }

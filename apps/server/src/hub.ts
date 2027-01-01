@@ -1,5 +1,5 @@
 import { providers } from '@relaydock/protocol'
-import type { AgentEvent, HubSettings, ResourceSnapshot } from '@relaydock/protocol'
+import type { AgentEvent, HubSettings, ResourceSnapshot, TaskCardState } from '@relaydock/protocol'
 import { AdapterRegistry } from './adapter.js'
 import type { CliAdapter } from './CliAdapter.js'
 import { AntigravityAdapter } from './AntigravityAdapter.js'
@@ -16,6 +16,8 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   const dirty = new Set<string>()
   let restoring = true
   const adapters: CliAdapter[] = []
+  const cliFor = (provider: string) => adapters.find(adapter => adapter.provider === provider)
+  const restoredCwds = new Map<string, string>()
   const activeSlots = () => adapters.reduce((sum, adapter) => sum + adapter.activeSlots, 0)
   if (env.RELAYDOCK_CODEX === '1') adapters.push(new CodexAdapter(env, refresh))
   if (env.RELAYDOCK_ANTIGRAVITY === '1') adapters.push(new AntigravityAdapter(env, refresh))
@@ -43,7 +45,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
 
   function save(id: string) {
     const detail = store.detail(id)!
-    const cli = adapters.find(adapter => adapter.provider === detail.task.executor)
+    const cli = cliFor(detail.task.executor)
     files?.save(detail, cli?.checkpoint(id))
     dirty.delete(id)
   }
@@ -79,15 +81,19 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
       mock.restore(detail)
     } else {
       // Keep disabled CLI history readable without routing actions to a demo adapter.
-      adapters.find(adapter => adapter.provider === task.executor)?.restore(detail, cli)
+      if (cli?.cwd) restoredCwds.set(task.id, cli.cwd)
+      cliFor(task.executor)?.restore(detail, cli)
     }
     store.restore(detail)
   }
   refresh()
   restoring = false
   return {
-    registry, configured,
-    cliFor: (provider: string) => adapters.find(adapter => adapter.provider === provider),
+    registry, configured, cliFor,
+    cwdFor(task: TaskCardState) {
+      // Preserve the original path even if the provider is disabled or its root changed.
+      return restoredCwds.get(task.id) ?? cliFor(task.executor)?.checkpoint(task.id).cwd
+    },
     track(id: string) { untouchedSeeds.delete(id) },
     flush,
     tick() {
