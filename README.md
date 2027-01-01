@@ -142,6 +142,38 @@ In a Git working tree, `GET /api/tasks/:id` returns `diffs` with file paths rela
 
 **The CLI edits files in place.** Path validation helps prevent mistakes. It provides no sandbox. Anyone with the server token can already use prompts to run commands with the server account's permissions. Keep the data directory private and outside the project because snapshots can contain file contents.
 
+#### Dispatch, wait and collect a report
+
+Two optional dispatch fields stay with the task across follow-ups and restarts. Both appear in task snapshots, including the overview and detail responses. Invalid values return HTTP 400 before task creation.
+
+| Field | Meaning |
+| --- | --- |
+| `source` | Caller label using the model ID syntax above, limited to 64 characters. The web UI sends `window`. Omitted or legacy values appear as `unknown`. This label is self-reported. |
+| `jobCardPath` | Absolute path in the server's path syntax, up to 4,096 UTF-16 code units, without control characters. The file can live on another machine. RelayDock stores the path as supplied and never opens the file or checks its existence. Open **任务信息** in the task detail to see the path. |
+
+Try this with the [Demo server](#quick-start), curl and jq. For a secured server, change the base URL and use your private curl configuration for authentication.
+
+```bash
+api=http://127.0.0.1:8790/api
+id=$(curl -fsS --json '{
+  "provider": "opencode", "taskType": "coding", "prompt": "Check the cache option.",
+  "source": "xiaolian", "jobCardPath": "/srv/cards/cache.md"
+}' "$api/tasks/dispatch" | jq -er .id)
+curl -fsS "$api/tasks/$id/wait?timeoutMs=30000" | jq
+curl -fsS "$api/tasks/$id/report" | jq
+```
+
+`GET /api/tasks/:id/wait` returns `id`, `status`, `updatedAt` and `timedOut`. It returns immediately for `completed`, `failed`, `stopped` or `needs_review`. Otherwise it waits for one of those states or the deadline. Supply one integer `timeoutMs` from 1 to 600,000 (default 30,000). Invalid values return HTTP 400. A timeout returns HTTP 200 with the latest state and `timedOut: true`. Call again to keep waiting. Waiting uses no executor slot, and disconnecting leaves the task running.
+
+`GET /api/tasks/:id/report` works in any state. Both reads return HTTP 404 for an unknown task. The report includes `id`, `provider`, `model`, `source`, `jobCardPath`, absolute `cwd`, `status`, `createdAt` and `updatedAt`. Missing model, job card, workspace or creation time is `null`. Treat the report as private because it can include local paths and reply text.
+
+| Report field | Interpretation |
+| --- | --- |
+| `durationMs` | Wall time since creation, including queue time. Stops at `updatedAt` in the four terminal states. Null if unavailable. |
+| `usage` | Cumulative CLI-reported `input_tokens` and/or `output_tokens`. Explicit zero counts are preserved. Unreported counters are omitted. With no counters or in Demo mode the value is `null`. |
+| `changedFiles` | Number of files in the stored net diff across turns. Reverted files are excluded. Zero also covers tasks without a captured diff. |
+| `finalReply` | First 2,000 Unicode code points of the current turn's last reply in a terminal state. Otherwise `null`. `finalReplyLimit` and `finalReplyTruncated` give the limit and whether text was omitted. |
+
 ### Local history
 
 Local history requires `RELAYDOCK_TOKEN`. By default, RelayDock reads supported sessions from the server account's home directory. Point the sources below at test data before enabling the token. Sign in and open **本机历史** (local history) on the overview.
