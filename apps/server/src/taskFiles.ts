@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 
 import { join } from 'node:path'
 import { projectTurns, reportedTokens } from '@relaydock/protocol'
 import type { TaskDetail, TokenMetrics } from '@relaydock/protocol'
+import type { Receipt } from './idempotency.js'
 import { setStatus } from './turns.js'
 
 // Keep checkpoints private. Only the workspace path is projected into task reports.
@@ -17,6 +18,7 @@ interface SavedTask {
   version: 1 | 2
   detail: TaskDetail
   cli?: CliCheckpoint
+  receipts?: Receipt[]
 }
 
 // Version 1 filled missing CLI counters with zero and included simulated demo metrics.
@@ -85,8 +87,8 @@ export class TaskFiles {
       (a.task.createdAt ?? a.task.updatedAt).localeCompare(b.task.createdAt ?? b.task.updatedAt))
   }
 
-  save(detail: TaskDetail, cli?: CliCheckpoint) {
-    const snapshot: SavedTask = { version: 2, detail: { ...detail, history: [] }, cli }
+  save(detail: TaskDetail, cli?: CliCheckpoint, receipts?: Receipt[]) {
+    const snapshot: SavedTask = { version: 2, detail: { ...detail, history: [] }, cli, receipts }
     const path = join(this.directory, detail.task.id + '.json')
     const tmp = path + '.' + randomUUID() + '.tmp'
     writeFileSync(tmp, JSON.stringify(snapshot), { flag: 'wx', mode: 0o600, flush: true })

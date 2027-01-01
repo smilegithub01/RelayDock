@@ -129,9 +129,13 @@ test('all CLI fixtures resume the original ID in place, or require a replacement
     const instruction = 'resume-' + item.provider
     const missing = item.provider === 'antigravity'
     if (missing) assert.equal((await request(path, { instruction })).status, 409)
-    const response = await request(path, { instruction, cwd: missing ? cwd : '/ignored' })
+    const input = { instruction, cwd: missing ? cwd : '/ignored', idempotencyKey: 'resume' }
+    const response = await request(path, input)
     assert.equal(response.status, 201)
     const task: TaskCardState = await response.json()
+    const retry = await request(path, input)
+    assert.equal(retry.status, 200)
+    assert.equal((await retry.json()).deduplicated, true)
     const detail = () => hub.store.detail(task.id)!
     await t.waitFor(() => assert.equal(detail().task.status, 'completed'))
     assert.equal(detail().turns[1]?.prompt, instruction)

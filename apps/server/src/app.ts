@@ -64,7 +64,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   const app = new Hono()
   const visibility = new Visibility(env.RELAYDOCK_DATA_DIR)
   const store = new EventStore(capacity, visibility)
-  const { registry, cliFor, cwdFor, configured, configure, tick, shutdown, track, flush } = createHub(env, store)
+  const { registry, cliFor, cwdFor, configured, configure, tick, shutdown, track, flush, submit } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN
   const redact = redactor(env)
@@ -90,6 +90,21 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     if (err instanceof FollowUpUnavailable) return c.json({ error: err.message }, 409)
     return c.json({ error: 'Internal error' }, 500)
   })
+
+  function identifier(value: unknown, field: string) {
+    if (value === undefined) return
+    if (!isModelId(value, redact) || value.length > 64) invalid('Invalid ' + field + ' identifier (1–64 characters)')
+    return value
+  }
+
+  async function once(c: Context, value: unknown, status: 200 | 201, operation: (id: string) => Promise<void>) {
+    const key = identifier(value, 'idempotencyKey')
+    const id = status === 201 ? 't_' + randomUUID() : c.req.param('id')!
+    const result = key ? await submit(c.req.path + '|' + key, id, operation) : await operation(id)
+    flush()
+    const { task } = detail(result?.id ?? id)
+    return result?.deduplicated ? c.json({ ...task, deduplicated: true }) : c.json(task, status)
+  }
 
   const history = token ? historyIndex(env, visibility) : undefined
   app.post('/api/visibility', async c => {
@@ -131,22 +146,21 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     })
     app.post('/api/history/:id/resume', async c => {
       const input = await body(c)
-      const instruction = command(input.instruction, token)
-      const { doc, workspaceMissing } = await load(c.req.param('id'))
-      const cli = cliFor(doc.provider)
-      if (!cli || !store.overview().resources.enabled[doc.provider])
-        throw new HTTPException(409, { message: 'CLI is disabled' })
-      const cwd = workspaceMissing ? input.cwd : doc.directory
-      if (typeof cwd !== 'string' || !await exists(cwd))
-        throw new HTTPException(409, { message: 'Workspace missing. Choose an existing absolute directory.' })
-      const id = 't_' + randomUUID()
-      const detail = doc.detail(id)
-      if (cli.defaultModel) detail.task.model = cli.defaultModel
-      cli.restore(detail, { cwd, session: doc.session })
-      store.restore(detail)
-      await cli.steer(id, { instruction })
-      flush()
-      return c.json(store.detail(id)!.task, 201)
+      return once(c, input.idempotencyKey, 201, async id => {
+        const instruction = command(input.instruction, token)
+        const { doc, workspaceMissing } = await load(c.req.param('id'))
+        const cli = cliFor(doc.provider)
+        if (!cli || !store.overview().resources.enabled[doc.provider])
+          throw new HTTPException(409, { message: 'CLI is disabled' })
+        const cwd = workspaceMissing ? input.cwd : doc.directory
+        if (typeof cwd !== 'string' || !await exists(cwd))
+          throw new HTTPException(409, { message: 'Workspace missing. Choose an existing absolute directory.' })
+        const detail = doc.detail(id)
+        if (cli.defaultModel) detail.task.model = cli.defaultModel
+        cli.restore(detail, { cwd, session: doc.session })
+        store.restore(detail)
+        await cli.steer(id, { instruction })
+      })
     })
   }
 
@@ -198,26 +212,25 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return result ? c.json(result) : c.body(null, 204)
   })
   app.post('/api/tasks/dispatch', async c => {
-    const { provider, taskType, prompt, cwd, model, source, jobCardPath } = await body(c)
+    const input = await body(c)
+    const { provider, taskType, prompt, cwd, model, jobCardPath } = input
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
     if (model !== undefined && !isModelId(model, redact)) invalid('Invalid model identifier')
-    if (source !== undefined && (!isModelId(source, redact) || source.length > 64))
-      invalid('Invalid source identifier (1–64 characters)')
+    const source = identifier(input.source, 'source')
     // The job card may be on the dispatcher's machine. Never resolve or open it here.
     if (jobCardPath !== undefined && (typeof jobCardPath !== 'string' || jobCardPath.length > 4096 ||
         !isAbsolute(jobCardPath) || /\p{Cc}/u.test(jobCardPath) || redact(jobCardPath) !== jobCardPath))
       invalid('jobCardPath must be an absolute path of at most 4096 characters')
-    const directory = await workingDirectory(cwd)
-    const adapter = registry.resolve(provider)
-    if (!adapter || !store.overview().resources.enabled[provider])
-      throw new HTTPException(409, { message: 'Provider is disabled' })
-    const taskId = `t_${randomUUID()}`
-    const selected = model ?? (adapter.provider === 'mock' ? (await catalog(provider)).defaultModel : undefined)
-    await adapter.dispatch({
-      provider, taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory, source, jobCardPath
+    return once(c, input.idempotencyKey, 201, async taskId => {
+      const directory = await workingDirectory(cwd)
+      const adapter = registry.resolve(provider)
+      if (!adapter || !store.overview().resources.enabled[provider])
+        throw new HTTPException(409, { message: 'Provider is disabled' })
+      const selected = model ?? (adapter.provider === 'mock' ? (await catalog(provider)).defaultModel : undefined)
+      await adapter.dispatch({
+        provider, taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory, source, jobCardPath
+      })
     })
-    flush()
-    return c.json(detail(taskId).task, 201)
   })
   app.post('/api/tasks/:id/action', async c => {
     const { action } = await body(c)
@@ -230,25 +243,26 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return c.json(detail(task.id).task)
   })
   app.post('/api/tasks/:id/steer', async c => {
-    const { instruction, cancel } = await body(c)
-    const { task } = detail(c.req.param('id'))
-    const adapter = executor(task.id)
-    if (cancel !== undefined) {
-      if (instruction !== undefined || !Array.isArray(cancel) || !cancel.length ||
-          !cancel.every(id => typeof id === 'string')) invalid('Expected pending instruction IDs')
-      if (!cancel.every(id => task.pending.some(item => item.id === id)))
-        throw new HTTPException(409, { message: 'Instruction is no longer queued' })
-      await adapter.steer(task.id, { cancel })
-    } else {
-      const text = command(instruction, token)
-      if (task.pending.reduce((n, item) => n + item.instruction.length + 1, text.length) > 2000)
-        invalid('Merged prompt exceeds 2000 characters')
-      if (!store.overview().resources.enabled[task.provider])
-        throw new HTTPException(409, { message: 'Provider is disabled' })
-      await adapter.steer(task.id, { instruction: text })
-    }
-    flush()
-    return c.json(detail(task.id).task)
+    const input = await body(c)
+    return once(c, input.idempotencyKey, 200, async id => {
+      const { instruction, cancel } = input
+      const { task } = detail(id)
+      const adapter = executor(task.id)
+      if (cancel !== undefined) {
+        if (instruction !== undefined || !Array.isArray(cancel) || !cancel.length ||
+            !cancel.every(id => typeof id === 'string')) invalid('Expected pending instruction IDs')
+        if (!cancel.every(id => task.pending.some(item => item.id === id)))
+          throw new HTTPException(409, { message: 'Instruction is no longer queued' })
+        await adapter.steer(task.id, { cancel })
+      } else {
+        const text = command(instruction, token)
+        if (task.pending.reduce((n, item) => n + item.instruction.length + 1, text.length) > 2000)
+          invalid('Merged prompt exceeds 2000 characters')
+        if (!store.overview().resources.enabled[task.provider])
+          throw new HTTPException(409, { message: 'Provider is disabled' })
+        await adapter.steer(task.id, { instruction: text })
+      }
+    })
   })
   app.post('/api/settings', async c => {
     const config = settings(await body(c), configured)

@@ -6,10 +6,12 @@ import { AntigravityAdapter } from './AntigravityAdapter.js'
 import { OpenCodeAdapter } from './OpenCodeAdapter.js'
 import { CodexAdapter } from './CodexAdapter.js'
 import type { EventStore } from './store.js'
+import { Idempotency } from './idempotency.js'
 import { TaskFiles } from './taskFiles.js'
 import { MockAdapter } from './MockAdapter.js'
 
 export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
+  const requests = new Idempotency()
   const registry = new AdapterRegistry()
   const files = env.RELAYDOCK_DATA_DIR ? new TaskFiles(env.RELAYDOCK_DATA_DIR) : undefined
   const untouchedSeeds = new Set<string>()
@@ -46,7 +48,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   function save(id: string) {
     const detail = store.detail(id)!
     const cli = cliFor(detail.task.executor)
-    files?.save(detail, cli?.checkpoint(id))
+    files?.save(detail, cli?.checkpoint(id), requests.forTask(id))
     dirty.delete(id)
   }
 
@@ -57,12 +59,12 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
     if (untouchedSeeds.has(id)) return
     // Coalesce high-frequency streaming writes. Commands and terminal states
     // are committed before returning to the caller.
-    if (['running', 'building', 'streaming'].includes(status)) dirty.add(id)
+    if (requests.submitting(id) || ['running', 'building', 'streaming'].includes(status)) dirty.add(id)
     else save(id)
   }
 
   function flush() {
-    for (const id of dirty) save(id)
+    for (const id of dirty) if (!requests.submitting(id)) save(id)
   }
 
   for (const adapter of adapters) registry.register(adapter, append)
@@ -72,7 +74,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
     mock.seed()
     for (const task of store.tasks()) untouchedSeeds.add(task.id)
   }
-  for (const { detail, cli } of files?.load() ?? []) {
+  for (const { detail, cli, receipts } of files?.load() ?? []) {
     if (detail.imported && !env.RELAYDOCK_TOKEN) continue
     const { task } = detail
     if (task.executor === 'mock') {
@@ -85,11 +87,15 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
       cliFor(task.executor)?.restore(detail, cli)
     }
     store.restore(detail)
+    requests.restore(task.id, receipts)
   }
   refresh()
   restoring = false
   return {
     registry, configured, cliFor,
+    submit(key: string, id: string, operation: (id: string) => Promise<void>) {
+      return requests.run(key, id, operation, save)
+    },
     cwdFor(task: TaskCardState) {
       // Preserve the original path even if the provider is disabled or its root changed.
       return restoredCwds.get(task.id) ?? cliFor(task.executor)?.checkpoint(task.id).cwd

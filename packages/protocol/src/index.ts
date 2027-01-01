@@ -199,7 +199,10 @@ export interface ModelCatalog {
   source: 'cli' | 'configured' | 'default'
 }
 
+export type TaskCommandResult = TaskCardState & { deduplicated?: true }
+
 export interface DispatchInput {
+  idempotencyKey?: string
   provider: AgentProvider
   model?: string
   source?: string
@@ -208,7 +211,7 @@ export interface DispatchInput {
   taskType: TaskType
   cwd?: string
 }
-export type SteerInput = { instruction: string } | { cancel: string[] }
+export type SteerInput = ({ instruction: string } | { cancel: string[] }) & { idempotencyKey?: string }
 export interface ActionInput { action: TaskAction }
 export interface HubSettings {
   enabled: Partial<Record<AgentProvider, boolean>>
@@ -251,7 +254,7 @@ export interface HistoryPage {
   total: number
   skipped: Record<CliProvider, number>
 }
-export interface ResumeInput { instruction: string; cwd?: string }
+export interface ResumeInput { instruction: string; cwd?: string; idempotencyKey?: string }
 export interface HistoryDetail {
   detail: TaskDetail
   directory?: string
