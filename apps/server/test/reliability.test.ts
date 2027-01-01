@@ -163,3 +163,53 @@ test('digest counts visible tasks once and returns compact Unicode-safe attentio
   assert.deepEqual((await digest()).attention, [])
   assert.equal((await digest()).counts.failed, 0)
 })
+
+test('only task activity clears silence warnings, with edge-triggered SSE and consistent reads', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const { app, store } = createApp(undefined, { RELAYDOCK_STUCK_THRESHOLD_MS: '500' })
+  const task = store.tasks().find(item => item.status === 'running')!
+  const { id, updatedAt } = task
+  const get = async (path: string) => (await app.request('/api/' + path)).json()
+  const state = () => store.detail(id)!.task
+  t.mock.timers.tick(500)
+  store.checkActivity()
+  assert.equal(state().suspectedStuck, false)
+  const ts = new Date().toISOString()
+  store.append({ type: 'metrics.snapshot', ts, payload: store.overview().resources })
+  store.visibilityChanged([id])
+  t.mock.timers.tick(1)
+  const events: boolean[] = []
+  store.subscribe(event => {
+    if (event.type === 'task.state' && event.payload.id === id) events.push(event.payload.suspectedStuck)
+  })
+  const digest: TaskDigest = await get('digest')
+  const warnings = digest.attention.filter(item => item.reason === 'suspected_stuck')
+  assert.deepEqual(warnings.map(item => item.status).sort(), ['building', 'running', 'streaming'])
+  assert.ok(warnings.every(item => item.suspectedStuck))
+  assert.equal(digest.counts.running, 1)
+  for (const card of [
+    (await get('overview')).tasks.find((task: { id: string }) => task.id === id),
+    (await get('tasks/' + id)).task, await get('tasks/' + id + '/report')
+  ]) {
+    assert.equal(card.suspectedStuck, true)
+    assert.equal(card.status, 'running')
+    assert.equal(card.updatedAt, updatedAt)
+  }
+  assert.deepEqual(events, [true])
+  store.append({ type: 'task.log', ts, taskId: id, turnIndex: 1, line: 'progress', stream: 'stdout' })
+  assert.equal(state().suspectedStuck, false)
+  assert.deepEqual(events, [true, false])
+  t.mock.timers.tick(500)
+  store.checkActivity()
+  assert.equal(state().suspectedStuck, false)
+  t.mock.timers.tick(1)
+  store.checkActivity()
+  assert.equal(state().suspectedStuck, true)
+  store.append({ type: 'task.state', ts, payload: { ...state(), paused: true } })
+  t.mock.timers.tick(1000)
+  store.checkActivity()
+  assert.equal(state().suspectedStuck, false)
+  assert.deepEqual(events, [true, false, true, false])
+  const next: TaskDigest = await get('digest')
+  assert.ok(!next.attention.some(item => item.id === id))
+})

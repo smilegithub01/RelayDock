@@ -63,7 +63,8 @@ function settings(input: Record<string, unknown>, configured: readonly AgentProv
 export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.env) {
   const app = new Hono()
   const visibility = new Visibility(env.RELAYDOCK_DATA_DIR)
-  const store = new EventStore(capacity, visibility)
+  const store = new EventStore(capacity, visibility,
+    env.RELAYDOCK_STUCK_THRESHOLD_MS ? Number(env.RELAYDOCK_STUCK_THRESHOLD_MS) : undefined)
   const { registry, cliFor, cwdFor, configured, configure, tick, shutdown, track, flush, submit } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN
@@ -164,6 +165,10 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     })
   }
 
+  app.use('/api/*', async (c, next) => {
+    if (c.req.method === 'GET') store.checkActivity()
+    await next()
+  })
   app.get('/api/overview', c => c.json(store.overview()))
   app.get('/api/digest', c => c.json(taskDigest(store.overview().tasks)))
   app.get('/api/models', async c => {

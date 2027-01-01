@@ -75,7 +75,7 @@ export function reportedTokens(metrics: TokenMetrics) {
 }
 
 export interface TaskCardState {
-  suspectedStuck?: boolean
+  suspectedStuck: boolean
   interrupted?: { reason: 'server_restart' | 'server_shutdown'; at: string }
   archived?: boolean
   id: string;
@@ -122,7 +122,7 @@ export interface TaskWaitResult extends Pick<TaskCardState, 'id' | 'status' | 'u
   timedOut: boolean
 }
 
-export interface TaskReport extends Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'updatedAt' | 'interrupted'> {
+export interface TaskReport extends Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'updatedAt' | 'interrupted' | 'suspectedStuck'> {
   model: string | null
   jobCardPath: string | null
   cwd: string | null

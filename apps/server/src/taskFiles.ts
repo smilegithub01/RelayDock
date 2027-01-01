@@ -32,6 +32,7 @@ function legacyUsage(metrics: TokenMetrics): TokenMetrics {
 
 function recover({ version, detail }: SavedTask) {
   const { task } = detail
+  task.suspectedStuck = false
   task.source ??= 'unknown'
   // Old CLI snapshots kept agent text only in stdout. Migrate once on read.
   // New snapshots always carry blocks, even before the first model reply.
