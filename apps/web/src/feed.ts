@@ -1,6 +1,6 @@
 import { eventNames, logLimit, updateDetail } from '@relaydock/protocol'
 import type {
-  ActionInput, AgentEvent, DispatchInput, HubSettings, LogSnapshot, Overview,
+  ActionInput, AgentEvent, AgentProvider, DispatchInput, HubSettings, LogSnapshot, ModelCatalog, Overview,
   SteerInput, TaskCardState, TaskDetail, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult
 } from '@relaydock/protocol'
 
@@ -48,6 +48,8 @@ function post<T>(path: string, data: DispatchInput | ActionInput | SteerInput | 
 }
 
 export const api = {
+  models: (provider: AgentProvider, signal: AbortSignal) =>
+    request<ModelCatalog>('models?provider=' + encodeURIComponent(provider), { signal }),
   visibility: (input: VisibilityInput) => post<VisibilityResult>('visibility', input),
   archived: (signal: AbortSignal) => request<TaskCardState[]>('tasks?archived=1', { signal }),
   historyEnabled: () => Boolean(accessToken()),

@@ -67,7 +67,10 @@ function Heading({ task, detail, now, readOnly, open }: {
   return <motion.header layoutId={task.id} data-bot={botKey(task)} className="detail-heading">
     <Link to="/" aria-label="Overview"><ArrowLeft size={17}/></Link>
     <span className="row gap-2" title={providerNames[task.provider]}><ProviderIcon provider={task.provider}/><span className="provider-name">{providerNames[task.provider]}</span></span>
-    <h1 title={task.title}>{task.title}</h1>
+    <div className="task-heading">
+      <h1 title={task.title}>{task.title}</h1>
+      <small className="task-model">模型 · {task.model ?? '默认'}</small>
+    </div>
     <Status task={task}/>
     <button aria-label="任务信息" aria-expanded={show} onClick={() => toggle(!show)}><Activity size={16}/></button>
     <button className="drawer-toggle" aria-label="查看产物" onClick={open}><PanelRight size={16}/></button>

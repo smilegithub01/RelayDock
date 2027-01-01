@@ -64,7 +64,7 @@ export function Steer({ detail, archive, deliver, ref }: {
   function startFresh() {
     void run(async () => {
       const next = await api.dispatch({
-        provider: task.provider, taskType: task.taskType, prompt: summaryPrompt(detail, instruction)
+        provider: task.provider, model: task.model, taskType: task.taskType, prompt: summaryPrompt(detail, instruction)
       })
       change('')
       void navigate('/tasks/' + next.id)

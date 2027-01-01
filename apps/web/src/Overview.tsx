@@ -5,6 +5,7 @@ import { motion } from 'motion/react'
 import { awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
 import { api } from './feed'
+import { useDispatchModel } from './useDispatchModel'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
 import { HistoryList } from './History'
 import { Outgoing } from './Conversation'
@@ -75,6 +76,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         <span className="truncate">{providerNames[task.provider]}</span>
         <time className="ml-auto" dateTime={task.updatedAt} title={task.updatedAt}>{relativeTime(task.updatedAt, resources.ts)}</time>
       </div>
+      <small className="task-model truncate" title={task.model}>模型 · {task.model ?? '默认'}</small>
       <h3 className="line-clamp-1" title={task.title}>{task.title}</h3>
       <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>
       <Bot state={botKey(task)}/>
@@ -91,7 +93,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
           return ''
         }
         if (closed) {
-          await api.dispatch({ provider: task.provider, prompt: task.title, taskType: task.taskType })
+          await api.dispatch({ provider: task.provider, model: task.model, prompt: task.title, taskType: task.taskType })
           return 'Dispatched again'
         }
         if (awaitingFollowUp(task)) await api.steer(task.id, { cancel: task.pending.map(item => item.id) })
@@ -137,24 +139,26 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   const [prompt, setPrompt] = useState('')
   const choices = enabledProviders(resources)
   const [selected, setProvider] = useState<AgentProvider>()
-  const provider = selected && choices.includes(selected) ? selected : choices[0]
+  const prefix = prompt.trimStart().split(/\s+/, 1)[0]!.toLowerCase()
+  const mention = providers.find(key => prefix === '@' + key)
+  const preferred = mention ?? selected
+  const provider = preferred && choices.includes(preferred) ? preferred : choices[0]
+  const { model, models, select, loading, restoring } = useDispatchModel(provider)
   const [taskType, setTaskType] = useState<TaskType>('coding')
   const { run, busy, message } = useCommand()
   if (!provider) return <p className="panel muted text-center" id="dispatch" tabIndex={-1}>
     Dispatch is paused. <Link to="/settings" className="underline">Enable a provider in Settings</Link>
   </p>
   function submit() {
-    if (!provider) return
+    if (!provider || restoring) return
     void run(async () => {
-      const prefix = prompt.trimStart().split(/\s+/, 1)[0]!.toLowerCase()
-      const mention = providers.find(key => prefix === '@' + key)
       if (mention && !choices.includes(mention)) return 'That provider is unavailable. Choose an enabled provider.'
       const text = mention ? prompt.trimStart().slice(prefix.length).trim() : prompt
       if (!text.trim()) return 'Describe a task after the provider name.'
       setSending(text)
       setError('')
       try {
-        const task = await api.dispatch({ provider: mention ?? provider, taskType, prompt: text })
+        const task = await api.dispatch({ provider, taskType, prompt: text, model: model || undefined })
         void navigate('/tasks/' + task.id)
       } catch (error) {
         setError(error instanceof Error ? error.message : 'Dispatch failed')
@@ -170,12 +174,18 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
         <input id="dispatch" value={prompt} onChange={e => { setSending(''); setPrompt(e.target.value) }} placeholder="Describe a task…" aria-label="Task prompt"
           required maxLength={2000} disabled={busy}/>
       </div>
-      <div className="row gap-2 flex-wrap">
-        <Select label="Dispatch provider" value={provider} options={choices} onChange={setProvider}>
+      <div className="dispatch-options row gap-2 flex-wrap">
+        <Select label="Dispatch provider" value={provider} options={choices} onChange={key => {
+          setProvider(key)
+          if (mention) setPrompt(prompt.replace(/\S+/, '@' + key))
+        }}>
           {key => providerNames[key] + (resources.mode === 'real' ? ' CLI' : ' · Demo')}
         </Select>
         <Select label="Task type" value={taskType} options={taskTypes} onChange={setTaskType}>{key => typeNames[key]}</Select>
-        <button className="primary ml-auto" disabled={busy || !prompt.trim()}>
+        <Select label="Dispatch model" value={model} options={['', ...models]} onChange={select}>
+          {id => id || (loading ? '加载模型…' : '默认模型')}
+        </Select>
+        <button className="primary ml-auto" disabled={busy || restoring || !prompt.trim()}>
           Dispatch <kbd>↵</kbd><ArrowUp size={15}/>
         </button>
       </div>
