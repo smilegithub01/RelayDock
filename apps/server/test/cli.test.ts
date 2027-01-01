@@ -187,6 +187,7 @@ test('external dispatch pins the real cwd across follow-ups and restart, and nev
   const steer = (instruction: string) => post('tasks/' + id + '/steer', { instruction })
   const first = await completed()
   assert.deepEqual(first.diffs, [])
+  assert.equal(first.task.cwdLabel, 'existing project')
   assert.ok(!JSON.stringify(first).includes(root))
   assert.deepEqual(await readdir(cwd), ['sample.txt'])
   const { cli } = JSON.parse(await readFile(join(root, 'state', id + '.json'), 'utf8'))

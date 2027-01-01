@@ -82,10 +82,6 @@ main { padding: 16px 20px 24px; }
 [data-bot=analyst_clip] { --tone: var(--violet); }
 [data-bot=idle_sleep] { --tone: var(--slate); }
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12px; font-weight: 500; color: var(--tone); border-radius: 20px; background: color-mix(in srgb, var(--tone) 10%, transparent); }
-.summary { background: #0d0d11; border-radius: 7px; padding: 6px 8px; font: 11px/1.5 ui-monospace, monospace; min-height: 45px; color: var(--muted); }
-.summary span { color: var(--tone); }
-.summary div:last-child { color: #c6c6d0; }
-.card-footer { font-size: 11px; color: var(--muted); margin-top: 9px; }
 .bot { width: 100%; max-width: 118px; color: var(--tone); justify-self: end; }
 .chassis, .beam, .shield, .clipboard, .sleep { animation: float 3s ease-in-out infinite alternate; }
 .eyes { transform-origin: center; animation: blink 4s infinite; }
@@ -138,19 +134,11 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid #ffffff33; padding: 
 .notices { position: absolute; top: 53px; z-index: 5; right: 15px; width: min(310px,90vw); max-height: 65dvh; overflow: auto; }
 .notices a { display: block; color: var(--accent); overflow-wrap: anywhere; margin-top: 10px; }
 
-.task-card { display: flex; flex-direction: column; padding: 12px; transition: border-color .2s, box-shadow .2s; }
 .task-card:hover { border-color: color-mix(in srgb, var(--tone) 45%, var(--line)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone) 12%, transparent); }
-.card-link { display: flex; flex: 1; flex-direction: column; }
 .provider { font-size: 12px; color: #d0d2dd; font-weight: 500; }
-.card-center { display: grid; grid-template-columns: 1fr 36%; align-items: center; gap: 4px; flex: 1; margin-block: 4px; }
-.card-center h3 { margin-bottom: 6px; font-size: 15px; }
-.card-center .badge { font-size: 11px; }
-.step, .card-metrics { color: #b5b5c3; font-size: 11.5px; }
+.step { color: #b5b5c3; font-size: 11.5px; }
 .step b { color: var(--tone); }
 .step .meter { margin-top: 6px; height: 5px; }
-.card-metrics { margin-block: 8px; }
-.card-metrics:empty { margin-top: 0; }
-.card-footer button, .card-footer .button { font-size: 11.5px; padding: 4px 8px; border-radius: 6px; }
 button.stop { color: var(--red); border-color: #57343d; background: #26181e; }
 button.accept { color: var(--green); border-color: #234a3b; }
 .summary-rail { display: flex; flex-direction: column; gap: 12px; font-size: 12px; }
@@ -192,10 +180,7 @@ button.accept { color: var(--green); border-color: #234a3b; }
   .metric-value { font-size: 20px; }
   .metric-value span { font-size: 11px; }
   .kpis { gap: 9px; }
-  .task-card { padding: 15px; }
-  .card-center h3 { font-size: 17px; }
   .dispatch { padding: 10px; bottom: 5px; }
   .dispatch .select { flex: 1 1 42%; }
   .dispatch button { width: 100%; }
-  .card-footer button, .card-footer .button { padding: 7px 12px; }
 }

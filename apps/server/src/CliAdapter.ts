@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { awaitingFollowUp, reportedTokens } from '@relaydock/protocol'
 import { redactor } from './redact.js'
 import { changePending, setStatus, startFollowUp } from './turns.js'
@@ -133,12 +133,13 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   async dispatch(input: DispatchInput & { taskId: string }) {
     const { taskId, taskType, prompt, cwd } = input
+    const workspace = this.workspace(taskId, cwd)
     const job: Job = {
-      workspace: this.workspace(taskId, cwd),
+      workspace,
       process: new CliProcess(this.driver, this.model), abort: new AbortController(),
       initialized: cwd !== undefined, tools: new Map(),
       card: {
-        id: taskId, taskType, title: this.redact(prompt), provider: this.provider, executor: this.provider,
+        id: taskId, taskType, cwdLabel: this.redact(basename(workspace.cwd)), title: this.redact(prompt), provider: this.provider, executor: this.provider,
         turn: { index: 1, prompt: this.redact(prompt), status: 'queued' }, pending: [],
         createdAt: now(), updatedAt: now(), status: 'queued', stepCurrent: 0, stepTotal: 1,
         recentLogs: [], metrics: {}
@@ -160,6 +161,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     const { task } = detail
     const external = detail.imported || cli?.external
     const workspace = this.workspace(task.id, external ? cli?.cwd : undefined)
+    if (cli?.cwd) task.cwdLabel = this.redact(basename(cli.cwd))
     if (cli?.tree && cli.initialTree) workspace.restore(cli.tree, cli.initialTree)
     const job: Job = {
       card: { ...task, metrics: task.metrics }, workspace, initialized: Boolean(workspace.baseline || external),

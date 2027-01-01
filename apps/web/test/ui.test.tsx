@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { access, mkdtemp, rm } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -50,7 +50,7 @@ test('overview and route panels render data from the same adapter, including all
   assert.equal(new Set(bots).size, 6)
   for (const item of overview.tasks) {
     const summary = container.querySelector(`a[href="/tasks/${item.id}"] .summary`)
-    assert.equal(summary?.childElementCount, item.recentLogs.length)
+    assert.equal(summary?.textContent, item.recentLogs.at(-1) || '—')
   }
   assert.equal(container.querySelectorAll('.dispatch').length, 1)
   assert.equal(container.querySelectorAll('option[value=antigravity]').length, 2)
@@ -71,6 +71,31 @@ test('overview and route panels render data from the same adapter, including all
   assert.match(container.textContent, /No CLI usage available/)
   assert.doesNotMatch(container.textContent, /Resets in|cost|budget/i)
   assert.ok(container.querySelector('.log-row'))
+})
+
+test('all statuses share four fixed card slots with a reserved two-line summary', async t => {
+  const overview = createApp(undefined, {}).store.overview()
+  const long = '长内容'.repeat(200)
+  overview.tasks = (['running', 'completed', 'failed'] as const).map((status, i) => ({
+    ...overview.tasks[i]!, status, title: i ? long : 'Short', cwdLabel: long, recentLogs: i ? ['old', long] : []
+  }))
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter><Overview overview={overview}/></MemoryRouter>))
+  const cards = container.querySelectorAll('.task-card')
+  assert.equal(cards.length, 3)
+  for (const card of cards) {
+    assert.ok(card.querySelector('.provider time'))
+    assert.ok(card.querySelector('h3.line-clamp-1'))
+    assert.ok(card.querySelector('.summary.line-clamp-2'))
+    assert.equal(card.querySelector('.card-footer .truncate')?.textContent, long)
+  }
+  assert.equal(container.querySelector('.running .summary')?.textContent, '—')
+  const css = await readFile(new URL('../src/dashboard.css', import.meta.url), 'utf8')
+  assert.match(css, /\n\.task-card\s*\{\s*height: 156px;[^}]*overflow: hidden/)
+  assert.match(css, /\.card-link \.summary\s*\{[^}]*line-height: 18px; min-height: 36px/)
+  assert.doesNotMatch(css, /\.task-card [^{]*\.summary[^{}]*\{[^}]*display: none/)
 })
 
 test('virtual rows stay bounded at full log capacity', async t => {
