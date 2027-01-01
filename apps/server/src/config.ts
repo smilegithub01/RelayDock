@@ -38,7 +38,7 @@ export function loadConfig(input: NodeJS.ProcessEnv = process.env, directory = r
   function invalid(field: string, value: unknown, fix: string): never {
     const shown = /token|secret|password|key/i.test(field) || (value && typeof value === 'object')
       ? '[redacted]' : JSON.stringify(value)
-    throw new Error(redact(`${field} = ${shown}. ${fix} Run pnpm doctor after editing.`))
+    throw new Error(redact(`${field} = ${shown}. ${fix} Run pnpm run doctor after editing.`))
   }
   function object(field: string, raw: unknown, keys: string[]): Record<string, unknown> {
     if (raw === undefined) return {}
@@ -110,7 +110,7 @@ export function startupEnv() {
     const bin = key + '_BIN'
     if (env[key] === '1' && sources[bin] !== 'default' && !executable(env[bin]!)) {
       const field = sources[bin] === 'env' ? bin : 'executors.' + name + '.bin'
-      throw new Error(redactor(env)(field + ' = ' + env[bin] + '. Set the absolute path of an executable file and run pnpm doctor.'))
+      throw new Error(redactor(env)(field + ' = ' + env[bin] + '. Set the absolute path of an executable file and run pnpm run doctor.'))
     }
   }
   return env
