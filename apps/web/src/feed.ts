@@ -1,7 +1,7 @@
 import { eventNames, logLimit, updateDetail } from '@relaydock/protocol'
 import type {
   ActionInput, AgentEvent, DispatchInput, HubSettings, LogSnapshot, Overview,
-  SteerInput, TaskCardState, TaskDetail
+  SteerInput, TaskCardState, TaskDetail, HistoryPage, HistoryDetail, ResumeInput
 } from '@relaydock/protocol'
 
 export class ApiError extends Error {
@@ -41,13 +41,17 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json()
 }
 
-function post<T>(path: string, data: DispatchInput | ActionInput | SteerInput | HubSettings) {
+function post<T>(path: string, data: DispatchInput | ActionInput | SteerInput | HubSettings | ResumeInput) {
   return request<T>(path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
   })
 }
 
 export const api = {
+  historyEnabled: () => Boolean(accessToken()),
+  history: (params: URLSearchParams, signal: AbortSignal) => request<HistoryPage>('history?' + params, { signal }),
+  transcript: (id: string, signal: AbortSignal) => request<HistoryDetail>('history/' + encodeURIComponent(id), { signal }),
+  resume: (id: string, input: ResumeInput) => post<TaskCardState>('history/' + encodeURIComponent(id) + '/resume', input),
   dispatch: (input: DispatchInput) => post<TaskCardState>('tasks/dispatch', input),
   act: (id: string, input: ActionInput) => post<TaskCardState>(`tasks/${id}/action`, input),
   steer: (id: string, input: SteerInput) => post<TaskCardState>(`tasks/${id}/steer`, input),
@@ -57,6 +61,7 @@ export const api = {
 export type Connection = 'Connecting' | 'Live' | 'Reconnecting' | 'Offline'
 export interface Feed {
   overview: Overview
+  missing?: string
   detail?: TaskDetail
   globalLogs?: LogSnapshot
 }
@@ -87,7 +92,7 @@ export function mergeBatch(feed: Feed, events: AgentEvent[]): Feed {
   }
   if (globalLogs && logs.length) globalLogs = { cursor, logs: [...globalLogs.logs, ...logs].slice(-logLimit) }
   if (detail && sequence(cursor) > sequence(detail.cursor)) detail = { ...detail, cursor }
-  return { overview: { tasks: tasks.map(task => cards.get(task.id)!), resources, cursor }, detail, globalLogs }
+  return { missing: feed.missing, overview: { tasks: tasks.map(task => cards.get(task.id)!), resources, cursor }, detail, globalLogs }
 }
 
 export const batchMs = 160
@@ -116,7 +121,10 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
       if (scope === 'logs') feed.globalLogs = await request<LogSnapshot>('logs', { signal })
       if (scope.startsWith('tasks/')) {
         try { feed.detail = await request<TaskDetail>(scope, { signal }) }
-        catch (err) { if (!(err instanceof ApiError && err.status === 404)) throw err }
+        catch (err) {
+          if (!(err instanceof ApiError && err.status === 404)) throw err
+          feed.missing = decodeURIComponent(scope.slice(6))
+        }
       }
       if (signal.aborted) return
       publish(feed)

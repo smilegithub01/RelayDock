@@ -29,6 +29,16 @@ function legacyUsage(metrics: TokenMetrics): TokenMetrics {
 
 function recover({ version, detail }: SavedTask) {
   const { task } = detail
+  // Old CLI snapshots kept agent text only in stdout. Migrate once on read.
+  // New snapshots always carry blocks, even before the first model reply.
+  if (!detail.blocks) {
+    const replies = detail.logs.filter(log => task.executor !== 'mock' && log.stream === 'stdout' &&
+      log.line !== 'Paused' && log.line !== 'Resumed').map(log =>
+      ({ id: log.id, kind: 'reply' as const, turnIndex: log.turnIndex, text: log.line, ts: log.ts }))
+    const calls = detail.tools.map(t =>
+      ({ id: t.id, kind: 'tool' as const, turnIndex: t.turnIndex, ts: t.startedAt ?? '' }))
+    detail.blocks = [...replies, ...calls].sort((a, b) => a.ts.localeCompare(b.ts))
+  }
   delete task.queuePosition
   if (version === 1) {
     task.metrics = legacyUsage(task.metrics)
@@ -69,7 +79,8 @@ export class TaskFiles {
       if (![1, 2].includes(saved.version) || name !== saved.detail.task.id + '.json') throw new Error('Invalid task snapshot')
       recover(saved)
       return saved
-    }).sort((a, b) => a.detail.task.createdAt!.localeCompare(b.detail.task.createdAt!))
+    }).sort(({ detail: a }, { detail: b }) =>
+      (a.task.createdAt ?? a.task.updatedAt).localeCompare(b.task.createdAt ?? b.task.updatedAt))
   }
 
   save(detail: TaskDetail, cli?: CliCheckpoint) {

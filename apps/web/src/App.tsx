@@ -3,6 +3,7 @@ import { Shell } from './Shell'
 import { Link, Route, Routes, useLocation, useMatch } from 'react-router'
 import { accessRequired, connect, saveAccessToken } from './feed'
 import type { Connection, Feed } from './feed'
+import { HistoryView } from './History'
 import { Detail } from './Detail'
 import { canControl } from './shared'
 import { Logs } from './Logs'
@@ -12,6 +13,7 @@ import { Overview } from './Overview'
 export function App() {
   const { pathname } = useLocation()
   const id = useMatch('/tasks/:id')?.params.id
+  const archive = useMatch('/history/:id')?.params.id
   const scope = id ? 'tasks/' + encodeURIComponent(id) : pathname === '/logs' ? 'logs' : ''
   const [connection, setConnection] = useState<Connection>('Connecting')
   const [feed, setFeed] = useState<Feed>()
@@ -45,15 +47,19 @@ export function App() {
     </form>
   </main>
   const task = feed?.overview.tasks.find(task => task.id === id)
+  if (feed && archive) return <HistoryView key={archive} id={archive} overview={feed.overview} connection={connection}/>
+  if (feed && id) {
+    const detail = feed.detail?.task.id === id ? feed.detail : undefined
+    const current = detail?.task ?? task
+    if (current) return <Detail key={id} task={current} now={feed.overview.resources.ts} tasks={feed.overview.tasks}
+      readOnly={!canControl(current, feed.overview.resources)} detail={detail} connection={connection}/>
+    return <p className="empty">{feed.missing === id ? 'Task not found.' : 'Loading task…'} <Link to="/">Back to overview</Link></p>
+  }
   const title = ({ '/quotas': 'Quotas', '/logs': 'Logs', '/settings': 'Settings' } as Record<string,string>)[pathname]
   return <Shell overview={feed?.overview} task={task} connection={connection}>
       {title && <h1 className="page-title">{title}</h1>}
       {feed ? <Routes>
         <Route path="/" element={<Overview overview={feed.overview}/>}/>
-        <Route path="/tasks/:id" element={task ?
-          <Detail key={task.id} task={task} now={feed.overview.resources.ts}
-            readOnly={!canControl(task, feed.overview.resources)} detail={feed.detail?.task.id === id ? feed.detail : undefined}/> :
-          <p className="empty">Task not found. <Link to="/">Back to overview</Link></p>}/>
         <Route path="/quotas" element={<Quotas overview={feed.overview}/>}/>
         <Route path="/logs" element={feed.globalLogs ?
           <Logs logs={feed.globalLogs.logs} tasks={feed.overview.tasks}/> : <p className="empty">Loading logs…</p>}/>

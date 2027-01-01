@@ -7,6 +7,7 @@ import type { CliProvider, ToolCallRecord } from '@relaydock/protocol'
 export interface CliUpdate {
   session?: string
   log?: string
+  reply?: { id: string; text: string }
   tool?: Pick<ToolCallRecord, 'id' | 'name' | 'status' | 'durationMs'> & { input?: string; output?: string }
   usage?: { input: unknown; output: unknown }
   completed?: boolean

@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { ArrowRight, ArrowUp, Boxes, CheckCheck, Clock, Eye, SlidersHorizontal, Terminal } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { awaitingFollowUp, providers, reportedTokens, statuses, taskTypes, turnIndex } from '@relaydock/protocol'
 import type { AgentProvider, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
 import { api } from './feed'
+import { HistoryList } from './History'
+import { Outgoing } from './Conversation'
 import { Bot } from './Bot'
 import { botKey, canControl, enabledProviders, MetricSummary, elapsed, StepProgress, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
 
@@ -108,7 +110,10 @@ function Sidebar({ overview }: { overview: Snapshot }) {
   </aside>
 }
 
-function Dispatch({ resources, onSent }: { resources: ResourceSnapshot; onSent: () => void }) {
+function Dispatch({ resources }: { resources: ResourceSnapshot }) {
+  const navigate = useNavigate()
+  const [sending, setSending] = useState('')
+  const [error, setError] = useState('')
   const [prompt, setPrompt] = useState('')
   const choices = enabledProviders(resources)
   const [selected, setProvider] = useState<AgentProvider>()
@@ -118,36 +123,45 @@ function Dispatch({ resources, onSent }: { resources: ResourceSnapshot; onSent: 
   if (!provider) return <p className="panel muted text-center" id="dispatch" tabIndex={-1}>
     Dispatch is paused. <Link to="/settings" className="underline">Enable a provider in Settings</Link>
   </p>
-  return <form className="dispatch panel" onSubmit={e => {
-    e.preventDefault()
+  function submit() {
+    if (!provider) return
     void run(async () => {
       const prefix = prompt.trimStart().split(/\s+/, 1)[0]!.toLowerCase()
       const mention = providers.find(key => prefix === '@' + key)
       if (mention && !choices.includes(mention)) return 'That provider is unavailable. Choose an enabled provider.'
       const text = mention ? prompt.trimStart().slice(prefix.length).trim() : prompt
       if (!text.trim()) return 'Describe a task after the provider name.'
-      await api.dispatch({ provider: mention ?? provider, taskType, prompt: text })
-      setPrompt('')
-      onSent()
-      return 'Task dispatched'
+      setSending(text)
+      setError('')
+      try {
+        const task = await api.dispatch({ provider: mention ?? provider, taskType, prompt: text })
+        void navigate('/tasks/' + task.id)
+      } catch (error) {
+        setError(error instanceof Error ? error.message : 'Dispatch failed')
+      }
+      return ''
     })
-  }}>
-    <div className="row gap-3 grow">
-      <Terminal size={19} color="var(--accent)"/>
-      <input id="dispatch" value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="Describe a task…" aria-label="Task prompt"
-        required maxLength={2000} disabled={busy}/>
-    </div>
-    <div className="row gap-2 flex-wrap">
-      <Select label="Dispatch provider" value={provider} options={choices} onChange={setProvider}>
-        {key => providerNames[key] + (resources.mode === 'real' ? ' CLI' : ' · Demo')}
-      </Select>
-      <Select label="Task type" value={taskType} options={taskTypes} onChange={setTaskType}>{key => typeNames[key]}</Select>
-      <button className="primary ml-auto" disabled={busy || !prompt.trim()}>
-        Dispatch <kbd>↵</kbd><ArrowUp size={15}/>
-      </button>
-    </div>
-    {message && <span className="feedback" role="status">{message}</span>}
-  </form>
+  }
+  return <div className="dispatch-wrap">
+    {sending && <Outgoing prompt={sending} error={error} retry={submit}/>}
+    <form className="dispatch panel" onSubmit={e => { e.preventDefault(); submit() }}>
+      <div className="row gap-3 grow">
+        <Terminal size={19} color="var(--accent)"/>
+        <input id="dispatch" value={prompt} onChange={e => { setSending(''); setPrompt(e.target.value) }} placeholder="Describe a task…" aria-label="Task prompt"
+          required maxLength={2000} disabled={busy}/>
+      </div>
+      <div className="row gap-2 flex-wrap">
+        <Select label="Dispatch provider" value={provider} options={choices} onChange={setProvider}>
+          {key => providerNames[key] + (resources.mode === 'real' ? ' CLI' : ' · Demo')}
+        </Select>
+        <Select label="Task type" value={taskType} options={taskTypes} onChange={setTaskType}>{key => typeNames[key]}</Select>
+        <button className="primary ml-auto" disabled={busy || !prompt.trim()}>
+          Dispatch <kbd>↵</kbd><ArrowUp size={15}/>
+        </button>
+      </div>
+      {message && <span className="feedback" role="status">{message}</span>}
+    </form>
+  </div>
 }
 
 export function Overview({ overview }: { overview: Snapshot }) {
@@ -194,9 +208,7 @@ export function Overview({ overview }: { overview: Snapshot }) {
       </section>}
       <Sidebar overview={overview}/>
     </div>
-    <Dispatch resources={overview.resources} onSent={() => {
-      setParams({})
-      window.scrollTo({ top: 0, behavior: 'smooth' })
-    }}/>
+    {api.historyEnabled() && <HistoryList/>}
+    <Dispatch resources={overview.resources}/>
   </>
 }

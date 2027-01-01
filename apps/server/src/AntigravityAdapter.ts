@@ -35,12 +35,16 @@ const antigravity: CliDriver = {
       if (typeof index !== 'number') return
       if (step.step_type === 'agent_response') {
         const text = (responses.get(index) ?? '') + (typeof step.text_delta === 'string' ? step.text_delta : '')
-        if (step.state === 'ACTIVE') responses.set(index, text)
-        if (step.state !== 'DONE') return
-        responses.delete(index)
-        if (text.trim()) {
-          lastResponse = text.trim()
-          return { log: lastResponse }
+        const reply = { id: String(index), text }
+        if (step.state === 'ACTIVE') {
+          responses.set(index, text)
+          if (text) return { reply }
+        } else if (step.state === 'DONE') {
+          responses.delete(index)
+          if (text.trim()) {
+            lastResponse = text.trim()
+            return { log: lastResponse, reply }
+          }
         }
         return
       }
