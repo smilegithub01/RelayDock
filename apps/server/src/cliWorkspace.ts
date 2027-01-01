@@ -45,25 +45,29 @@ export class CliWorkspace {
       lstatSync(join(this.cwd, '.git'), { throwIfNoEntry: false })?.isDirectory()
   }
 
-  private async git(signal: AbortSignal, ...args: string[]) {
+  private async git(signal: AbortSignal, args: string[], input?: Buffer) {
     // External snapshots must keep both the index and the resulting Git objects
     // out of the project, including when .git is a linked worktree's pointer file.
     const env = this.external ? {
       ...this.env, GIT_INDEX_FILE: join(this.storage, 'index'), GIT_OBJECT_DIRECTORY: join(this.storage, 'objects')
     } : { ...this.env, GIT_INDEX_FILE: join(this.cwd, '.git', 'relaydock-index') }
     if (this.external) args.unshift('-c', 'core.splitIndex=false', '-c', 'core.hooksPath=/dev/null')
-    const { stdout } = await execute('git', args, {
+    const command = execute('git', args, {
       cwd: this.cwd, signal, maxBuffer: 4 * 1024 * 1024, env
     })
-    return stdout
+    if (input) {
+      // A failed Git command may close its pipe early. Its exit status reports the failure.
+      command.child.stdin?.on('error', () => {}).end(input)
+    }
+    return (await command).stdout
   }
 
   async init(signal: AbortSignal) {
     if (this.external) throw new Error('Cannot initialize an external workspace')
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     await mkdir(this.cwd, { mode: 0o700 })
-    await this.git(signal, 'init', '-q')
-    this.tree = (await this.git(signal, 'write-tree')).trim()
+    await this.git(signal, ['init', '-q'])
+    this.tree = (await this.git(signal, ['write-tree'])).trim()
     this.initial = this.tree
   }
 
@@ -81,8 +85,19 @@ export class CliWorkspace {
   }
 
   private async snapshot(signal: AbortSignal) {
-    await this.git(signal, 'add', '-A', '--', '.')
-    return (await this.git(signal, 'write-tree')).trim()
+    if (this.external) {
+      // Only the project's index knows which ignored files are tracked. Read names
+      // from it, then snapshot their working copies in a fresh private index.
+      const { stdout } = await execute('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false',
+        'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '.'], {
+        cwd: this.cwd, env: this.env, signal, encoding: 'buffer', maxBuffer: 16 * 1024 * 1024
+      })
+      await this.git(signal, ['read-tree', '--empty'])
+      await this.git(signal, ['update-index', '--add', '--remove', '-z', '--stdin'], stdout)
+    } else {
+      await this.git(signal, ['add', '-A', '--', '.'])
+    }
+    return (await this.git(signal, ['write-tree'])).trim()
   }
 
   async changes(signal: AbortSignal): Promise<DiffHunk[]> {
@@ -110,8 +125,8 @@ export class CliWorkspace {
   }
 
   private async diff(signal: AbortSignal, from: string, to: string, paths: string[] = []): Promise<DiffHunk[]> {
-    const diff = await this.git(signal, '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-renames',
-      '--relative', '--numstat', '-z', '-p', from, to, '--', ...paths)
+    const diff = await this.git(signal, ['--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-renames',
+      '--relative', '--numstat', '-z', '-p', from, to, '--', ...paths])
     // -z gives exact paths (including spaces and tabs) before the ordered patches.
     const [stats, patches] = diff.split('\0\0')
     if (!stats || !patches) return []

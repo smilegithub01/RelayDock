@@ -112,6 +112,30 @@ for (const provider of cliProviders) {
   })
 }
 
+test('external diffs include tracked files matching ignore rules but skip ignored local files', async t => {
+  const { root, dispatch, post, until, restart } = await setup(t, ['opencode'], true)
+  const cwd = join(root, 'project')
+  await mkdir(cwd)
+  git(cwd, 'init', '-q')
+  await writeFile(join(cwd, 'sample.txt'), 'original\n')
+  git(cwd, 'add', 'sample.txt')
+  await writeFile(join(cwd, '.gitignore'), '*.txt\n')
+  const index = await readFile(join(cwd, '.git', 'index'))
+
+  restart({ FIXTURE_CWD: cwd })
+  const id = await dispatch('opencode', 'first', 'coding', cwd)
+  const completed = () => until(id, data => data.task.status === 'completed')
+  const first = await completed()
+  assert.equal(first.diffs[0]?.filePath, 'sample.txt')
+  assert.match(first.diffs[0]!.patch, /-original\n\+first/)
+  await writeFile(join(cwd, 'ignored.txt'), 'local\n')
+  assert.equal((await post('tasks/' + id + '/steer', { instruction: 'next' })).status, 200)
+  const next = await completed()
+  assert.deepEqual(next.diffs.map(diff => diff.filePath), ['sample.txt'])
+  assert.match(next.turnDiffs!.at(-1)!.patch, /-first\n\+next/)
+  assert.deepEqual(await readFile(join(cwd, '.git', 'index')), index)
+})
+
 test('new files and later changes are relative to cwd in a linked Git worktree subdirectory', async t => {
   const { root, dispatch, post, until, restart } = await setup(t, ['opencode'], true)
   const repo = join(root, 'repo')
