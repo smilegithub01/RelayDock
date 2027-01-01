@@ -141,20 +141,27 @@ export function Conversation({ detail, delivery, inspect, resend, disabled }: {
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const following = useRef(true)
-  const previous = useRef(0)
   const before = useRef(0)
   const [jump, setJump] = useState(false)
+  const [unread, setUnread] = useState(false)
   const [limit, setLimit] = useState(pageSize)
+  const [pinnedStart, setPinnedStart] = useState<number>()
   const { task, turns, blocks, tools, turnDiffs } = detail
   const rows = useMemo(() => streamRows(detail), [turns, blocks, tools, turnDiffs])
+  // Keep the first rendered row mounted while new blocks arrive below the reader.
+  const start = pinnedStart ?? Math.max(0, rows.length - limit)
   const pending = delivery && (delivery.error || (task.turn.index <= delivery.turn && task.pending.length <= delivery.pending))
     ? delivery : undefined
 
-  function follow(value: boolean) { following.current = value; setJump(!value) }
+  function follow(value: boolean) {
+    following.current = value
+    setJump(!value)
+    setPinnedStart(previous => value ? undefined : previous ?? start)
+    if (value) setUnread(false)
+  }
   function bottom() {
     const el = viewport.current!
     el.scrollTop = el.scrollHeight
-    previous.current = el.scrollTop
   }
   useLayoutEffect(() => {
     if (typeof ResizeObserver === 'undefined') return
@@ -167,10 +174,12 @@ export function Conversation({ detail, delivery, inspect, resend, disabled }: {
     const el = viewport.current!
     if (before.current) {
       el.scrollTop += el.scrollHeight - before.current
-      previous.current = el.scrollTop
       before.current = 0
     } else if (following.current) bottom()
   }, [rows, pending, limit])
+  useLayoutEffect(() => {
+    if (!following.current) setUnread(true)
+  }, [blocks, tools, turnDiffs, task.status, task.turn.index])
   useLayoutEffect(() => {
     if (pending && !pending.error) { follow(true); bottom() }
   }, [pending])
@@ -188,16 +197,15 @@ export function Conversation({ detail, delivery, inspect, resend, disabled }: {
     }} ref={viewport} tabIndex={0} aria-label="Conversation" onScroll={event => {
       const el = event.currentTarget
       const distance = el.scrollHeight - el.clientHeight - el.scrollTop
-      if (el.scrollTop < previous.current && distance > 1) follow(false)
-      else if (distance < 80) follow(true)
-      previous.current = el.scrollTop
+      follow(distance < 80)
     }}>
       <div className="stream-content">
-        {rows.length > limit && <button className="older" onClick={() => {
+        {start > 0 && <button className="older" onClick={() => {
           before.current = viewport.current!.scrollHeight
+          setPinnedStart(Math.max(0, start - pageSize))
           setLimit(limit + pageSize)
         }}>加载更早消息</button>}
-        {rows.slice(-limit).map(row => {
+        {rows.slice(start).map(row => {
           if (row.kind === 'prompt') return <div className="turn" key={row.key}>
             <div className="divider">Turn {row.turn.index}{row.turn.startedAt && ' · ' + time(row.turn.startedAt).slice(0, 5)}</div>
             <Bubble text={row.turn.prompt}/>
@@ -218,6 +226,6 @@ export function Conversation({ detail, delivery, inspect, resend, disabled }: {
         {pending && <Outgoing {...pending} retry={() => resend(pending.prompt)}/>}
       </div>
     </div>
-    {jump && <button className="jump" onClick={() => { follow(true); bottom() }}><ArrowDown size={14}/>回到底部</button>}
+    {jump && <button className="jump" onClick={() => { follow(true); bottom() }}><ArrowDown size={14}/>{unread ? '新输出' : '回到底部'}</button>}
   </div>
 }

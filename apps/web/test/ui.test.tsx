@@ -397,6 +397,39 @@ test('long transcripts mount one segment initially and reveal earlier turns on d
   assert.equal(container.querySelector('.bubble')?.textContent, 'Question 111')
 })
 
+test('reading history keeps the viewport stable until the new output button is pressed', async t => {
+  const { store } = createApp(undefined, {})
+  const task = store.overview().tasks.find(t => t.status === 'running')!
+  const detail = store.detail(task.id)!
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const render = async () => act(() => root.render(<MemoryRouter>
+    <Detail task={task} now={task.updatedAt} detail={{ ...detail }}/>
+  </MemoryRouter>))
+  await render()
+  const stream = container.querySelector<HTMLElement>('.stream')!
+  Object.defineProperty(stream, 'scrollHeight', { value: 1000 })
+  async function scroll(distance: number) {
+    stream.scrollTop = stream.scrollHeight - stream.clientHeight - distance
+    await act(() => { stream.dispatchEvent(new window.Event('scroll')) })
+  }
+  await scroll(42)
+  detail.blocks = [...detail.blocks!, { kind: 'reply', turnIndex: 1, id: 'a', text: 'First' }]
+  await render()
+  assert.equal(stream.scrollTop, stream.scrollHeight)
+  await scroll(300)
+  const top = stream.scrollTop
+  assert.equal(container.querySelector('.jump')?.textContent, '回到底部')
+  detail.blocks = [...detail.blocks!, { kind: 'reply', turnIndex: 1, id: 'b', text: 'More' }]
+  await render()
+  assert.equal(stream.scrollTop, top)
+  assert.equal(container.querySelector('.jump')?.textContent, '新输出')
+  await act(() => container.querySelector<HTMLButtonElement>('.jump')!.click())
+  assert.equal(stream.scrollTop, stream.scrollHeight)
+  assert.equal(container.querySelector('.jump'), null)
+})
+
 test('inbox groups review and failure, retries the same turn and stops a running task', async t => {
   const { app, store, tick } = createApp(undefined, {})
   t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
