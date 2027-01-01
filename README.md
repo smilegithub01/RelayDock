@@ -13,6 +13,10 @@ A multi-agent command workbench for running **Codex**, **Antigravity**, and **Op
 > [!WARNING]
 > **Test and practice data only.** Agents can run local commands with the server account's permissions. Public access requires a token and HTTPS. Read [Security](#security) before enabling a CLI.
 
+![RelayDock Demo dashboard with a review request pinned above three active tasks, one queued task, and one completed task](assets/relaydock-demo.png)
+
+*Demo mode with six built-in sample tasks. All providers are simulated here. The CPU, memory, and disk readings come from the host.*
+
 ## Features
 
 | Workflow | What you can do |
@@ -37,6 +41,12 @@ pnpm dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173) and look for **Demo** in the header. Vite proxies `/api` to the server on `127.0.0.1:8787`. Press **Ctrl+C** to stop both processes.
+
+### Try a review in Demo mode
+
+1. Enter `@codex Add a cache option` in **Dispatch** and press **Enter**. The task opens in the conversation view.
+2. When **Needs review** appears, open the diff summary card to inspect the simulated change to `src/options.ts`.
+3. Under **Steer agent**, send `Check the cache setting.` with **Follow up**. Watch **Turn 2** in the same conversation, then choose **Approve** when the review returns.
 
 ### Preview a build
 
