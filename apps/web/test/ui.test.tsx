@@ -111,11 +111,13 @@ test('Dispatch restores only current per-provider choices and clears a selection
   assert.equal(model.value, 'two')
 })
 
-test('cards and task headings display the dispatched model and label unknown defaults', async t => {
+test('cards and task headings show model and source, with job card paths in task info', async t => {
   const { app, store } = createApp(undefined, {})
   const model = 'vendor/new-version'
+  const source = 'xiaolian'
+  const jobCardPath = '/remote/任务 1.md'
   const response = await app.request('/api/tasks/dispatch', {
-    method: 'POST', body: JSON.stringify({ model, provider: 'mock', taskType: 'general', prompt: 'Test' })
+    method: 'POST', body: JSON.stringify({ model, source, jobCardPath, provider: 'mock', taskType: 'general', prompt: 'Test' })
   })
   const { id } = await response.json()
   const overview = store.overview()
@@ -126,12 +128,16 @@ test('cards and task headings display the dispatched model and label unknown def
   for (const task of overview.tasks) {
     const card = container.querySelector('a[href="/tasks/' + task.id + '"] .task-model')
     assert.equal(card?.textContent, '模型 · ' + (task.id === id ? model : '默认'))
+    assert.equal(card?.nextElementSibling?.textContent, '来源 · ' + (task.id === id ? source : 'unknown'))
   }
   const detail = store.detail(id)!
   await act(() => root.render(<MemoryRouter>
     <Detail now={overview.resources.ts} task={detail.task} detail={detail}/>
   </MemoryRouter>))
   assert.equal(container.querySelector('.detail-heading .task-model')?.textContent, '模型 · ' + model)
+  assert.equal(container.querySelector('.detail-heading .task-source')?.textContent, '来源 · ' + source)
+  await act(() => container.querySelector<HTMLButtonElement>('button[aria-label="任务信息"]')!.click())
+  assert.equal(container.querySelector('.info-panel:not([hidden]) .job-card-path')?.textContent, '任务书路径' + jobCardPath)
 })
 
 test('all statuses share four fixed card slots with a reserved two-line summary', async t => {
@@ -206,7 +212,9 @@ test('401 locks the dashboard, login restores snapshots, POST and encoded EventS
   assert.equal(window.localStorage.getItem('relaydock.access'), token)
   assert.equal(new URL(stream, window.location.href).searchParams.get('token'), token)
   assert.ok(container.querySelector('.dispatch'))
-  assert.equal((await api.dispatch({ provider: 'mock', taskType: 'general', prompt: 'Test' })).status, 'queued')
+  const task = await api.dispatch({ provider: 'mock', taskType: 'general', prompt: 'Test' })
+  assert.equal(task.status, 'queued')
+  assert.equal(task.source, 'window')
   window.localStorage.clear()
   await act(async () => {
     await assert.rejects(api.act('t_106', { action: 'stop' }), { status: 401 })

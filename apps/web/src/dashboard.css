@@ -15,7 +15,9 @@
 .card-link .provider { grid-column: 1 / -1; padding-right: 30px; gap: 6px; white-space: nowrap; }
 .card-link .badge { font-size: 11px; padding: 3px 6px; }
 .card-link time { font-size: 11px; color: var(--muted); }
-.card-link .task-model { grid-column: 1 / -1; font-size: 11px; line-height: 16px; }
+.card-link .task-meta { grid-column: 1 / -1; min-width: 0; }
+.card-link .task-meta small { font-size: 11px; line-height: 16px; }
+.card-link .task-source { flex-shrink: 0; max-width: 48%; }
 .card-link h3 { font-size: 15px; line-height: 21px; }
 .card-link .summary { font-size: 12px; line-height: 18px; min-height: 36px; color: var(--muted); }
 .card-link .summary[role=status] { color: var(--violet); }
