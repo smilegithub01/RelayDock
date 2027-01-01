@@ -142,6 +142,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       process: new CliProcess(this.driver), abort: new AbortController(),
       initialized: cwd !== undefined, tools: new Map(),
       card: {
+        observedTurns: 0, suspectedStuck: false,
         id: taskId, taskType, ...(model && { model }), cwdLabel: this.redact(basename(workspace.cwd)), title: this.redact(prompt),
         provider: this.provider, executor: this.provider,
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
@@ -431,6 +432,10 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   shutdown() {
     this.enabled = false
-    for (const job of this.active) this.terminate(job, 'stopped', 'Server shutdown')
+    for (const job of this.active) {
+      if (job.abort.signal.aborted) continue
+      job.card.interrupted = { reason: 'server_shutdown', at: now() }
+      this.terminate(job, 'stopped', 'Server shutdown')
+    }
   }
 }

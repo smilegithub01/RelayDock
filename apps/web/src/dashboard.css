@@ -17,10 +17,14 @@
 .card-link time { font-size: 11px; color: var(--muted); }
 .card-link .task-meta { grid-column: 1 / -1; min-width: 0; container-type: inline-size; }
 .card-link .task-meta small { font-size: 11px; line-height: 16px; }
-.card-link .task-source { flex-shrink: 0; max-width: 48%; }
+.card-link .task-source { flex-shrink: 0; max-width: 38%; }
+.turn-count { flex: none; white-space: nowrap; }
+.card-link .turn-count { margin-left: auto; }
+.turn-count[data-warning] { color: var(--amber); font-weight: 600; }
+.badge[data-warning] { --tone: var(--amber); }
 @container (max-width: 300px) {
-  .task-model[title] span, .task-model[title] + .task-source span { display: none; }
-  .task-model[title] + .task-source { border-left: 1px solid var(--line); padding-left: 8px; }
+  .card-link .task-model span, .card-link .task-source span { display: none; }
+  .card-link .task-source { border-left: 1px solid var(--line); padding-left: 8px; }
 }
 .card-link h3 { font-size: 15px; line-height: 21px; }
 .card-link .summary { font-size: 12px; line-height: 18px; min-height: 36px; color: var(--muted); }

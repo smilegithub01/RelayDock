@@ -9,6 +9,8 @@ import { redactor } from './redact.js'
 // Explicit demo runs use only MockAdapter and in-memory storage, even in a configured checkout.
 export const demoEnv: NodeJS.ProcessEnv = { RELAYDOCK_PORT: '8790', RELAYDOCK_WEB_PORT: '5173' }
 
+export const defaultStuckThresholdMs = 12 * 60 * 1000
+
 export const commands = { codex: 'codex', antigravity: 'agy', opencode: 'opencode' } satisfies Record<CliProvider, string>
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const filename = 'relaydock.config.json'
@@ -71,7 +73,14 @@ export function loadConfig(input: NodeJS.ProcessEnv = process.env, directory = r
       invalid(field, value, 'Use an absolute path without ~ or variables.')
     return value
   }
-  const config = object(filename, read(directory), ['workspaceRoot', 'dataDir', 'port', 'webPort', 'executors'])
+  const config = object(filename, read(directory), ['workspaceRoot', 'dataDir', 'port', 'webPort', 'stuckThresholdMs', 'executors'])
+  const threshold = config.stuckThresholdMs
+  const thresholdFix = 'Use a positive integer number of milliseconds.'
+  if (threshold !== undefined && (typeof threshold !== 'number' || !Number.isSafeInteger(threshold) || threshold < 1))
+    invalid('stuckThresholdMs', threshold, thresholdFix)
+  const raw = set('RELAYDOCK_STUCK_THRESHOLD_MS', threshold?.toString(), String(defaultStuckThresholdMs))
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) < 1)
+    invalid('RELAYDOCK_STUCK_THRESHOLD_MS', raw, thresholdFix)
   port('RELAYDOCK_PORT', 'port', '8787')
   port('RELAYDOCK_WEB_PORT', 'webPort', '4173')
   if (Number(env.RELAYDOCK_PORT) === Number(env.RELAYDOCK_WEB_PORT))

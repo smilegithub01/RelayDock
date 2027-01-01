@@ -11,7 +11,7 @@ import { Steer } from './Steer'
 import { Conversation } from './Conversation'
 import type { Delivery } from './Conversation'
 import { LogList } from './Logs'
-import { botKey, MetricSummary, ProviderIcon, providerNames, Status, elapsed, StepProgress, useCommand } from './shared'
+import { botKey, MetricSummary, ObservedTurns, ProviderIcon, providerNames, Status, elapsed, StepProgress, useCommand } from './shared'
 
 const Chart = lazy(() => import('./Chart'))
 const tabs = ['Diff', 'Artifacts', '原始日志'] as const
@@ -73,6 +73,7 @@ function Heading({ task, detail, now, readOnly, open }: {
       <div className="task-meta">
         <small className="task-model">模型 · {task.model ?? '默认'}</small>
         <small className="task-source">来源 · {task.source}</small>
+        <ObservedTurns task={task}/>
       </div>
     </div>
     <Status task={task}/>
@@ -81,6 +82,11 @@ function Heading({ task, detail, now, readOnly, open }: {
     {show && <button className="dismiss" aria-label="关闭任务信息" onClick={() => toggle(false)}/>}
     <aside className="panel info-panel" hidden={!show}>
       <h2>{task.title}</h2>
+      {task.suspectedStuck && <p className="session-warning">长时间没有任务事件。任务仍在运行，请检查日志。</p>}
+      {task.status === 'stopped' && task.interrupted && <p className="session-warning">
+        {task.interrupted.reason === 'server_shutdown' ? '服务关闭时中断' : '服务重启时检测到中断'}
+        {' · '}<time dateTime={task.interrupted.at}>{new Date(task.interrupted.at).toLocaleString()}</time>
+      </p>}
       {task.jobCardPath && <p className="job-card-path"><small>任务书路径</small><br/>{task.jobCardPath}</p>}
       {task.archived && <p>已归档，可在 Settings 恢复</p>}
       <div className="row flex-wrap gap-2"><small>Turn {turnIndex(task)}</small>

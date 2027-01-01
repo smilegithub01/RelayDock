@@ -2,15 +2,15 @@ import { useState } from 'react'
 import { ArrowRight, ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
+import { attentionReason, awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
-import { api } from './feed'
+import { api, taskCommands } from './feed'
 import { useDispatchModel } from './useDispatchModel'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
 import { HistoryList } from './History'
 import { Outgoing } from './Conversation'
 import { Bot } from './Bot'
-import { botKey, canControl, enabledProviders, MetricSummary, elapsed, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
+import { botKey, canControl, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
 
 function Resources({ overview }: { overview: Snapshot }) {
   const { tasks, resources: { global, today, host } } = overview
@@ -61,6 +61,7 @@ function relativeTime(date: string, now: string) {
 function Card({ task, resources }: { task: TaskCardState; resources: ResourceSnapshot }) {
   const { metrics, status } = task
   const { run, busy, message } = useCommand()
+  const [commands] = useState(taskCommands)
   const review = status === 'needs_review'
   const retry = status === 'failed'
   const closed = status === 'completed' || status === 'stopped'
@@ -79,6 +80,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
       <div className="task-meta row gap-3">
         <small className="task-model truncate" title={task.model}><span>模型 · </span>{task.model ?? '默认'}</small>
         <small className="task-source truncate" title={'来源 · ' + task.source}><span>来源 · </span>{task.source}</small>
+        <ObservedTurns task={task}/>
       </div>
       <h3 className="line-clamp-1" title={task.title}>{task.title}</h3>
       <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>
@@ -92,14 +94,14 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         title={retry && task.sessionIssue ? '无法继续原会话，请进入详情恢复' : undefined}
         className={review || retry || closed ? 'accept' : 'stop'} onClick={() => void run(async () => {
         if (retry) {
-          await api.steer(task.id, { instruction: task.turn.prompt })
+          await commands.steer(task.id, { instruction: task.turn.prompt })
           return ''
         }
         if (closed) {
-          await api.dispatch({ provider: task.provider, model: task.model, prompt: task.title, taskType: task.taskType })
+          await commands.dispatch({ provider: task.provider, model: task.model, prompt: task.title, taskType: task.taskType })
           return 'Dispatched again'
         }
-        if (awaitingFollowUp(task)) await api.steer(task.id, { cancel: task.pending.map(item => item.id) })
+        if (awaitingFollowUp(task)) await commands.steer(task.id, { cancel: task.pending.map(item => item.id) })
         else await api.act(task.id, { action: review ? 'approve' : 'stop' })
         return ''
       })}>{retry ? '重试' : closed ? 'Rerun' : review ? 'Accept' : status === 'queued' ? 'Cancel' : 'Stop'}</button> : <small>Read only</small>}
@@ -149,6 +151,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   const { model, models, select, loading, restoring } = useDispatchModel(provider)
   const [taskType, setTaskType] = useState<TaskType>('coding')
   const { run, busy, message } = useCommand()
+  const [commands] = useState(taskCommands)
   if (!provider) return <p className="panel muted text-center" id="dispatch" tabIndex={-1}>
     Dispatch is paused. <Link to="/settings" className="underline">Enable a provider in Settings</Link>
   </p>
@@ -161,7 +164,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
       setSending(text)
       setError('')
       try {
-        const task = await api.dispatch({ provider, taskType, prompt: text, model: model || undefined })
+        const task = await commands.dispatch({ provider, taskType, prompt: text, model: model || undefined })
         void navigate('/tasks/' + task.id)
       } catch (error) {
         setError(error instanceof Error ? error.message : 'Dispatch failed')
@@ -212,9 +215,9 @@ export function Overview({ overview }: { overview: Snapshot }) {
   const tasks = overview.tasks.filter(t => (provider === 'all' || t.provider === provider) &&
     (status === 'all' || t.status === status) && matchesTitle(t.title, query))
   const groups = {
-    inbox: tasks.filter(task => task.status === 'needs_review' || task.status === 'failed'),
-    running: tasks.filter(task => ['running', 'streaming', 'building'].includes(task.status)),
-    remaining: tasks.filter(task => ['queued', 'stopped', 'completed'].includes(task.status))
+    inbox: tasks.filter(attentionReason),
+    running: tasks.filter(task => !attentionReason(task) && ['running', 'streaming', 'building'].includes(task.status)),
+    remaining: tasks.filter(task => !attentionReason(task) && ['queued', 'stopped', 'completed'].includes(task.status))
   }
   function group(name: keyof typeof groups, label: string) {
     const items = groups[name]

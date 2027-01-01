@@ -55,6 +55,7 @@ test('doctor checks the configured CLI and directories, and masks the token from
   assert.match(output, /opencode default model: fixture .*config.*models: 2 .*config/)
   assert.match(output, /codex default model: CLI default .*default.*models: 0 .*default/)
   assert.match(output, /WARN.*antigravity off \[default\].*agy/)
+  assert.match(output, /Stuck threshold 720000 ms \[default\]/)
   assert.match(output, /PORT .*\[config\] free/)
   assert.deepEqual(readdirSync(join(root, 'data')), [])
   assert.deepEqual(readdirSync(join(root, 'work')), [])

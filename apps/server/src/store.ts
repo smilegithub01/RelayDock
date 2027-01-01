@@ -1,3 +1,4 @@
+import { defaultStuckThresholdMs } from './config.js'
 import { Visibility } from './visibility.js'
 import { hostSampler, todayUsage } from './dashboard.js'
 import { randomUUID } from 'node:crypto'
@@ -12,11 +13,13 @@ export class EventStore {
   private readonly ring: AgentEvent[] = []
   private readonly listeners = new Set<(event: AgentEvent) => void>()
   private readonly details = new Map<string, TaskDetail>()
+  private readonly lastActivity = new Map<string, number>()
   private readonly sampleHost = hostSampler()
   private resources?: ResourceSnapshot
   private logs: LogEntry[] = []
 
-  constructor(private readonly capacity = 2048, readonly visibility = new Visibility()) {}
+  constructor(private readonly capacity = 2048, readonly visibility = new Visibility(),
+    private readonly stuckThresholdMs = defaultStuckThresholdMs) {}
 
   private card(task: TaskCardState) {
     if (this.visibility.hidden(task.id)) return { ...task, archived: true }
@@ -28,7 +31,7 @@ export class EventStore {
 
   visibilityChanged(taskIds: string[]) {
     const ts = new Date().toISOString()
-    for (const id of taskIds) this.append({ type: 'task.state', ts, payload: this.details.get(id)!.task })
+    for (const id of taskIds) this.publish({ type: 'task.state', ts, payload: this.details.get(id)!.task })
     this.append({ type: 'metrics.snapshot', ts, payload: {
       ...this.resources!, visibilityRevision: this.visibility.revision
     } })
@@ -44,8 +47,38 @@ export class EventStore {
 
   get cursor() { return `${this.epoch}:${this.sequence}` }
 
-  // One global ordering across providers. A process restart invalidates all old cursors.
+  // Only adapter events count as activity. Derived state, archive changes and
+  // host metrics must never reset the clock or change the task's updatedAt.
   append(incoming: Incoming<AgentEvent>) {
+    if (incoming.type === 'metrics.snapshot') return this.publish(incoming)
+    if (incoming.type === 'task.state') {
+      const task = incoming.payload
+      if (!task.paused && ['running', 'streaming', 'building'].includes(task.status))
+        this.lastActivity.set(task.id, Date.now())
+      else this.lastActivity.delete(task.id)
+      return this.publish({ ...incoming, payload: { ...task, suspectedStuck: false } })
+    }
+    const id = incoming.taskId
+    if (this.lastActivity.has(id)) this.lastActivity.set(id, Date.now())
+    this.publish(incoming)
+    const task = this.details.get(id)?.task
+    if (task?.suspectedStuck)
+      this.publish({ type: 'task.state', ts: incoming.ts, payload: { ...task, suspectedStuck: false } })
+  }
+
+  checkActivity() {
+    const now = Date.now()
+    for (const [id, last] of this.lastActivity) {
+      if (now - last <= this.stuckThresholdMs) continue
+      const { task } = this.details.get(id)!
+      if (!task.suspectedStuck) this.publish({
+        type: 'task.state', ts: new Date(now).toISOString(), payload: { ...task, suspectedStuck: true }
+      })
+    }
+  }
+
+  // One global ordering across providers. A process restart invalidates all old cursors.
+  private publish(incoming: Incoming<AgentEvent>) {
     this.sequence++
     const event = { ...incoming, id: this.cursor }
     if (event.type === 'task.state') event.payload = this.card(event.payload)
@@ -73,6 +106,7 @@ export class EventStore {
   }
 
   restore(detail: TaskDetail) {
+    this.lastActivity.delete(detail.task.id)
     this.details.set(detail.task.id, structuredClone({ ...detail, task: this.card(detail.task) }))
     this.logs = this.logs.filter(log => log.taskId !== detail.task.id).concat(detail.logs)
       .sort((a, b) => a.ts.localeCompare(b.ts)).slice(-logLimit)

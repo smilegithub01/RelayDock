@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
+import { readSnapshot, saveSnapshot } from './snapshots.js'
 import { join } from 'node:path'
 import { HTTPException } from 'hono/http-exception'
 import type { CliProvider, VisibilityInput, VisibilityResult } from '@relaydock/protocol'
@@ -28,8 +29,14 @@ export class Visibility {
   constructor(directory?: string) {
     if (!directory) return
     this.path = join(directory, 'visibility.json')
-    if (!existsSync(this.path)) return
-    const saved: Marker[] = JSON.parse(readFileSync(this.path, 'utf8'))
+    if (!['', '.bak', '.bak.1'].some(suffix => existsSync(this.path + suffix))) return
+    const saved = readSnapshot(this.path, value => {
+      const markers = value as Marker[]
+      if (!Array.isArray(markers) || !markers.every(marker => typeof marker.source === 'string' &&
+          typeof marker.external_id === 'string' && typeof marker.operation === 'string'))
+        throw new Error('Invalid visibility snapshot')
+      return markers
+    })
     for (const marker of saved) this.markers.set(publicId(marker.source, marker.external_id), marker)
   }
 
@@ -64,11 +71,7 @@ export class Visibility {
       if (hide) next.set(id, { source, external_id, operation })
       else next.delete(id)
     }
-    if (this.path) {
-      const tmp = this.path + '.' + operation + '.tmp'
-      writeFileSync(tmp, JSON.stringify([...next.values()]), { flag: 'wx', mode: 0o600, flush: true })
-      renameSync(tmp, this.path)
-    }
+    if (this.path) saveSnapshot(this.path, [...next.values()])
     this.markers = next
     this.revision = operation
     return { ids, result: { count, ...(hide && { operation }) } }

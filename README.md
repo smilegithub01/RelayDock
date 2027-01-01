@@ -25,7 +25,7 @@ A multi-agent command workbench for running **Codex**, **Antigravity**, and **Op
 | Follow the conversation | Your prompt appears immediately, before the server confirms delivery. The stream shows Markdown replies and inline tool calls as the CLI reports them. Scroll up to pause auto-scroll and return to the bottom to resume. |
 | Review changes | Open a diff summary card to inspect one turn's patch, switch to the cumulative diff, or download individual `.patch` files. |
 | Continue a session | Send a follow-up in the same CLI session and workspace, or queue instructions while a turn runs. [Import local history](#local-history) to pick up an earlier conversation. |
-| See what needs attention | The inbox pins `needs_review` and `failed` tasks above active work. Accept a review, retry a failed turn if its session is available, or stop a running task in one click. |
+| See what needs attention | The inbox pins reviews, failures, suspected stalls and server interruptions above active work. Use the [digest](#task-digest-and-activity) for a compact API view. |
 | Monitor usage | Check active concurrency slots, today's reported input and output tokens, and Linux host CPU, memory, and disk usage when available. |
 | Organize work | Search task and history titles with **Ctrl/⌘ + K**. Archive tasks or hide history entries, undo within five seconds, or restore later in **Settings**. Archiving leaves running tasks active. |
 
@@ -66,7 +66,7 @@ pnpm start
 
 The [Adapter Hub](apps/server/src/hub.ts) selects its mode at startup: **Demo** (default) when no CLI switch is `1`; **Real** when any CLI switch is `1` (only selected executors accept tasks; failures do not fall back to simulation). For real tasks, configure the CLI's own auth and keep `RELAYDOCK_TOKEN` out of Vite (no `VITE_*`).
 
-The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `dataDir`, `port`, `webPort`, and `executors`. Each executor (`codex`, `antigravity`, `opencode`) accepts `enabled`, `bin` (absolute path), `defaultModel`, `models`, and `discoverModels`. Environment variables take priority over individual config fields. All fields are optional.
+The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `dataDir`, `port`, `webPort`, `stuckThresholdMs`, and `executors`. Each executor (`codex`, `antigravity`, `opencode`) accepts `enabled`, `bin` (absolute path), `defaultModel`, `models`, and `discoverModels`. Environment variables take priority over individual config fields. All fields are optional.
 
 <details>
 <summary>Environment variables</summary>
@@ -82,6 +82,7 @@ The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `
 | `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | Parent dir for isolated CLI workspaces. |
 | `RELAYDOCK_<CLI>_MAX` | `2` | Concurrent tasks per executor (`<CLI>` = `CODEX`/`ANTIGRAVITY`/`OPENCODE`). |
 | `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | Per-turn timeout ms. |
+| `RELAYDOCK_STUCK_THRESHOLD_MS` | `720000` | Warn after 12 minutes without a task event. Accepts positive integer milliseconds. |
 | `RELAYDOCK_<CLI>_MODEL` | CLI default | Default model for new tasks. |
 | `RELAYDOCK_<CLI>_MODELS` | Unset | Comma-separated model IDs without spaces. |
 | `RELAYDOCK_<CLI>_DISCOVER_MODELS` | On unless a list is supplied | Set to `1` to try the CLI first or `0` to skip discovery. |
@@ -142,6 +143,14 @@ In a Git working tree, `GET /api/tasks/:id` returns `diffs` with file paths rela
 
 **The CLI edits files in place.** Path validation helps prevent mistakes. It provides no sandbox. Anyone with the server token can already use prompts to run commands with the server account's permissions. Keep the data directory private and outside the project because snapshots can contain file contents.
 
+#### Retrying commands
+
+Supply an optional `idempotencyKey` in the JSON body of `POST /api/tasks/dispatch`, `POST /api/tasks/:id/steer` or `POST /api/history/:id/resume`. It follows the same rules as `source` (1–64 characters). Invalid keys return HTTP 400. For example, send `{"instruction":"Run the checks","idempotencyKey":"client-7/checks-42"}` to a task's steer endpoint.
+
+Generate a unique key per operation and reuse it if the response is lost. The first successful request starts a **24-hour** window. Concurrent or later retries return HTTP 200 with the original task's current state and `deduplicated: true`, without scheduling more work. Retries do not extend the window. All callers share the dispatch namespace. Steer and history resume each scope keys to the target ID. Use a fresh key for a different instruction, including cancellation.
+
+The browser generates keys automatically and reuses them for rapid dispatch clicks and retries of an unchanged draft. The server keeps accepted keys in private task snapshots under `RELAYDOCK_DATA_DIR`. The in-memory demo loses them on restart.
+
 #### Dispatch, wait and collect a report
 
 Two optional dispatch fields stay with the task across follow-ups and restarts. Both appear in task snapshots, including the overview and detail responses. Invalid values return HTTP 400 before task creation.
@@ -173,6 +182,14 @@ curl -fsS "$api/tasks/$id/report" | jq
 | `usage` | Cumulative CLI-reported `input_tokens` and/or `output_tokens`. Explicit zero counts are preserved. Unreported counters are omitted. With no counters or in Demo mode the value is `null`. |
 | `changedFiles` | Number of files in the stored net diff across turns. Reverted files are excluded. Zero also covers tasks without a captured diff. |
 | `finalReply` | First 2,000 Unicode code points of the current turn's last reply in a terminal state. Otherwise `null`. `finalReplyLimit` and `finalReplyTruncated` give the limit and whether text was omitted. |
+
+### Task digest and activity
+
+`GET /api/digest` uses the same access controls and unarchived task set as the overview. `counts` includes every primary status, even when zero. `attention` is an empty array when nothing needs attention. Each entry has `id`, `provider`, `source`, `updatedAt`, `status`, a title capped at 80 Unicode code points and one `reason` from `needs_review`, `failed`, `suspected_stuck` or `interrupted`.
+
+An unpaused `running`, `streaming` or `building` task gets `suspectedStuck: true` after **more than 12 minutes** without an adapter event for that task. Set `stuckThresholdMs` in the config file or `RELAYDOCK_STUCK_THRESHOLD_MS` in the environment to change the threshold. A state, step, log, reply, tool or diff event clears the warning. Host metrics, archiving and the warning itself leave the clock alone. The flag appears in the overview, detail, report, digest entry and live feed. It leaves the primary status, CLI process and execution timeout unchanged.
+
+Cards, details and reports show `observedTurns`, the number of turns RelayDock has started for this task. A batch of queued instructions counts once when it starts. Pausing and resuming the same turn, cancelled drafts and imported CLI history add nothing. The Codex count turns amber at 65 as a reminder to check context. The CLI's internal turn count and limit are unknown.
 
 ### Local history
 
@@ -218,7 +235,9 @@ The browser loads `GET /api/overview`, then subscribes to server-sent events (SS
 
 If the SSE connection goes quiet, the dashboard shows **Polling fallback** and refreshes the current overview, detail, or log scope through REST until live events resume.
 
-After a restart, RelayDock restores saved tasks from disk, marks interrupted turns as stopped, and leaves queued tasks paused until you choose **Resume**. Keep the same data directory, workspaces, and CLI login to continue sessions. If a session expires, **New task with summary** carries the goal, recent result, and draft into a separate task.
+RelayDock writes task and session data to a private temporary file, flushes it to disk and atomically replaces the JSON snapshot. It keeps up to two previous copies (`.bak` and `.bak.1`). On startup it repairs a damaged or missing file from the newest usable copy and logs the filename. Recovery can lose changes newer than that copy. If all copies are invalid, startup stops and preserves the files for recovery.
+
+After a restart, queued tasks stay paused until you choose **Resume**. A previously active turn becomes `stopped` with an `interrupted` record. Its `reason` is `server_shutdown` for an orderly CLI shutdown or `server_restart` for active work discovered during recovery. The `at` timestamp records when the interruption was detected. Operator stops have no interruption record. Keep the same data directory, workspaces, and CLI login to continue sessions. If a session expires, **New task with summary** carries the goal, recent result, and draft into a separate task.
 
 ## Roadmap
 

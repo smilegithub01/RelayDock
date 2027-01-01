@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router'
 import { Send, Terminal, X } from 'lucide-react'
 import type { Delivery } from './Conversation'
 import type { HistoryDetail, TaskDetail, TaskStatus } from '@relaydock/protocol'
-import { api } from './feed'
+import { taskCommands } from './feed'
 import { useCommand } from './shared'
 
 const placeholders: Partial<Record<TaskStatus, string>> = {
@@ -41,6 +41,7 @@ export function Steer({ detail, archive, deliver, ref }: {
   const key = 'relaydock.draft.' + task.id
   const [instruction, setInstruction] = useState(() => readDraft(key))
   const { run, busy, message } = useCommand()
+  const [commands] = useState(taskCommands)
   const [cwd, setCwd] = useState('')
   const [missing, setMissing] = useState(archive?.workspaceMissing)
   const queue = ['running', 'streaming', 'building', 'queued'].includes(task.status)
@@ -55,7 +56,7 @@ export function Steer({ detail, archive, deliver, ref }: {
 
   function cancel(ids: string[]) {
     void run(async () => {
-      await api.steer(task.id, { cancel: ids })
+      await commands.steer(task.id, { cancel: ids })
       deliver(undefined)
       return 'Removed from queue'
     })
@@ -63,7 +64,7 @@ export function Steer({ detail, archive, deliver, ref }: {
 
   function startFresh() {
     void run(async () => {
-      const next = await api.dispatch({
+      const next = await commands.dispatch({
         provider: task.provider, model: task.model, taskType: task.taskType, prompt: summaryPrompt(detail, instruction)
       })
       change('')
@@ -80,9 +81,9 @@ export function Steer({ detail, archive, deliver, ref }: {
     void run(async () => {
       try {
         if (archive) {
-          const next = await api.resume(task.id, { instruction: prompt, cwd: missing ? cwd : undefined })
+          const next = await commands.resume(task.id, { instruction: prompt, cwd: missing ? cwd : undefined })
           void navigate('/tasks/' + next.id)
-        } else await api.steer(task.id, { instruction: prompt })
+        } else await commands.steer(task.id, { instruction: prompt })
         if (instruction.trim() === prompt) change('')
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Send failed'

@@ -104,3 +104,18 @@ test('configuration errors identify the invalid field and fix without exposing s
   assert.throws(() => loadConfig({ RELAYDOCK_CODEX_BIN: 'codex' }, root), /CODEX_BIN = "codex".*absolute/)
   assert.throws(() => loadConfig({ RELAYDOCK_PORT: 'x' }, root), /PORT = "x".*65535/)
 })
+
+test('stuck threshold defaults to 12 minutes, validates milliseconds and prefers the environment', t => {
+  const { root, write } = fixture(t)
+  const load = (env = {}) => loadConfig(env, root).env.RELAYDOCK_STUCK_THRESHOLD_MS
+  assert.equal(load(), '720000')
+  write({ stuckThresholdMs: 45000 })
+  assert.equal(load(), '45000')
+  assert.equal(load({ RELAYDOCK_STUCK_THRESHOLD_MS: '1500' }), '1500')
+  for (const value of ['0', '-1', '2.1', '1e3', '', 'NaN'])
+    assert.throws(() => load({ RELAYDOCK_STUCK_THRESHOLD_MS: value }), /RELAYDOCK_STUCK_THRESHOLD_MS/)
+  for (const stuckThresholdMs of [null, 0, -1, 1.7, '2']) {
+    write({ stuckThresholdMs })
+    assert.throws(() => load(), /stuckThresholdMs/)
+  }
+})

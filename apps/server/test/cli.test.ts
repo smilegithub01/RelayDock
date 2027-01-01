@@ -266,7 +266,7 @@ test('CLI report matches the waited task, accumulated counters and net file chan
   const updatedAt = await wait()
   const first = await report()
   assert.deepEqual(first, {
-    ...input, id, model: 'fixture/model', status: 'completed', createdAt, updatedAt,
+    ...input, id, observedTurns: 1, suspectedStuck: false, model: 'fixture/model', status: 'completed', createdAt, updatedAt,
     durationMs: Date.parse(updatedAt) - Date.parse(createdAt!), usage: { input_tokens: 30, output_tokens: 5 },
     changedFiles: 1, finalReply: 'OK', finalReplyLimit: 2000, finalReplyTruncated: false
   })
@@ -276,6 +276,7 @@ test('CLI report matches the waited task, accumulated counters and net file chan
   assert.equal((await post(path + '/steer', { instruction: 'original' })).status, 200)
   await wait()
   const next = await report()
+  assert.equal(next.observedTurns, 2)
   assert.equal(next.changedFiles, 0)
   assert.equal(next.finalReply, 'Revised')
   assert.deepEqual(next.usage, { input_tokens: 60, output_tokens: 10 })
@@ -616,6 +617,8 @@ test('restart never auto-executes queued work and restores mock review turns', a
   assert.equal(live.detail('t_106'), undefined)
   assert.ok(live.logSnapshot().logs.every(event => event.taskId === active || event.taskId === queued))
   assert.equal(detail(active).task.status, 'stopped')
+  assert.equal(detail(active).task.interrupted?.reason, 'server_shutdown')
+  assert.ok(Date.parse(detail(active).task.interrupted!.at))
   assert.equal(detail(queued).task.paused, true)
   assert.equal(existsSync(join(root, queued)), false)
   await action(queued, 'resume')
@@ -731,4 +734,31 @@ test('an absolute CLI override runs the selected executable outside PATH', async
   const id = await dispatch('opencode', 'chosen')
   const result = await until(id, detail => detail.task.status === 'completed')
   assert.equal(result.diffs[0]?.filePath, 'sample.txt')
+})
+
+test('a damaged CLI checkpoint recovers its session, interrupted turn and steer receipt together', async t => {
+  const { root, post, dispatch, detail, until, tick, restart } = await setup(t, ['opencode'], true)
+  const id = await dispatch('opencode', 'first')
+  await until(id, d => d.task.status === 'completed')
+  const path = 'tasks/' + id + '/steer'
+  const input = { instruction: 'wait', idempotencyKey: 'turn-2' }
+  assert.equal((await post(path, input)).status, 200)
+  await until(id, d => d.tools.some(tool => tool.turnIndex === 2 && tool.status === 'running'))
+  tick()
+  restart()
+  const warnings: string[] = []
+  t.mock.method(console, 'warn', (message: string) => warnings.push(message))
+  await writeFile(join(root, 'state', id + '.json'), '{')
+  restart()
+  assert.match(warnings[0]!, /Recovered .*\.bak/)
+  assert.equal(detail(id).task.interrupted?.reason, 'server_restart')
+  assert.equal(detail(id).task.sessionIssue, undefined)
+  const retry = await post(path, input)
+  assert.equal((await retry.json()).deduplicated, true)
+  assert.equal(detail(id).task.status, 'stopped')
+  assert.equal(detail(id).task.observedTurns, 2)
+  assert.equal((await post(path, { instruction: 'finish', idempotencyKey: 'turn-3' })).status, 200)
+  const final = await until(id, d => d.task.status === 'completed')
+  assert.equal(final.task.observedTurns, 3)
+  assert.ok(final.steps.some(step => step.turnIndex === 3 && step.label.startsWith('Resume')))
 })

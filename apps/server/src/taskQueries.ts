@@ -1,6 +1,22 @@
-import { cumulativeDiffs, isTerminalStatus, reportedTokens } from '@relaydock/protocol'
-import type { TaskCardState, TaskDetail, TaskReport, TaskWaitResult } from '@relaydock/protocol'
+import { attentionReason, cumulativeDiffs, isTerminalStatus, reportedTokens, statuses } from '@relaydock/protocol'
+import type { TaskCardState, TaskDetail, TaskDigest, TaskReport, TaskWaitResult } from '@relaydock/protocol'
 import type { EventStore } from './store.js'
+
+export function taskDigest(tasks: TaskCardState[]): TaskDigest {
+  const counts = Object.fromEntries(statuses.map(status => [status, 0])) as TaskDigest['counts']
+  const attention: TaskDigest['attention'] = []
+  for (const task of tasks) {
+    const { id, status, provider, source, updatedAt } = task
+    counts[status]++
+    const reason = attentionReason(task)
+    if (!reason) continue
+    const chars = Array.from(task.title.slice(0, 161))
+    const title = chars.length > 80 ? chars.slice(0, 79).join('') + '…' : task.title
+    attention.push({ id, status, provider, source, updatedAt, title, reason,
+      ...(task.suspectedStuck && { suspectedStuck: true }) })
+  }
+  return { counts, attention }
+}
 
 const finalReplyLimit = 2000
 
@@ -15,6 +31,7 @@ export function taskReport({ task, blocks, diffs }: TaskDetail, cwd: string | nu
   const text = reply && reply.kind === 'reply' ? reply.text : ''
   const excerpt = Array.from(text.slice(0, finalReplyLimit * 2 + 1))
   return {
+    observedTurns: task.observedTurns, suspectedStuck: task.suspectedStuck, interrupted: task.interrupted,
     id, provider, model: model ?? null, source, jobCardPath: jobCardPath ?? null, cwd, status,
     createdAt: createdAt ?? null, updatedAt, durationMs: duration >= 0 ? duration : null,
     usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens },

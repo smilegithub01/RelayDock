@@ -75,6 +75,9 @@ export function reportedTokens(metrics: TokenMetrics) {
 }
 
 export interface TaskCardState {
+  observedTurns: number
+  suspectedStuck: boolean
+  interrupted?: { reason: 'server_restart' | 'server_shutdown'; at: string }
   archived?: boolean
   id: string;
   title: string;
@@ -100,11 +103,27 @@ export interface TaskCardState {
   updatedAt: string;
 }
 
+export type AttentionReason = 'needs_review' | 'failed' | 'suspected_stuck' | 'interrupted'
+
+export function attentionReason(task: TaskCardState): AttentionReason | undefined {
+  if (task.status === 'needs_review' || task.status === 'failed') return task.status
+  if (task.status === 'stopped' && task.interrupted) return 'interrupted'
+  if (task.suspectedStuck) return 'suspected_stuck'
+}
+
+export interface TaskDigest {
+  counts: Record<TaskStatus, number>
+  attention: (Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'updatedAt' | 'title'> & {
+    reason: AttentionReason
+    suspectedStuck?: true
+  })[]
+}
+
 export interface TaskWaitResult extends Pick<TaskCardState, 'id' | 'status' | 'updatedAt'> {
   timedOut: boolean
 }
 
-export interface TaskReport extends Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'updatedAt'> {
+export interface TaskReport extends Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'updatedAt' | 'interrupted' | 'suspectedStuck' | 'observedTurns'> {
   model: string | null
   jobCardPath: string | null
   cwd: string | null
@@ -199,7 +218,10 @@ export interface ModelCatalog {
   source: 'cli' | 'configured' | 'default'
 }
 
+export type TaskCommandResult = TaskCardState & { deduplicated?: true }
+
 export interface DispatchInput {
+  idempotencyKey?: string
   provider: AgentProvider
   model?: string
   source?: string
@@ -208,7 +230,7 @@ export interface DispatchInput {
   taskType: TaskType
   cwd?: string
 }
-export type SteerInput = { instruction: string } | { cancel: string[] }
+export type SteerInput = ({ instruction: string } | { cancel: string[] }) & { idempotencyKey?: string }
 export interface ActionInput { action: TaskAction }
 export interface HubSettings {
   enabled: Partial<Record<AgentProvider, boolean>>
@@ -251,7 +273,7 @@ export interface HistoryPage {
   total: number
   skipped: Record<CliProvider, number>
 }
-export interface ResumeInput { instruction: string; cwd?: string }
+export interface ResumeInput { instruction: string; cwd?: string; idempotencyKey?: string }
 export interface HistoryDetail {
   detail: TaskDetail
   directory?: string
