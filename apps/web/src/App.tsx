@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Shell } from './Shell'
 import { Link, Route, Routes, useLocation, useMatch } from 'react-router'
 import { accessRequired, connect, saveAccessToken } from './feed'
@@ -7,8 +7,10 @@ import { HistoryView } from './History'
 import { Detail } from './Detail'
 import { canControl } from './shared'
 import { Logs } from './Logs'
-import { Quotas, Settings } from './Workspace'
 import { Overview } from './Overview'
+
+const Quotas = lazy(() => import('./Workspace').then(module => ({ default: module.Quotas })))
+const Settings = lazy(() => import('./Workspace').then(module => ({ default: module.Settings })))
 
 export function App() {
   const { pathname } = useLocation()
@@ -58,13 +60,13 @@ export function App() {
   const title = ({ '/quotas': 'Quotas', '/logs': 'Logs', '/settings': 'Settings' } as Record<string,string>)[pathname]
   return <Shell overview={feed?.overview} task={task} connection={connection}>
       {title && <h1 className="page-title">{title}</h1>}
-      {feed ? <Routes>
+      {feed ? <Suspense fallback={<p className="empty">Loading…</p>}><Routes>
         <Route path="/" element={<Overview overview={feed.overview}/>}/>
         <Route path="/quotas" element={<Quotas overview={feed.overview}/>}/>
         <Route path="/logs" element={feed.globalLogs ?
           <Logs logs={feed.globalLogs.logs} tasks={feed.overview.tasks}/> : <p className="empty">Loading logs…</p>}/>
         <Route path="/settings" element={<Settings resources={feed.overview.resources}/>}/>
         <Route path="*" element={<Link to="/">Back to overview</Link>}/>
-      </Routes> : <div className="empty">{connection === 'Offline' ? 'Hub offline. Retrying…' : 'Connecting to hub…'}</div>}
+      </Routes></Suspense> : <div className="empty">{connection === 'Offline' ? 'Hub offline. Retrying…' : 'Connecting to hub…'}</div>}
   </Shell>
 }

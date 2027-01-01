@@ -55,15 +55,15 @@ button[aria-pressed=true] { color: var(--accent); }
 .archive-row time, .archive-row span { color: var(--muted); font-size: 12px; }
 
 /* The middle scroll container owns following. Header and composer stay in flow. */
-.detail-page { height: 100dvh; padding: 0; display: grid; grid-template-rows: 48px minmax(0,1fr); }
+.detail-page { height: 100dvh; padding: 0; display: grid; grid-template-rows: minmax(48px, auto) minmax(0,1fr); }
 .detail-heading { position: sticky; top: 0; display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--canvas); color: #d4d4d8; min-width: 0; }
-.detail-heading h1 { flex: 1; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.detail-heading h1 { flex: 1; min-width: 0; font-size: 14px; max-height: 20dvh; overflow-y: auto; padding-block: 5px; }
 .detail-heading .badge { white-space: nowrap; }
 .detail-heading button { padding: 5px 9px; font-size: 12px; }
 .actions { display: flex; gap: 6px; }
 .actions:empty, .info-panel .actions, .drawer-toggle { display: none; }
 button.dismiss, button.dismiss:enabled:hover { position: fixed; inset: 0; width: 100%; background: #0006; border: none; border-radius: 0; z-index: 5; }
-.info-panel { position: absolute; z-index: 6; right: 12px; top: 46px; width: min(360px, 94vw); max-height: 80dvh; overflow: auto; }
+.info-panel { position: absolute; z-index: 6; right: 12px; top: 100%; width: min(360px, 94vw); max-height: 76dvh; overflow: auto; }
 .info-panel > * + * { margin-top: 10px; }
 .info-panel .meter { height: 5px; }
 .detail-grid { display: grid; grid-template-columns: clamp(180px,17vw,260px) minmax(0,1fr) clamp(290px,25vw,430px); min-width: 0; }
@@ -155,6 +155,7 @@ button.dismiss, button.dismiss:enabled:hover { position: fixed; inset: 0; width:
   .tabs .drawer-toggle { flex: 0 0 34px; }
   .detail-heading { gap: 8px; padding: 0 12px; font-size: 12px; }
   .detail-heading button { padding: 6px; }
+  .detail-heading .provider-name { display: none; }
   .detail-heading .badge { padding-inline: 5px; font-size: 11px; }
   .stream-content, .steer { padding-inline: 16px; }
   .steer textarea { font-size: 16px; }
