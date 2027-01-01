@@ -68,6 +68,31 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
 }
 
 for (const provider of cliProviders) {
+  test(provider + ' pins explicit, configured and native models across follow-ups and restarts', async t => {
+    const { post, restart, until, root } = await setup(t, [provider], true)
+    const key = 'RELAYDOCK_' + provider.toUpperCase() + '_MODEL'
+    for (const [model, fallback] of [['vendor/new-v2.1:beta#high', 'other'], [undefined, 'configured'], [undefined, undefined]]) {
+      const expected = model ?? fallback
+      restart({ [key]: fallback, FIXTURE_MODEL: expected ?? '' })
+      const response = await post('tasks/dispatch', { provider, model, prompt: 'first', taskType: 'general' })
+      assert.equal(response.status, 201)
+      const card: TaskCardState = await response.json()
+      assert.equal(card.model, expected)
+      const { id } = card
+      const completed = () => until(id, d => d.task.status === 'completed')
+      await completed()
+      const saved = JSON.parse(await readFile(join(root, 'state', id + '.json'), 'utf8'))
+      assert.equal(saved.detail.task.model, expected)
+      for (const instruction of ['again', 'after restart']) {
+        if (instruction === 'after restart') restart({ [key]: 'changed', FIXTURE_MODEL: expected ?? '' })
+        assert.equal((await post('tasks/' + id + '/steer', { instruction })).status, 200)
+        const { task } = await completed()
+        assert.equal(task.model, expected)
+        assert.equal(task.turn.prompt, instruction)
+      }
+    }
+  })
+
   test(provider + ' runs in cwd and diffs the dirty working tree without touching its index or objects', async t => {
     const { root, dispatch, post, until, restart } = await setup(t, [provider], true)
     const cwd = join(root, 'existing project')
@@ -159,6 +184,21 @@ test('new files and later changes are relative to cwd in a linked Git worktree s
   assert.equal(totals.length, 1)
   assert.match(totals[0]!.patch, /\+edited/)
   assert.equal(totals[0]?.deletions, 0)
+})
+
+test('dispatch rejects malformed and sensitive model IDs before emitting events or writing snapshots', async t => {
+  const { root, restart, post, secret } = await setup(t, ['opencode'], true)
+  const store = restart()
+  const cursor = store.cursor
+  for (const model of ['', ' ', 'foo bar', 'foo\n', 'a;b', 'a&b', 'a|b', 'a`b', 'a$(cmd)', '--help',
+    'a\0b', 'a'.repeat(257), null, 42, {}, [], secret]) {
+    const response = await post('tasks/dispatch', { provider: 'opencode', prompt: 'Test', taskType: 'coding', model })
+    assert.equal(response.status, 400)
+    assert.match((await response.json()).error, /model/)
+  }
+  assert.equal(store.cursor, cursor)
+  assert.deepEqual(store.tasks(), [])
+  assert.deepEqual(await readdir(join(root, 'state')), [])
 })
 
 test('dispatch rejects invalid cwd before creating a CLI task or snapshot', async t => {

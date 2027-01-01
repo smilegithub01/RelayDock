@@ -7,8 +7,9 @@ const args = process.argv.slice(2)
 const prompt = args[1]
 const resume = args.includes('--conversation')
 const session = 'fixture-conversation'
+const model = process.env.FIXTURE_MODEL ?? 'fixture-model'
 assert.deepEqual(args, ['--print', prompt, '--output-format', 'stream-json', '--dangerously-skip-permissions',
-  '--no-server', '--model', 'fixture-model', ...(resume ? ['--conversation', session] : [])])
+  '--no-server', ...(model ? ['--model', model] : []), ...(resume ? ['--conversation', session] : [])])
 assert.equal(process.env.RELAYDOCK_TOKEN, undefined)
 if (process.env.FIXTURE_CWD) assert.equal(process.cwd(), process.env.FIXTURE_CWD)
 else assert.ok(existsSync('.git'))

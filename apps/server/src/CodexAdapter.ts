@@ -32,8 +32,10 @@ function read(event: Record<string, unknown>): CliUpdate | undefined {
 
 export const codexDriver: CliDriver = {
   provider: 'codex', command: commands.codex, name: 'Codex',
-  turn(prompt, session) {
-    const flags = ['--json', '--dangerously-bypass-approvals-and-sandbox', '--']
+  turn(prompt, session, model) {
+    const flags = ['--json', '--dangerously-bypass-approvals-and-sandbox']
+    if (model) flags.push('--model', model)
+    flags.push('--')
     const args = session ? ['exec', 'resume', ...flags, session, '-'] : ['exec', ...flags, '-']
     return { args, stdin: prompt, read }
   }

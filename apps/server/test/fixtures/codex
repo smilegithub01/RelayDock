@@ -7,14 +7,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 const args = process.argv.slice(2)
 const resume = args[1] === 'resume'
 const thread = '00000000-0000-0000-0000-000000000111'
-assert.equal(args[0], 'exec')
-assert.ok(args.includes('--json'))
-assert.ok(args.includes('--dangerously-bypass-approvals-and-sandbox'))
-assert.equal(args.at(-1), '-')
+const model = process.env.FIXTURE_MODEL
+assert.deepEqual(args, ['exec', ...(resume ? ['resume'] : []), '--json', '--dangerously-bypass-approvals-and-sandbox',
+  ...(model ? ['--model', model] : []), '--', ...(resume ? [thread] : []), '-'])
 assert.equal(process.env.RELAYDOCK_TOKEN, undefined)
 if (process.env.FIXTURE_CWD) assert.equal(process.cwd(), process.env.FIXTURE_CWD)
 else assert.ok(existsSync('.git'))
-if (resume) assert.equal(args.at(-2), thread)
 
 let prompt = ''
 process.stdin.setEncoding('utf8')

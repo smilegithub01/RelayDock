@@ -7,7 +7,8 @@ const args = process.argv.slice(2)
 const prompt = args.at(-1)
 const sessionID = 'ses_fixture'
 const resume = args.includes('--session')
-assert.deepEqual(args, ['run', '--format', 'json', '--standalone', '--model', 'fixture/model',
+const model = process.env.FIXTURE_MODEL ?? 'fixture/model'
+assert.deepEqual(args, ['run', '--format', 'json', '--standalone', ...(model ? ['--model', model] : []),
   ...(resume ? ['--session', sessionID] : []), '--', prompt])
 assert.equal(process.env.RELAYDOCK_TOKEN, undefined)
 if (process.env.FIXTURE_CWD) assert.equal(process.cwd(), process.env.FIXTURE_CWD)

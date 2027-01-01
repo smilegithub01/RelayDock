@@ -57,7 +57,7 @@ function setting(value: string | undefined, fallback: number) {
 export class CliAdapter extends AdapterEvents implements AgentAdapter {
   readonly id: string
   readonly provider: CliProvider
-  private readonly model?: string
+  readonly defaultModel?: string
   private readonly root: string
   private readonly snapshots: string
   private readonly max: number
@@ -78,7 +78,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.id = this.provider + '-cli'
     const prefix = 'RELAYDOCK_' + this.provider.toUpperCase()
     this.driver = { ...driver, command: env[prefix + '_BIN'] ?? driver.command }
-    this.model = env[prefix + '_MODEL']
+    this.defaultModel = env[prefix + '_MODEL']
     this.root = resolve(env.RELAYDOCK_WORKSPACE_ROOT || resolve(homedir(), 'work/relaydock-workspaces'))
     this.snapshots = resolve(env.RELAYDOCK_DATA_DIR || this.root, 'snapshots')
     this.max = setting(env[prefix + '_MAX'], 2)
@@ -133,14 +133,15 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   async dispatch(input: DispatchInput & { taskId: string }) {
-    const { taskId, taskType, prompt, cwd } = input
+    const { taskId, taskType, prompt, cwd, model = this.defaultModel } = input
     const workspace = this.workspace(taskId, cwd)
     const job: Job = {
       workspace,
-      process: new CliProcess(this.driver, this.model), abort: new AbortController(),
+      process: new CliProcess(this.driver, model), abort: new AbortController(),
       initialized: cwd !== undefined, tools: new Map(),
       card: {
-        id: taskId, taskType, cwdLabel: this.redact(basename(workspace.cwd)), title: this.redact(prompt), provider: this.provider, executor: this.provider,
+        id: taskId, taskType, ...(model && { model }), cwdLabel: this.redact(basename(workspace.cwd)), title: this.redact(prompt),
+        provider: this.provider, executor: this.provider,
         turn: { index: 1, prompt: this.redact(prompt), status: 'queued' }, pending: [],
         createdAt: now(), updatedAt: now(), status: 'queued', stepCurrent: 0, stepTotal: 1,
         recentLogs: [], metrics: {}
@@ -167,7 +168,8 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     const job: Job = {
       card: { ...task, metrics: task.metrics }, workspace, initialized: Boolean(workspace.baseline || external),
       session: cli?.session, step: detail.steps.at(-1), tools: new Map(),
-      process: new CliProcess(this.driver, this.model), abort: new AbortController()
+      // A missing model also survives a restart: keep the session's native default.
+      process: new CliProcess(this.driver, task.model), abort: new AbortController()
     }
     if (cli?.cwd !== workspace.cwd || (job.initialized && !workspace.available())) {
       job.card.sessionIssue = 'workspace_missing'

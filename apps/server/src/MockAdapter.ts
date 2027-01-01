@@ -83,7 +83,8 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       ticks: 0, interval, file, readyAt: this.clock,
       steps: this.steps(1),
       card: {
-        id, executor: 'mock', cwdLabel: 'demo', provider: input.provider, taskType: input.taskType, title: input.prompt,
+        id, executor: 'mock', cwdLabel: 'demo', provider: input.provider, ...(input.model && { model: input.model }),
+        taskType: input.taskType, title: input.prompt,
         turn: { index: 1, prompt: input.prompt, status: 'queued' }, pending: [],
         stepCurrent: 0, stepTotal: labels.length, status: 'queued', createdAt: now(), updatedAt: now(), recentLogs: [],
         metrics: {}
@@ -238,9 +239,9 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     this.snapshot()
   }
 
-  async dispatch({ provider, taskType, prompt, taskId }: DispatchInput & { taskId: string }) {
+  async dispatch({ provider, taskType, prompt, taskId, model }: DispatchInput & { taskId: string }) {
     // The API validates cwd in demo mode too. Simulated tasks never use the directory.
-    this.create({ provider, taskType, prompt }, taskId, taskType === 'streaming_doc' ? 'docs/guide.md' : 'src/options.ts', 4)
+    this.create({ provider, taskType, prompt, model }, taskId, taskType === 'streaming_doc' ? 'docs/guide.md' : 'src/options.ts', 4)
     this.snapshot()
   }
 
