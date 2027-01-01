@@ -1,0 +1,24 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict'
+import { appendFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const args = process.argv.slice(2).join(' ')
+assert.equal(process.env.RELAYDOCK_TOKEN, undefined)
+if (process.env.PROBE_FILE) appendFileSync(process.env.PROBE_FILE, args + '\n')
+switch (process.env.PROBE_MODE) {
+  case 'timeout': await delay(10000); break
+  case 'failed': console.log('vendor/partial'); process.exit(1); break
+  case 'invalid': console.log('bad output'); break
+  default:
+    if (args === 'models --standalone') {
+      console.log('vendor/one\nvendor/two#fast\nvendor/one\nmissing-provider\nvendor/bad;id')
+      if (process.env.FIXTURE_API_KEY) console.log('vendor/' + process.env.FIXTURE_API_KEY)
+    } else if (args === 'debug models') {
+      console.log(JSON.stringify({ models: [
+        { slug: 'fixture-codex', visibility: 'list' }, { slug: 'hidden', visibility: 'hide' }, null
+      ] }))
+    } else if (args === 'models') {
+      console.log('fixture-agy\tName (High)\nnot an ID\n--flag\tIgnore')
+    } else process.exit(1)
+}

@@ -169,6 +169,13 @@ export function availableActions(task: TaskCardState): TaskAction[] {
   }
 }
 
+export interface ModelCatalog {
+  provider: AgentProvider
+  defaultModel?: string
+  models: string[]
+  source: 'cli' | 'configured' | 'default'
+}
+
 export interface DispatchInput {
   provider: AgentProvider
   model?: string

@@ -4,8 +4,10 @@ import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { commands, executable, loadConfig } from './config.js'
+import { cliProviders } from '@relaydock/protocol'
+import { executable, loadConfig } from './config.js'
 import { childEnvironment } from './cliWorkspace.js'
+import { createModelCatalog } from './modelCatalog.js'
 import { redactor } from './redact.js'
 
 function available(port: number) {
@@ -43,7 +45,8 @@ export async function doctor(config: ReturnType<typeof loadConfig>, print = cons
   }
   report(supported(process.versions.node), 'Node ' + process.version, 'Install Node 22.13+ or a current LTS release.')
   const child = childEnvironment(env)
-  for (const name of Object.keys(commands)) {
+  const catalog = createModelCatalog(env)
+  for (const name of cliProviders) {
     const key = 'RELAYDOCK_' + name.toUpperCase()
     const enabled = env[key] === '1'
     const bin = key + '_BIN'
@@ -59,6 +62,9 @@ export async function doctor(config: ReturnType<typeof loadConfig>, print = cons
     const item = `${name} ${enabled ? 'on' : 'off'} [${sources[key]}] · ${path ?? command} [${sources[bin]}]`
     const version = found ? '--version ' + (ok ? 'OK' : 'failed') : 'not executable or missing from PATH'
     report(Boolean(ok), item + ' · ' + version, `Install ${name} or set ${bin} to its absolute executable path.`, enabled)
+    const { models, source, defaultModel } = await catalog(name)
+    const listSource = source === 'configured' ? sources[key + '_MODELS'] : source
+    print(redact(`     ${name} default model: ${defaultModel ?? 'CLI default'} [${sources[key + '_MODEL']}] · models: ${models.length} [${listSource}]`))
   }
   for (const key of ['RELAYDOCK_PORT', 'RELAYDOCK_WEB_PORT']) {
     const ok = await available(Number(env[key]))
