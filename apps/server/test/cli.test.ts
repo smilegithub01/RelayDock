@@ -221,6 +221,50 @@ test('dispatch rejects malformed and sensitive model IDs before emitting events 
   assert.deepEqual(await readdir(join(root, 'state')), [])
 })
 
+test('source and a remote job card survive CLI execution, restart and follow-up', async t => {
+  const { root, post, restart, until } = await setup(t, ['opencode'], true)
+  const source = 'xiaolian'
+  const jobCardPath = join(root, 'remote', '任务 1.md')
+  const response = await post('tasks/dispatch', {
+    provider: 'opencode', taskType: 'general', prompt: 'Test', source, jobCardPath
+  })
+  assert.equal(response.status, 201)
+  const { id }: TaskCardState = await response.json()
+  const completed = () => until(id, data => data.task.status === 'completed')
+  await completed()
+  const snapshot = JSON.parse(await readFile(join(root, 'state', id + '.json'), 'utf8'))
+  const store = restart()
+  assert.equal((await post('tasks/' + id + '/steer', { instruction: 'Edit' })).status, 200)
+  const next = await completed()
+  for (const task of [snapshot.detail.task, store.overview().tasks[0], next.task]) {
+    assert.equal(task.source, source)
+    assert.equal(task.jobCardPath, jobCardPath)
+  }
+  assert.equal(existsSync(jobCardPath), false)
+})
+
+test('invalid source or job card cannot create tasks, events or snapshots', async t => {
+  const { root, restart, post, secret } = await setup(t, ['opencode'], true)
+  const store = restart()
+  const cursor = store.cursor
+  for (const [field, values] of [
+    ['source', ['', 'a b', 'a;b', '--flag', 'a\n', 'a'.repeat(65), null, {}, 1, 'source-' + secret]],
+    ['jobCardPath', ['', 'card.md', '../card', '~/card', '/bad\0path', '/bad\npath', '/' + 'a'.repeat(4096),
+      null, [], 42, '/' + secret]]
+  ] as const) {
+    for (const value of values) {
+      const response = await post('tasks/dispatch', {
+        provider: 'opencode', prompt: 'Test', taskType: 'coding', [field]: value
+      })
+      assert.equal(response.status, 400)
+      assert.ok((await response.json()).error.includes(field))
+    }
+  }
+  assert.equal(store.cursor, cursor)
+  assert.deepEqual(store.tasks(), [])
+  assert.deepEqual(await readdir(join(root, 'state')), [])
+})
+
 test('dispatch rejects invalid cwd before creating a CLI task or snapshot', async t => {
   const { root, restart, post } = await setup(t, ['opencode'], true)
   const store = restart()

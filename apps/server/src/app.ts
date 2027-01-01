@@ -193,16 +193,24 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return result ? c.json(result) : c.body(null, 204)
   })
   app.post('/api/tasks/dispatch', async c => {
-    const { provider, taskType, prompt, cwd, model } = await body(c)
+    const { provider, taskType, prompt, cwd, model, source, jobCardPath } = await body(c)
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
     if (model !== undefined && !isModelId(model, redact)) invalid('Invalid model identifier')
+    if (source !== undefined && (!isModelId(source, redact) || source.length > 64))
+      invalid('Invalid source identifier (1–64 characters)')
+    // The job card may be on the dispatcher's machine. Never resolve or open it here.
+    if (jobCardPath !== undefined && (typeof jobCardPath !== 'string' || jobCardPath.length > 4096 ||
+        !isAbsolute(jobCardPath) || /\p{Cc}/u.test(jobCardPath) || redact(jobCardPath) !== jobCardPath))
+      invalid('jobCardPath must be an absolute path of at most 4096 characters')
     const directory = await workingDirectory(cwd)
     const adapter = registry.resolve(provider)
     if (!adapter || !store.overview().resources.enabled[provider])
       throw new HTTPException(409, { message: 'Provider is disabled' })
     const taskId = `t_${randomUUID()}`
     const selected = model ?? (adapter.provider === 'mock' ? (await catalog(provider)).defaultModel : undefined)
-    await adapter.dispatch({ provider, taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory })
+    await adapter.dispatch({
+      provider, taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory, source, jobCardPath
+    })
     flush()
     return c.json(detail(taskId).task, 201)
   })

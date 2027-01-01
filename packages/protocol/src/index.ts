@@ -81,6 +81,8 @@ export interface TaskCardState {
   provider: AgentProvider;
   executor: 'mock' | CliProvider;
   model?: string; // Omitted when the CLI chooses an unreported default.
+  source: string;
+  jobCardPath?: string;
   taskType: TaskType;
   status: TaskStatus;
   turn: TaskTurn;
@@ -187,6 +189,8 @@ export interface ModelCatalog {
 export interface DispatchInput {
   provider: AgentProvider
   model?: string
+  source?: string
+  jobCardPath?: string
   prompt: string
   taskType: TaskType
   cwd?: string

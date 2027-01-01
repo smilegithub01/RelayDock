@@ -44,23 +44,28 @@ test('demo dispatch validates cwd without exposing it or starting a CLI', async 
   assert.equal(response.status, 201)
   const task: TaskCardState = await response.json()
   assert.equal(task.executor, 'mock')
+  assert.equal(task.source, 'unknown')
+  assert.equal(task.jobCardPath, undefined)
   assert.equal('cwd' in task, false)
   assert.equal(task.cwdLabel, 'demo')
 })
 
-test('demo model is projected consistently to the dispatch response, SSE, overview and detail', async () => {
+test('demo dispatch metadata is projected consistently to the response, SSE, overview and detail', async () => {
   const { request, store, tick } = setup()
-  const model = 'vendor/brand-new@latest'
+  const metadata = { model: 'vendor/brand-new@latest', source: 'xiaolian', jobCardPath: '/remote/任务 1.md' }
+  function check({ model, source, jobCardPath }: TaskCardState) {
+    assert.deepEqual({ model, source, jobCardPath }, metadata)
+  }
   const start = store.cursor
-  const response = await request('tasks/dispatch', { provider: 'mock', prompt: 'Test', taskType: 'general', model })
+  const response = await request('tasks/dispatch', { provider: 'mock', prompt: 'Test', taskType: 'general', ...metadata })
   const task: TaskCardState = await response.json()
-  assert.equal(task.model, model)
+  check(task)
   const first = store.next(start)
   assert.ok(first?.type === 'task.state')
-  assert.equal(first.payload.model, model)
+  check(first.payload)
   tick()
-  assert.equal(store.overview().tasks.find(t => t.id === task.id)?.model, model)
-  assert.equal((await (await request('tasks/' + task.id)).json()).task.model, model)
+  check(store.overview().tasks.find(t => t.id === task.id)!)
+  check((await (await request('tasks/' + task.id)).json()).task)
 })
 
 test('dispatch, pause, resume, steer, review and terminal action guards', async () => {
