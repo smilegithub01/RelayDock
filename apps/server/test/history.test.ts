@@ -218,3 +218,25 @@ test('hide uses native source and session across scans, undo and restore leave a
   assert.deepEqual((await list()).items, items)
   assert.deepEqual(await files(), originals)
 })
+
+test('visibility requires history access and cannot undo a later hide or affect another source', async t => {
+  const { hub, env, request } = await fixture(t)
+  const path = '/api/visibility'
+  const headers = { Authorization: 'Bearer ' + env.RELAYDOCK_TOKEN }
+  const body = JSON.stringify({ scope: 'history', action: 'preview' })
+  assert.equal((await hub.app.request(path, { method: 'POST', body })).status, 401)
+  const local = createApp(undefined, {})
+  assert.equal((await local.app.request(path, { method: 'POST', body })).status, 404)
+  local.shutdown()
+  const page: HistoryPage = await (await request()).json()
+  const id = page.items.find(item => item.provider === 'opencode')!.id
+  const change = (action: string, fields: object) => hub.app.request(path, {
+    method: 'POST', headers, body: JSON.stringify({ scope: 'history', action, ...fields })
+  })
+  const first = await (await change('hide', { id })).json()
+  assert.equal((await change('restore', { id })).status, 200)
+  assert.equal((await change('hide', { id })).status, 200)
+  assert.equal((await change('undo', { operation: first.operation })).status, 409)
+  const remaining: HistoryPage = await (await request()).json()
+  assert.deepEqual(remaining.items, page.items.filter(item => item.provider !== 'opencode'))
+})

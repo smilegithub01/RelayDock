@@ -32,41 +32,41 @@ export function Settings({ resources }: { resources: ResourceSnapshot }) {
   const config = draft ?? { enabled: resources.enabled, maxSlots: resources.global.maxSlots }
   const { run, message, busy } = useCommand()
   return <>
-  <form className="settings" onSubmit={event => {
-    event.preventDefault()
-    void run(async () => {
-      await api.configure(config)
-      setDraft(undefined)
-      return 'Hub settings saved for this session'
-    })
-  }}>
-    <Panel>
-      <h2>Adapters</h2>
-      <p className="muted mt-2 mb-5">{resources.mode === 'real'
-        ? 'CLI adapters can run local commands with the server account’s permissions.'
-        : 'Demo mode simulates every provider.'} Switch a provider off to block new work. Running tasks can finish.</p>
-      {providers.filter(key => Object.hasOwn(resources.enabled, key)).map(key => <label key={key} className="row gap-3 switch">
-        <ProviderIcon provider={key}/>{providerNames[key]}
-        <small>{resources.mode === 'real' ? 'CLI' : 'Demo'}</small>
-        <input type="checkbox" role="switch" className="ml-auto" checked={config.enabled[key]}
-          onChange={e => setDraft({ ...config, enabled: { ...config.enabled, [key]: e.target.checked } })}/>
-      </label>)}
-    </Panel>
-    <Panel>
-      <h2>Session limits</h2>
-      <label>Concurrent slots
-        <input className="field" type="number" min={1} max={32} required value={config.maxSlots || ''}
-          onChange={e => setDraft({ ...config, maxSlots: Number(e.target.value) })}/>
-      </label>
-      <p className="muted my-4">Limits and switches reset when the hub restarts.</p>
-      <button className="primary" disabled={busy || !draft}>Save changes</button>
-      {message && <p className="feedback mt-3" role="status">{message}</p>}
-    </Panel>
-  </form>
-  <VisibilityControls>
-    <ArchivedTasks revision={resources.visibilityRevision}/>
-    {api.historyEnabled() && <HistoryList revision={resources.visibilityRevision} hidden/>}
-  </VisibilityControls>
+    <form className="settings" onSubmit={event => {
+      event.preventDefault()
+      void run(async () => {
+        await api.configure(config)
+        setDraft(undefined)
+        return 'Hub settings saved for this session'
+      })
+    }}>
+      <Panel>
+        <h2>Adapters</h2>
+        <p className="muted mt-2 mb-5">{resources.mode === 'real'
+          ? 'CLI adapters can run local commands with the server account’s permissions.'
+          : 'Demo mode simulates every provider.'} Switch a provider off to block new work. Running tasks can finish.</p>
+        {providers.filter(key => Object.hasOwn(resources.enabled, key)).map(key => <label key={key} className="row gap-3 switch">
+          <ProviderIcon provider={key}/>{providerNames[key]}
+          <small>{resources.mode === 'real' ? 'CLI' : 'Demo'}</small>
+          <input type="checkbox" role="switch" className="ml-auto" checked={config.enabled[key]}
+            onChange={e => setDraft({ ...config, enabled: { ...config.enabled, [key]: e.target.checked } })}/>
+        </label>)}
+      </Panel>
+      <Panel>
+        <h2>Session limits</h2>
+        <label>Concurrent slots
+          <input className="field" type="number" min={1} max={32} required value={config.maxSlots || ''}
+            onChange={e => setDraft({ ...config, maxSlots: Number(e.target.value) })}/>
+        </label>
+        <p className="muted my-4">Limits and switches reset when the hub restarts.</p>
+        <button className="primary" disabled={busy || !draft}>Save changes</button>
+        {message && <p className="feedback mt-3" role="status">{message}</p>}
+      </Panel>
+    </form>
+    <VisibilityControls>
+      <ArchivedTasks revision={resources.visibilityRevision}/>
+      {api.historyEnabled() && <HistoryList revision={resources.visibilityRevision} hidden/>}
+    </VisibilityControls>
   </>
 }
 
