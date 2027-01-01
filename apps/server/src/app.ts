@@ -16,7 +16,7 @@ import { redactor } from './redact.js'
 import { historyIndex, exists } from './history/index.js'
 import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
-import { taskReport, waitForTask } from './taskQueries.js'
+import { taskDigest, taskReport, waitForTask } from './taskQueries.js'
 
 function invalid(message: string): never {
   throw new HTTPException(400, { message })
@@ -165,6 +165,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   }
 
   app.get('/api/overview', c => c.json(store.overview()))
+  app.get('/api/digest', c => c.json(taskDigest(store.overview().tasks)))
   app.get('/api/models', async c => {
     const provider = c.req.query('provider')
     if (!choice(providers, provider)) invalid('Invalid provider')

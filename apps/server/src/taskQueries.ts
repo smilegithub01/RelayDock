@@ -1,6 +1,22 @@
-import { cumulativeDiffs, isTerminalStatus, reportedTokens } from '@relaydock/protocol'
-import type { TaskCardState, TaskDetail, TaskReport, TaskWaitResult } from '@relaydock/protocol'
+import { attentionReason, cumulativeDiffs, isTerminalStatus, reportedTokens, statuses } from '@relaydock/protocol'
+import type { TaskCardState, TaskDetail, TaskDigest, TaskReport, TaskWaitResult } from '@relaydock/protocol'
 import type { EventStore } from './store.js'
+
+export function taskDigest(tasks: TaskCardState[]): TaskDigest {
+  const counts = Object.fromEntries(statuses.map(status => [status, 0])) as TaskDigest['counts']
+  const attention: TaskDigest['attention'] = []
+  for (const task of tasks) {
+    const { id, status, provider, source, updatedAt } = task
+    counts[status]++
+    const reason = attentionReason(task)
+    if (!reason) continue
+    const chars = Array.from(task.title.slice(0, 161))
+    const title = chars.length > 80 ? chars.slice(0, 79).join('') + '…' : task.title
+    attention.push({ id, status, provider, source, updatedAt, title, reason,
+      ...(task.suspectedStuck && { suspectedStuck: true }) })
+  }
+  return { counts, attention }
+}
 
 const finalReplyLimit = 2000
 

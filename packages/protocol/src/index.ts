@@ -75,6 +75,7 @@ export function reportedTokens(metrics: TokenMetrics) {
 }
 
 export interface TaskCardState {
+  suspectedStuck?: boolean
   interrupted?: { reason: 'server_restart' | 'server_shutdown'; at: string }
   archived?: boolean
   id: string;
@@ -99,6 +100,22 @@ export interface TaskCardState {
   recentLogs: string[]; // 仅保留最近 2 行摘要供卡片展示
   paused?: boolean;
   updatedAt: string;
+}
+
+export type AttentionReason = 'needs_review' | 'failed' | 'suspected_stuck' | 'interrupted'
+
+export function attentionReason(task: TaskCardState): AttentionReason | undefined {
+  if (task.status === 'needs_review' || task.status === 'failed') return task.status
+  if (task.status === 'stopped' && task.interrupted) return 'interrupted'
+  if (task.suspectedStuck) return 'suspected_stuck'
+}
+
+export interface TaskDigest {
+  counts: Record<TaskStatus, number>
+  attention: (Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'updatedAt' | 'title'> & {
+    reason: AttentionReason
+    suspectedStuck?: true
+  })[]
 }
 
 export interface TaskWaitResult extends Pick<TaskCardState, 'id' | 'status' | 'updatedAt'> {

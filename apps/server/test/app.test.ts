@@ -235,7 +235,7 @@ test('SSE header wins over query, replay is exclusive, overflow and restarts sig
 test('token gate covers reads, writes and SSE before body validation; query is SSE-only', async () => {
   const token = randomUUID()
   const { app } = createApp(undefined, { RELAYDOCK_TOKEN: token })
-  for (const path of ['overview', 'logs', 'tasks', 'tasks/t_106', 'tasks/t_106/wait', 'tasks/t_106/report', 'events/stream', 'unknown']) {
+  for (const path of ['overview', 'digest', 'logs', 'tasks', 'tasks/t_106', 'tasks/t_106/wait', 'tasks/t_106/report', 'events/stream', 'unknown']) {
     const response = await app.request('/api/' + path)
     assert.equal(response.status, 401)
     assert.ok(!(await response.text()).includes(token))

@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import type { TaskCommandResult } from '@relaydock/protocol'
+import type { TaskCommandResult, TaskDigest } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
 async function fixture(t: TestContext) {
@@ -129,4 +129,37 @@ test('active work is durably interrupted once, while operator stops remain disti
   f.restart()
   assert.equal(detail().task.status, 'stopped')
   assert.equal(detail().task.interrupted, undefined)
+})
+
+test('digest counts visible tasks once and returns compact Unicode-safe attention items', async t => {
+  const f = await fixture(t)
+  const digest = async (): Promise<TaskDigest> => (await f.hub.app.request('/api/digest')).json()
+  const initial = await digest()
+  assert.deepEqual(initial.counts, {
+    queued: 1, running: 1, streaming: 1, building: 1, needs_review: 1, completed: 1, stopped: 0, failed: 0
+  })
+  assert.deepEqual(initial.attention.map(item => item.reason), ['needs_review'])
+  const review = initial.attention[0]!
+  await f.post(review.id + '/action', { action: 'reject' })
+  const { id } = await (await f.post('dispatch', {
+    prompt: '📋'.repeat(100), source: 'fixture', provider: 'opencode', taskType: 'general'
+  })).json()
+  f.hub.tick()
+  f.restart()
+  const { counts, attention } = await digest()
+  assert.equal(counts.failed, 1)
+  assert.equal(counts.stopped, 1)
+  assert.equal(attention.length, 2)
+  assert.equal(attention.find(item => item.id === review.id)?.reason, 'failed')
+  assert.deepEqual(attention.find(item => item.id === id), {
+    id, status: 'stopped', provider: 'opencode', source: 'fixture', title: '📋'.repeat(79) + '…',
+    updatedAt: f.hub.store.detail(id)!.task.updatedAt, reason: 'interrupted'
+  })
+  for (const item of attention) {
+    await f.hub.app.request('/api/visibility', {
+      method: 'POST', body: JSON.stringify({ scope: 'tasks', action: 'hide', id: item.id })
+    })
+  }
+  assert.deepEqual((await digest()).attention, [])
+  assert.equal((await digest()).counts.failed, 0)
 })
