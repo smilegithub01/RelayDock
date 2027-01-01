@@ -240,3 +240,14 @@ test('observed turns count local starts, excluding previews, merged prompts, pau
   const stopped = await f.post(queued.id + '/action', { action: 'stop' })
   assert.equal((await stopped.json()).observedTurns, 0)
 })
+
+test('all copies invalid stops startup without exposing snapshot contents or overwriting them', async t => {
+  const f = await fixture(t)
+  const { id } = await (await f.dispatch('corrupt')).json()
+  const path = join(f.directory, id + '.json')
+  const invalid = 'private prompt'
+  await writeFile(path, invalid)
+  await writeFile(path + '.bak', invalid)
+  assert.throws(f.restart, { message: 'No valid snapshot or backup for ' + id + '.json' })
+  assert.equal(await readFile(path, 'utf8'), invalid)
+})

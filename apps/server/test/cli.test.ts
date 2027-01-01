@@ -735,3 +735,30 @@ test('an absolute CLI override runs the selected executable outside PATH', async
   const result = await until(id, detail => detail.task.status === 'completed')
   assert.equal(result.diffs[0]?.filePath, 'sample.txt')
 })
+
+test('a damaged CLI checkpoint recovers its session, interrupted turn and steer receipt together', async t => {
+  const { root, post, dispatch, detail, until, tick, restart } = await setup(t, ['opencode'], true)
+  const id = await dispatch('opencode', 'first')
+  await until(id, d => d.task.status === 'completed')
+  const path = 'tasks/' + id + '/steer'
+  const input = { instruction: 'wait', idempotencyKey: 'turn-2' }
+  assert.equal((await post(path, input)).status, 200)
+  await until(id, d => d.tools.some(tool => tool.turnIndex === 2 && tool.status === 'running'))
+  tick()
+  restart()
+  const warnings: string[] = []
+  t.mock.method(console, 'warn', (message: string) => warnings.push(message))
+  await writeFile(join(root, 'state', id + '.json'), '{')
+  restart()
+  assert.match(warnings[0]!, /Recovered .*\.bak/)
+  assert.equal(detail(id).task.interrupted?.reason, 'server_restart')
+  assert.equal(detail(id).task.sessionIssue, undefined)
+  const retry = await post(path, input)
+  assert.equal((await retry.json()).deduplicated, true)
+  assert.equal(detail(id).task.status, 'stopped')
+  assert.equal(detail(id).task.observedTurns, 2)
+  assert.equal((await post(path, { instruction: 'finish', idempotencyKey: 'turn-3' })).status, 200)
+  const final = await until(id, d => d.task.status === 'completed')
+  assert.equal(final.task.observedTurns, 3)
+  assert.ok(final.steps.some(step => step.turnIndex === 3 && step.label.startsWith('Resume')))
+})
