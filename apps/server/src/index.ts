@@ -1,9 +1,9 @@
 import { serve } from '@hono/node-server'
 import { cliProviders } from '@relaydock/protocol'
 import { createApp } from './app.js'
-import { startupEnv } from './config.js'
+import { demoEnv, startupEnv } from './config.js'
 
-const env = startupEnv()
+const env = process.argv.includes('--demo') ? demoEnv : startupEnv()
 const { app, store, tick, shutdown } = createApp(undefined, env)
 const names = { codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
 const { mode, enabled } = store.overview().resources

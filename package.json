@@ -4,7 +4,9 @@
   "type": "module",
   "packageManager": "pnpm@12.31.0",
   "scripts": {
-    "doctor": "node --conditions=development --import tsx apps/server/src/doctor.ts",
+    "doctor": "cd apps/server && node --conditions=development --import tsx src/doctor.ts",
+    "dev:demo": "pnpm --parallel --filter './apps/*' dev:demo",
+    "start": "pnpm build && pnpm --parallel --filter './apps/*' start",
     "dev": "pnpm --parallel --filter './apps/*' dev",
     "typecheck": "tsc --noEmit",
     "lint": "eslint apps packages",

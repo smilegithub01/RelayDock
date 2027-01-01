@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url'
 import type { CliProvider } from '@relaydock/protocol'
 import { redactor } from './redact.js'
 
+// Explicit demo runs use only MockAdapter and in-memory storage, even in a configured checkout.
+export const demoEnv: NodeJS.ProcessEnv = { RELAYDOCK_PORT: '8790', RELAYDOCK_WEB_PORT: '5173' }
+
 export const commands = { codex: 'codex', antigravity: 'agy', opencode: 'opencode' } satisfies Record<CliProvider, string>
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const filename = 'relaydock.config.json'
