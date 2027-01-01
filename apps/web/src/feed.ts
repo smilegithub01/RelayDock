@@ -194,7 +194,7 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
       publish(feed)
       subscribe(feed)
     } catch (error) {
-      if (!signal.aborted && !(error instanceof ApiError && error.status === 401)) {
+      if (!signal.aborted && run === generation && !(error instanceof ApiError && error.status === 401)) {
         status('Offline')
         retry = setTimeout(bootstrap, 2000)
       }
@@ -282,11 +282,12 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
     }
     stream.onerror = () => {
       if (source !== stream) return
-      status('Reconnecting')
+      if (!polling) status('Reconnecting')
       // Native retries carry Last-Event-ID. A closed stream needs a new
       // EventSource. Recheck access by REST if the handshake itself failed.
       if (stream.readyState === EventSource.CLOSED) {
         close()
+        status('Reconnecting')
         retry = setTimeout(opened ? resume : bootstrap, 2000)
       }
     }
