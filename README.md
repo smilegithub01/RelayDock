@@ -31,66 +31,62 @@ A multi-agent command workbench for running **Codex**, **Antigravity**, and **Op
 
 ## Quick start
 
-Tested with **Node.js 26.15.1** and **pnpm 12.31.0** (pinned in [package.json](package.json)). Demo mode needs no agent CLI or provider account.
+Tested with **Node.js 26.15.1** and **pnpm 12.31.0** (pinned in [package.json](package.json)).
 
-For the default demo, leave the [CLI switches](#configuration) and `RELAYDOCK_TOKEN` unset. Run these commands from the repository root.
+### ① Demo（no CLI, no token）
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm dev
+pnpm dev:demo
 ```
 
-Open [http://localhost:5173](http://localhost:5173) and look for **Demo** in the header. Vite proxies `/api` to the server on `127.0.0.1:8787`. Press **Ctrl+C** to stop both processes.
+Open [http://localhost:5173](http://localhost:5173) and look for **Demo** in the header. Press **Ctrl+C** to stop both processes.
 
-### Try a review in Demo mode
+### ② Real use
+
+```bash
+git clone <your-repo-url> && cd RelayDock
+pnpm install --frozen-lockfile
+pnpm doctor
+pnpm start
+```
+
+`pnpm doctor` checks Node, CLI executables/versions, ports, writable data dirs, token presence (never prints the token value), and each effective config source (`env` / `config` / `default`). Fix any `FAIL` items it reports, then run `pnpm start` (builds web+server and serves the preview). For local development with hot reload, use `pnpm dev` instead.
+
+<details>
+<summary>Try a review in Demo mode</summary>
 
 1. Enter `@codex Add a cache option` in **Dispatch** and press **Enter**. The task opens in the conversation view.
 2. When **Needs review** appears, open the diff summary card to inspect the simulated change to `src/options.ts`.
 3. Under **Steer agent**, send `Check the cache setting.` with **Follow up**. Watch **Turn 2** in the same conversation, then choose **Approve** when the review returns.
 
-### Preview a build
-
-Stop the development servers. Build from the repository root, then start the API and web preview in separate terminals.
-
-```bash
-# Terminal 1
-pnpm build
-pnpm --filter @relaydock/server start
-```
-
-```bash
-# Terminal 2
-pnpm --filter @relaydock/web preview
-```
-
-Open [http://localhost:4173](http://localhost:4173). The preview uses the same API proxy.
+</details>
 
 ## Configuration
 
-The [Adapter Hub](apps/server/src/hub.ts) selects its mode at startup.
+The [Adapter Hub](apps/server/src/hub.ts) selects its mode at startup: **Demo** (default) when no CLI switch is `1`; **Real** when any CLI switch is `1` (only selected executors accept tasks; failures do not fall back to simulation). For real tasks, configure the CLI's own auth and keep `RELAYDOCK_TOKEN` out of Vite (no `VITE_*`).
 
-- **Demo (default)** runs every provider through `MockAdapter` when none of the three CLI switches equals `1`. A fresh data directory starts with six sample tasks. Dispatch never launches a CLI. Host readings still come from the server machine.
-- **Real** starts when any CLI switch equals `1`. Only the selected executors accept new tasks. If a CLI is missing or exits with an error, the task fails without falling back to simulation.
+**Optional `relaydock.config.json`** (repo root, all fields optional): `workspaceRoot`, `dataDir`, `port`, `webPort`, and `executors.{codex,antigravity,opencode}.{enabled,bin}` (absolute path). Priority: **env > config > default**. Pure env / zero-config still works. `pnpm doctor` reports each effective source.
 
-For real tasks, put Git and the chosen CLI on the server account's `PATH` and configure the CLI's own authentication. Follow the [build instructions](#preview-a-build) to run the server separately. To try Codex, set `RELAYDOCK_CODEX=1` and a strong `RELAYDOCK_TOKEN` **only for the server process**. Keep the token out of Vite, including `VITE_*` variables.
+<details>
+<summary>Environment variables</summary>
 
 | Server variable | Default | Purpose |
 | --- | --- | --- |
-| `RELAYDOCK_CODEX` | Off | Set to `1` to run [`codex exec`](apps/server/src/CodexAdapter.ts). Codex uses its own model configuration. |
+| `RELAYDOCK_CODEX` | Off | Set to `1` to run [`codex exec`](apps/server/src/CodexAdapter.ts). |
 | `RELAYDOCK_ANTIGRAVITY` | Off | Set to `1` to run [`agy`](apps/server/src/AntigravityAdapter.ts). |
 | `RELAYDOCK_OPENCODE` | Off | Set to `1` to run [`opencode run`](apps/server/src/OpenCodeAdapter.ts). |
-| `RELAYDOCK_TOKEN` | Unset | Require a shared access token for all API requests and enable local history in either mode. |
-| `RELAYDOCK_PORT` | `8787` | API port on `127.0.0.1`. Set the same port in the Vite terminal. |
-| `RELAYDOCK_DATA_DIR` | `~/.local/share/relaydock` | Store task snapshots and archive or hide flags. Use separate directories for demo and real data. |
-| `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | Parent directory for isolated CLI workspaces. |
-| `RELAYDOCK_<CLI>_MAX` | `2` | Concurrent tasks per executor. |
-| `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | Per-turn timeout in milliseconds, including time paused during execution. |
-| `RELAYDOCK_ANTIGRAVITY_MODEL` | CLI default | Pass a model to Antigravity. |
-| `RELAYDOCK_OPENCODE_MODEL` | CLI default | Pass a model to OpenCode. |
+| `RELAYDOCK_TOKEN` | Unset | Require a shared access token for all API requests and enable local history. |
+| `RELAYDOCK_PORT` | `8787` | API port on `127.0.0.1`. |
+| `RELAYDOCK_DATA_DIR` | `~/.local/share/relaydock` | Task snapshots / flags (separate dirs for demo vs real). |
+| `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | Parent dir for isolated CLI workspaces. |
+| `RELAYDOCK_<CLI>_MAX` | `2` | Concurrent tasks per executor (`<CLI>` = `CODEX`/`ANTIGRAVITY`/`OPENCODE`). |
+| `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | Per-turn timeout ms. |
+| `RELAYDOCK_ANTIGRAVITY_MODEL` / `RELAYDOCK_OPENCODE_MODEL` | CLI default | Model override. |
 
-Replace `<CLI>` with `CODEX`, `ANTIGRAVITY`, or `OPENCODE`. In **Settings**, you can pause new work for a provider or change the shared concurrency limit (six slots by default). These settings reset on restart.
+In **Settings** you can pause a provider or change the shared concurrency limit (resets on restart). Daily usage counts CLI-reported tokens by each turn's start date in `Asia/Shanghai` (archived included; simulated/pre-import excluded).
 
-Daily usage counts CLI-reported tokens by each turn's start date in `Asia/Shanghai`. It includes archived tasks and excludes simulated turns and pre-import history. Missing counts stay unreported.
+</details>
 
 ### Dispatch API
 

@@ -91,6 +91,7 @@ export interface TaskCardState {
   stepLabel?: string;
   createdAt?: string;
   metrics: TokenMetrics;
+  cwdLabel?: string; // Display name only. Absolute workspace paths stay on the server.
   recentLogs: string[]; // 仅保留最近 2 行摘要供卡片展示
   paused?: boolean;
   updatedAt: string;

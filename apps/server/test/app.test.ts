@@ -45,6 +45,7 @@ test('demo dispatch validates cwd without exposing it or starting a CLI', async 
   const task: TaskCardState = await response.json()
   assert.equal(task.executor, 'mock')
   assert.equal('cwd' in task, false)
+  assert.equal(task.cwdLabel, 'demo')
 })
 
 test('dispatch, pause, resume, steer, review and terminal action guards', async () => {

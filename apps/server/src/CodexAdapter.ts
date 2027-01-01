@@ -1,3 +1,4 @@
+import { commands } from './config.js'
 import { CliAdapter } from './CliAdapter.js'
 import { diagnostic, isObject } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
@@ -30,7 +31,7 @@ function read(event: Record<string, unknown>): CliUpdate | undefined {
 }
 
 export const codexDriver: CliDriver = {
-  provider: 'codex', command: 'codex', name: 'Codex',
+  provider: 'codex', command: commands.codex, name: 'Codex',
   turn(prompt, session) {
     const flags = ['--json', '--dangerously-bypass-approvals-and-sandbox', '--']
     const args = session ? ['exec', 'resume', ...flags, session, '-'] : ['exec', ...flags, '-']

@@ -10,3 +10,6 @@ coverage/
 # process docs stay local, never publish
 docs/
 CODEX-REPORT.md
+
+# Local executor and directory settings
+/relaydock.config.json

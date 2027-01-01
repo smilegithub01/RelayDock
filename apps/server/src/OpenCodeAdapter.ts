@@ -1,9 +1,10 @@
+import { commands } from './config.js'
 import { CliAdapter } from './CliAdapter.js'
 import { diagnostic, isObject, preview } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
 
 const openCode: CliDriver = {
-  provider: 'opencode', name: 'OpenCode', command: 'opencode',
+  provider: 'opencode', name: 'OpenCode', command: commands.opencode,
   turn(prompt, session, model) {
     const args = ['run', '--format', 'json', '--standalone']
     if (model) args.push('--model', model)

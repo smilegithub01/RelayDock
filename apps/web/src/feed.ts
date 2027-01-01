@@ -75,7 +75,11 @@ export function mergeBatch(feed: Feed, events: AgentEvent[]): Feed {
   let { tasks, resources, cursor } = feed.overview
   const cards = new Map(tasks.map(task => [task.id, task]))
   const logs = []
-  for (const event of events) {
+  // Commit only a contiguous prefix. A replay may overlap this batch or the
+  // on-demand snapshot, and a later event cannot stand in for a missing one.
+  for (const event of events.toSorted((a, b) => sequence(a.id) - sequence(b.id))) {
+    if (sequence(event.id) <= sequence(cursor)) continue
+    if (sequence(event.id) !== sequence(cursor) + 1) break
     cursor = event.id
     if (event.type === 'task.state') {
       const task = event.payload
@@ -98,17 +102,23 @@ export function mergeBatch(feed: Feed, events: AgentEvent[]): Feed {
 }
 
 export const batchMs = 160
+// Both hub modes publish metrics once a second, even when no task is active.
+export const silenceMs = 10000
 
 // Keep a single EventSource per route. Only request the full detail/log window when needed.
 export function connect(scope: string, publish: (feed: Feed) => void, status: (state: Connection) => void) {
   const controller = new AbortController()
   const { signal } = controller
   let source: EventSource | undefined
+  let current: Feed | undefined
+  let watchdog: ReturnType<typeof setTimeout> | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function close() {
     source?.close()
+    source = undefined
+    clearTimeout(watchdog)
     clearTimeout(retry)
     clearTimeout(timer)
     timer = undefined
@@ -116,10 +126,11 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
 
   async function bootstrap() {
     close()
+    current = undefined
     status('Connecting')
     try {
       const overview = await request<Overview>('overview', { signal })
-      let feed: Feed = { overview }
+      const feed: Feed = { overview }
       if (scope === 'logs') feed.globalLogs = await request<LogSnapshot>('logs', { signal })
       if (scope.startsWith('tasks/')) {
         try { feed.detail = await request<TaskDetail>(scope, { signal }) }
@@ -129,28 +140,9 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
         }
       }
       if (signal.aborted) return
+      current = feed
       publish(feed)
-      const query = new URLSearchParams({ since: overview.cursor })
-      const token = accessToken()
-      if (token) query.set('token', token)
-      const stream = new EventSource('/api/events/stream?' + query)
-      source = stream
-      stream.onopen = () => status('Live')
-      stream.onerror = () => {
-        status('Reconnecting')
-        if (stream.readyState === EventSource.CLOSED) retry = setTimeout(bootstrap, 2000)
-      }
-      stream.addEventListener('reset', bootstrap)
-      const pending: AgentEvent[] = []
-      const receive = (message: MessageEvent<string>) => {
-        pending.push(JSON.parse(message.data))
-        timer ??= setTimeout(() => {
-          timer = undefined
-          feed = mergeBatch(feed, pending.splice(0))
-          publish(feed)
-        }, batchMs)
-      }
-      for (const name of eventNames) stream.addEventListener(name, receive)
+      subscribe(feed)
     } catch (error) {
       if (!signal.aborted && !(error instanceof ApiError && error.status === 401)) {
         status('Offline')
@@ -158,6 +150,76 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
       }
     }
   }
+
+  function resume() {
+    if (!current || signal.aborted) return
+    close()
+    status('Reconnecting')
+    subscribe(current)
+  }
+
+  function subscribe(initial: Feed) {
+    let feed = initial
+    // Explicit reconnects start at the last *published* cursor. Uncommitted
+    // events in the old 160 ms buffer will therefore be replayed too.
+    const query = new URLSearchParams({ since: feed.overview.cursor })
+    const token = accessToken()
+    if (token) query.set('token', token)
+    const stream = new EventSource('/api/events/stream?' + query)
+    source = stream
+    const pending: AgentEvent[] = []
+    let opened = false
+    function armWatchdog() {
+      clearTimeout(watchdog)
+      watchdog = setTimeout(resume, silenceMs)
+    }
+    armWatchdog()
+    stream.onopen = () => {
+      if (source !== stream) return
+      opened = true
+      status('Live')
+    }
+    stream.onerror = () => {
+      if (source !== stream) return
+      status('Reconnecting')
+      // Native retries carry Last-Event-ID. A closed stream needs a new
+      // EventSource. Recheck access by REST if the handshake itself failed.
+      if (stream.readyState === EventSource.CLOSED) {
+        close()
+        retry = setTimeout(opened ? resume : bootstrap, 2000)
+      }
+    }
+    stream.addEventListener('reset', () => { if (source === stream) void bootstrap() })
+    const receive = (message: MessageEvent<string>) => {
+      if (source !== stream) return
+      pending.push(JSON.parse(message.data))
+      timer ??= setTimeout(() => {
+        timer = undefined
+        const batch = pending.splice(0)
+        const epoch = feed.overview.cursor.split(':')[0]
+        if (batch.some(event => event.id.split(':')[0] !== epoch)) return void bootstrap()
+        const next = mergeBatch(feed, batch)
+        if (next.overview.cursor !== feed.overview.cursor) {
+          current = feed = next
+          publish(next)
+          armWatchdog()
+        }
+        if (batch.some(event => sequence(event.id) > sequence(next.overview.cursor))) resume()
+      }, batchMs)
+    }
+    for (const name of eventNames) stream.addEventListener(name, receive)
+  }
+
+  function visible() {
+    if (document.visibilityState === 'visible') resume()
+  }
+  globalThis.document?.addEventListener('visibilitychange', visible)
+  globalThis.window?.addEventListener('online', resume)
   void bootstrap()
-  return () => { controller.abort(); close() }
+  return () => {
+    controller.abort()
+    close()
+    globalThis.document?.removeEventListener('visibilitychange', visible)
+    globalThis.window?.removeEventListener('online', resume)
+  }
 }

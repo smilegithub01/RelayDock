@@ -1,15 +1,15 @@
 import { useState } from 'react'
-import { ArrowRight, ArrowUp, Boxes, ChartColumn, CheckCheck, Cpu, SlidersHorizontal, Terminal } from 'lucide-react'
+import { ArrowRight, ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes, turnIndex } from '@relaydock/protocol'
+import { awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
 import { api } from './feed'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
 import { HistoryList } from './History'
 import { Outgoing } from './Conversation'
 import { Bot } from './Bot'
-import { botKey, canControl, enabledProviders, MetricSummary, elapsed, StepProgress, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
+import { botKey, canControl, enabledProviders, MetricSummary, elapsed, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
 
 function Resources({ overview }: { overview: Snapshot }) {
   const { tasks, resources: { global, today, host } } = overview
@@ -47,6 +47,16 @@ function Resources({ overview }: { overview: Snapshot }) {
   </div>
 }
 
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+
+function relativeTime(date: string, now: string) {
+  const seconds = Math.max(0, Math.floor((Date.parse(now) - Date.parse(date)) / 1000))
+  if (seconds < 60) return seconds + 's'
+  if (seconds < 3600) return Math.floor(seconds / 60) + 'm'
+  if (seconds < 86400) return Math.floor(seconds / 3600) + 'h'
+  return Math.floor(seconds / 86400) + 'd'
+}
+
 function Card({ task, resources }: { task: TaskCardState; resources: ResourceSnapshot }) {
   const { metrics, status } = task
   const { run, busy, message } = useCommand()
@@ -55,49 +65,43 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
   const closed = status === 'completed' || status === 'stopped'
   const unavailable = (closed || retry) && !resources.enabled[task.provider]
   const path = '/tasks/' + task.id
+  const usage = reportedTokens(metrics)
+  const summary = message || (retry && task.sessionIssue ? '原会话不可用，请进入详情恢复' : task.recentLogs.at(-1))
   return <motion.article layoutId={task.id} data-bot={botKey(task)} className="panel task-card">
     <Link to={path} className="card-link" aria-label={task.title}>
-      <span className="row flex-wrap gap-2 provider"><ProviderIcon provider={task.provider}/>{providerNames[task.provider]}
-        <small>{task.executor !== 'mock' ? 'CLI' : 'Demo'}</small>
-        <small className="ml-auto">Turn {turnIndex(task)}</small></span>
-      <div className="card-center">
-        <div className="min-w-0">
-          <h3>{task.title}</h3>
-          <Status task={task}/>
-        </div>
-        <Bot state={botKey(task)}/>
+      <div className="row provider">
+        <Status task={task}/>
+        <ProviderIcon provider={task.provider}/>
+        <span className="truncate">{providerNames[task.provider]}</span>
+        <time className="ml-auto" dateTime={task.updatedAt} title={task.updatedAt}>{relativeTime(task.updatedAt, resources.ts)}</time>
       </div>
-      <StepProgress task={task}/>
-      <div className="row flex-wrap gap-2 justify-between card-metrics">
-        <MetricSummary metrics={metrics}/>
-      </div>
-      <div className="summary">
-        {task.recentLogs.map((line, index) => <div key={index}><span>› </span>{line}</div>)}
-      </div>
+      <h3 className="line-clamp-1" title={task.title}>{task.title}</h3>
+      <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>
+      <Bot state={botKey(task)}/>
     </Link>
-    <div className="row justify-between card-footer gap-1 flex-wrap">
-      <span>Elapsed {elapsed(task, resources.ts)}</span>
-      <div className="row gap-1">
-        {canControl(task, resources) ? <button disabled={busy || unavailable || (retry && !!task.sessionIssue)}
-          title={retry && task.sessionIssue ? '无法继续原会话，请进入详情恢复' : undefined}
-          className={review || retry || closed ? 'accept' : 'stop'} onClick={() => void run(async () => {
-          if (retry) {
-            await api.steer(task.id, { instruction: task.turn.prompt })
-            return ''
-          }
-          if (closed) {
-            await api.dispatch({ provider: task.provider, prompt: task.title, taskType: task.taskType })
-            return 'Dispatched again'
-          }
-          if (awaitingFollowUp(task)) await api.steer(task.id, { cancel: task.pending.map(item => item.id) })
-          else await api.act(task.id, { action: review ? 'approve' : 'stop' })
+    <div className="row card-footer">
+      <span title={usage?.toLocaleString()}>{usage === undefined ? '—' : compact.format(usage)} tok</span>
+      <span>{elapsed(task, resources.ts)}</span>
+      <span className="truncate grow" title={task.cwdLabel}>{task.cwdLabel || '—'}</span>
+      {canControl(task, resources) ? <button disabled={busy || unavailable || (retry && !!task.sessionIssue)}
+        title={retry && task.sessionIssue ? '无法继续原会话，请进入详情恢复' : undefined}
+        className={review || retry || closed ? 'accept' : 'stop'} onClick={() => void run(async () => {
+        if (retry) {
+          await api.steer(task.id, { instruction: task.turn.prompt })
           return ''
-        })}>{retry ? '重试' : closed ? 'Rerun' : review ? 'Accept' : status === 'queued' ? 'Cancel' : 'Stop'}</button> : <small>Read only</small>}
-        <Link className="button" to={path + (closed ? '?tab=logs' : '')}>{closed ? 'View logs' : review ? 'Review' : retry ? '详情' : 'View'}</Link>
-      </div>
+        }
+        if (closed) {
+          await api.dispatch({ provider: task.provider, prompt: task.title, taskType: task.taskType })
+          return 'Dispatched again'
+        }
+        if (awaitingFollowUp(task)) await api.steer(task.id, { cancel: task.pending.map(item => item.id) })
+        else await api.act(task.id, { action: review ? 'approve' : 'stop' })
+        return ''
+      })}>{retry ? '重试' : closed ? 'Rerun' : review ? 'Accept' : status === 'queued' ? 'Cancel' : 'Stop'}</button> : <small>Read only</small>}
+      <Link className="button" to={path + (closed ? '?tab=logs' : '')} aria-label={closed ? 'View logs' : 'View task'}>
+        <ArrowUpRight size={15}/>
+      </Link>
     </div>
-    {retry && task.sessionIssue && <small>原会话不可用，请进入详情恢复</small>}
-    {message && <p className="feedback" role="status">{message}</p>}
   </motion.article>
 }
 
