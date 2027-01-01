@@ -216,6 +216,8 @@ flowchart LR
 
 The browser loads `GET /api/overview`, then subscribes to server-sent events (SSE) at `GET /api/events/stream` with the snapshot cursor. On reconnect, the server uses `Last-Event-ID` to replay missed events from a 2,048-event memory buffer. An expired cursor or server restart triggers a fresh snapshot.
 
+If the SSE connection goes quiet, the dashboard shows **Polling fallback** and refreshes the current overview, detail, or log scope through REST until live events resume.
+
 After a restart, RelayDock restores saved tasks from disk, marks interrupted turns as stopped, and leaves queued tasks paused until you choose **Resume**. Keep the same data directory, workspaces, and CLI login to continue sessions. If a session expires, **New task with summary** carries the goal, recent result, and draft into a separate task.
 
 ## Roadmap

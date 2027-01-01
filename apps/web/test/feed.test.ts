@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from '../../server/src/app.js'
-import { batchMs, connect, mergeBatch, silenceMs } from '../src/feed.js'
+import { batchMs, connect, mergeBatch, mergeSnapshot, pollMs, silenceMs } from '../src/feed.js'
 import type { Feed } from '../src/feed.js'
 
 class Stream extends EventTarget {
@@ -140,10 +140,11 @@ test('detail commits ordered unique updates, replays gaps and recovers a silent 
     method: 'POST', body: JSON.stringify({ provider: 'mock', taskType: 'coding', prompt: 'Live' })
   })).json()
   const frames: Feed[] = []
+  const states: string[] = []
   t.mock.method(globalThis, 'fetch', (path: string) => app.request(path))
   t.mock.timers.enable({ apis: ['setTimeout'] })
   Object.defineProperty(globalThis, 'EventSource', { configurable: true, value: Stream })
-  const close = connect('tasks/' + id, feed => frames.push(feed), () => {})
+  const close = connect('tasks/' + id, feed => frames.push(feed), state => states.push(state))
   t.after(() => { close(); Reflect.deleteProperty(globalThis, 'EventSource') })
   await new Promise(resolve => setImmediate(resolve))
 
@@ -198,7 +199,55 @@ test('detail commits ordered unique updates, replays gaps and recovers a silent 
   const third = replay(second)
   tick()
   t.mock.timers.tick(silenceMs)
-  replay(third)
+  assert.equal(states.at(-1), 'Polling')
+  send(third, events())
+  t.mock.timers.tick(batchMs)
+  assert.equal(states.at(-1), 'Live')
   assert.equal(frames.at(-1)?.detail?.task.status, 'needs_review')
   assert.equal(frames.at(-1)?.detail?.blocks?.filter(b => b.kind === 'reply').length, 1)
+})
+
+test('a silent detail stream falls back to scoped REST polling and resumes live on an event', async t => {
+  const { app, store, tick } = createApp(undefined, {})
+  const task = store.overview().tasks.find(item => item.status === 'running')!
+  const frames: Feed[] = []
+  const states: string[] = []
+  const paths: string[] = []
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    paths.push(path)
+    return app.request(path)
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  Object.defineProperty(globalThis, 'EventSource', { configurable: true, value: Stream })
+  const close = connect('tasks/' + task.id, feed => frames.push(feed), state => states.push(state))
+  t.after(() => { close(); Reflect.deleteProperty(globalThis, 'EventSource') })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(paths, ['/api/overview', '/api/tasks/' + task.id])
+
+  t.mock.timers.tick(silenceMs)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(states.at(-1), 'Polling')
+  assert.deepEqual(paths.slice(-2), ['/api/overview', '/api/tasks/' + task.id])
+
+  t.mock.timers.tick(pollMs)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(frames.at(-1)?.detail, store.detail(task.id))
+  const polled = paths.length
+  tick()
+  const event = store.next(frames.at(-1)!.overview.cursor)
+  assert.ok(event)
+  Stream.current.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event) }))
+  t.mock.timers.tick(batchMs)
+  assert.equal(states.at(-1), 'Live')
+  t.mock.timers.tick(pollMs)
+  assert.equal(paths.length, polled)
+})
+
+test('snapshot polling never regresses a newer stream frame', () => {
+  const { store, tick } = createApp(undefined, {})
+  const task = store.overview().tasks[0]!
+  const older: Feed = { overview: store.overview(), detail: store.detail(task.id) }
+  tick()
+  const current: Feed = { overview: store.overview(), detail: store.detail(task.id) }
+  assert.equal(mergeSnapshot(current, older), current)
 })

@@ -62,7 +62,10 @@ export const api = {
   configure: (input: HubSettings) => post<Overview>('settings', input),
 }
 
-export type Connection = 'Connecting' | 'Live' | 'Reconnecting' | 'Offline'
+export type Connection = 'Connecting' | 'Live' | 'Polling' | 'Reconnecting' | 'Offline'
+export function connectionLabel(connection: Connection) {
+  return connection === 'Polling' ? 'Polling fallback' : connection
+}
 export interface Feed {
   overview: Overview
   missing?: string
@@ -105,7 +108,37 @@ export function mergeBatch(feed: Feed, events: AgentEvent[]): Feed {
 
 export const batchMs = 160
 // Both hub modes publish metrics once a second, even when no task is active.
-export const silenceMs = 10000
+export const silenceMs = 5000
+export const pollMs = 4000
+
+function cursorParts(cursor: string) {
+  const [epoch, suffix] = cursor.split(':')
+  const sequenceNumber = Number(suffix)
+  return { epoch, sequence: Number.isSafeInteger(sequenceNumber) ? sequenceNumber : -1 }
+}
+
+function cursorAfter(candidate: string, current: string) {
+  const next = cursorParts(candidate)
+  const previous = cursorParts(current)
+  return next.epoch !== undefined && (next.epoch !== previous.epoch || next.sequence > previous.sequence)
+}
+
+/** Merge a REST snapshot without regressing state received from the stream. */
+export function mergeSnapshot(feed: Feed, snapshot: Feed): Feed {
+  const overview = cursorAfter(snapshot.overview.cursor, feed.overview.cursor) ? snapshot.overview : feed.overview
+  const detail = snapshot.detail && (!feed.detail || cursorAfter(snapshot.detail.cursor, feed.detail.cursor))
+    ? snapshot.detail : feed.detail
+  const globalLogs = snapshot.globalLogs && (!feed.globalLogs || cursorAfter(snapshot.globalLogs.cursor, feed.globalLogs.cursor))
+    ? snapshot.globalLogs : feed.globalLogs
+  if (overview === feed.overview && detail === feed.detail && globalLogs === feed.globalLogs &&
+      snapshot.missing === feed.missing) return feed
+  return {
+    missing: snapshot.missing,
+    overview,
+    detail,
+    globalLogs,
+  }
+}
 
 // Keep a single EventSource per route. Only request the full detail/log window when needed.
 export function connect(scope: string, publish: (feed: Feed) => void, status: (state: Connection) => void) {
@@ -116,41 +149,110 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
   let watchdog: ReturnType<typeof setTimeout> | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
+  let pollTimer: ReturnType<typeof setTimeout> | undefined
+  let polling = false
+  let pollInFlight = false
+  let lastEventAt = 0
+  let generation = 0
 
   function close() {
+    generation++
     source?.close()
     source = undefined
     clearTimeout(watchdog)
     clearTimeout(retry)
     clearTimeout(timer)
+    clearTimeout(pollTimer)
     timer = undefined
+    pollTimer = undefined
+    polling = false
+  }
+
+  async function snapshot() {
+    const overview = await request<Overview>('overview', { signal })
+    const feed: Feed = { overview }
+    if (scope === 'logs') feed.globalLogs = await request<LogSnapshot>('logs', { signal })
+    if (scope.startsWith('tasks/')) {
+      try { feed.detail = await request<TaskDetail>(scope, { signal }) }
+      catch (err) {
+        if (!(err instanceof ApiError && err.status === 404)) throw err
+        feed.missing = decodeURIComponent(scope.slice(6))
+      }
+    }
+    return feed
   }
 
   async function bootstrap() {
     close()
+    const run = generation
     current = undefined
     status('Connecting')
     try {
-      const overview = await request<Overview>('overview', { signal })
-      const feed: Feed = { overview }
-      if (scope === 'logs') feed.globalLogs = await request<LogSnapshot>('logs', { signal })
-      if (scope.startsWith('tasks/')) {
-        try { feed.detail = await request<TaskDetail>(scope, { signal }) }
-        catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) throw err
-          feed.missing = decodeURIComponent(scope.slice(6))
-        }
-      }
-      if (signal.aborted) return
+      const feed = await snapshot()
+      if (signal.aborted || run !== generation) return
       current = feed
       publish(feed)
       subscribe(feed)
     } catch (error) {
-      if (!signal.aborted && !(error instanceof ApiError && error.status === 401)) {
+      if (!signal.aborted && run === generation && !(error instanceof ApiError && error.status === 401)) {
         status('Offline')
         retry = setTimeout(bootstrap, 2000)
       }
     }
+  }
+
+  function visible() {
+    return globalThis.document?.visibilityState !== 'hidden'
+  }
+
+  function schedulePoll(delay: number) {
+    clearTimeout(pollTimer)
+    pollTimer = undefined
+    if (!polling || !visible() || signal.aborted) return
+    pollTimer = setTimeout(() => { pollTimer = undefined; void poll() }, delay)
+  }
+
+  async function poll() {
+    if (!polling || pollInFlight || !current || signal.aborted || !visible()) return
+    pollInFlight = true
+    const before = current
+    const run = generation
+    try {
+      const next = mergeSnapshot(before, await snapshot())
+      if (polling && current === before && run === generation && !signal.aborted) {
+        current = next
+        if (next !== before) publish(next)
+      }
+    } catch {
+      // Keep the fallback mode active and retry on the next interval. REST may
+      // recover before the buffered stream produces another event.
+    } finally {
+      pollInFlight = false
+      schedulePoll(pollMs)
+    }
+  }
+
+  function enterPolling(stream: EventSource) {
+    if (source !== stream || polling || signal.aborted) return
+    polling = true
+    status('Polling')
+    schedulePoll(0)
+  }
+
+  function armWatchdog(stream: EventSource) {
+    clearTimeout(watchdog)
+    const observedAt = lastEventAt
+    watchdog = setTimeout(() => {
+      if (source === stream && lastEventAt === observedAt) enterPolling(stream)
+    }, silenceMs)
+  }
+
+  function leavePolling(stream: EventSource) {
+    if (source !== stream || !polling) return
+    polling = false
+    clearTimeout(pollTimer)
+    pollTimer = undefined
+    status('Live')
   }
 
   function resume() {
@@ -171,29 +273,30 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
     source = stream
     const pending: AgentEvent[] = []
     let opened = false
-    function armWatchdog() {
-      clearTimeout(watchdog)
-      watchdog = setTimeout(resume, silenceMs)
-    }
-    armWatchdog()
+    lastEventAt = Date.now()
+    armWatchdog(stream)
     stream.onopen = () => {
       if (source !== stream) return
       opened = true
-      status('Live')
+      if (!polling) status('Live')
     }
     stream.onerror = () => {
       if (source !== stream) return
-      status('Reconnecting')
+      if (!polling) status('Reconnecting')
       // Native retries carry Last-Event-ID. A closed stream needs a new
       // EventSource. Recheck access by REST if the handshake itself failed.
       if (stream.readyState === EventSource.CLOSED) {
         close()
+        status('Reconnecting')
         retry = setTimeout(opened ? resume : bootstrap, 2000)
       }
     }
     stream.addEventListener('reset', () => { if (source === stream) void bootstrap() })
     const receive = (message: MessageEvent<string>) => {
       if (source !== stream) return
+      leavePolling(stream)
+      lastEventAt = Date.now()
+      armWatchdog(stream)
       pending.push(JSON.parse(message.data))
       timer ??= setTimeout(() => {
         timer = undefined
@@ -204,7 +307,7 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
         if (next.overview.cursor !== feed.overview.cursor) {
           current = feed = next
           publish(next)
-          armWatchdog()
+          armWatchdog(stream)
         }
         if (batch.some(event => sequence(event.id) > sequence(next.overview.cursor))) resume()
       }, batchMs)
@@ -212,16 +315,22 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
     for (const name of eventNames) stream.addEventListener(name, receive)
   }
 
-  function visible() {
-    if (document.visibilityState === 'visible') resume()
+  function onVisibilityChange() {
+    if (!visible()) {
+      clearTimeout(pollTimer)
+      pollTimer = undefined
+      return
+    }
+    if (polling) schedulePoll(0)
+    else resume()
   }
-  globalThis.document?.addEventListener('visibilitychange', visible)
+  globalThis.document?.addEventListener('visibilitychange', onVisibilityChange)
   globalThis.window?.addEventListener('online', resume)
   void bootstrap()
   return () => {
     controller.abort()
     close()
-    globalThis.document?.removeEventListener('visibilitychange', visible)
+    globalThis.document?.removeEventListener('visibilitychange', onVisibilityChange)
     globalThis.window?.removeEventListener('online', resume)
   }
 }

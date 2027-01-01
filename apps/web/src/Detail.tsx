@@ -5,6 +5,7 @@ import { ArrowLeft, Activity, Download, FileCode2, PanelRight, X } from 'lucide-
 import { availableActions, cumulativeDiffs, turnIndex } from '@relaydock/protocol'
 import type { DiffHunk, HistoryDetail, TaskCardState, TaskDetail } from '@relaydock/protocol'
 import { api } from './feed'
+import { connectionLabel } from './feed'
 import type { Connection } from './feed'
 import { Steer } from './Steer'
 import { Conversation } from './Conversation'
@@ -118,7 +119,7 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
           <ProviderIcon provider={t.provider}/><span>{t.title}</span>
         </Link>)}
         {archive && <Link aria-current="page" to={'/history/' + task.id}><ProviderIcon provider={task.provider}/><span>{task.title}</span></Link>}
-        {connection && <small className="row gap-2"><i className={'dot ' + connection}/>{connection}</small>}
+        {connection && <small className="row gap-2"><i className={'dot ' + connection}/>{connectionLabel(connection)}</small>}
       </nav>
       <section className="conversation">
         <Conversation detail={detail} delivery={delivery} disabled={!!readOnly || !!task.sessionIssue}
