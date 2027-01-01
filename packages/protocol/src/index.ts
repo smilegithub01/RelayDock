@@ -75,6 +75,7 @@ export function reportedTokens(metrics: TokenMetrics) {
 }
 
 export interface TaskCardState {
+  archived?: boolean
   id: string;
   title: string;
   provider: AgentProvider;
@@ -95,13 +96,24 @@ export interface TaskCardState {
   updatedAt: string;
 }
 
+export interface HostUsage {
+  cpu: number
+  memory: number
+  disk: number
+}
+
 export interface ResourceSnapshot {
+  visibilityRevision?: string
+  host?: HostUsage
+  today: NonNullable<TaskTurn['usage']>
   mode: 'real' | 'demo'
   ts: string
   enabled: HubSettings['enabled']
   global: { activeSlots: number; maxSlots: number }
   providerQuotas: Partial<Record<CliProvider, {
     executor: CliProvider
+    activeSlots: number
+    reported: boolean
     usedTokens: number
     online: boolean
   }>>
@@ -175,6 +187,23 @@ export interface Overview {
 
 export type LogEntry = Extract<AgentEvent, { type: 'task.log' }>
 export interface LogSnapshot { cursor: string; logs: LogEntry[] }
+export type VisibilityScope = 'tasks' | 'history'
+export type VisibilityInput = { scope: VisibilityScope } & (
+  | { action: 'hide' | 'restore'; id: string }
+  | { action: 'preview' }
+  | { action: 'confirm'; fingerprint: string }
+  | { action: 'undo'; operation: string }
+)
+export interface VisibilityResult {
+  count: number
+  fingerprint?: string
+  operation?: string
+}
+
+export function matchesTitle(title: string, query: string) {
+  return title.toLowerCase().includes(query.trim().toLowerCase())
+}
+
 export interface HistoryItem {
   id: string
   provider: CliProvider
@@ -195,6 +224,7 @@ export interface HistoryDetail {
 
 export interface TaskDetail extends LogSnapshot {
   imported?: boolean
+  importedTurnCount?: number
   task: TaskCardState
   turns: TaskTurn[]
   steps: TaskStep[]

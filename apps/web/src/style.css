@@ -158,7 +158,6 @@ button.accept { color: var(--green); border-color: #234a3b; }
 .icon-link { color: var(--muted); padding: 4px; }
 .quota { margin-top: 15px; }
 
-.stack { display: flex; border-radius: 4px; overflow: hidden; height: 7px; }
 .activity { display: block; padding-block: 7px; border-top: 1px solid var(--line); color: var(--muted); overflow-wrap: anywhere; }
 @media(max-width: 1210px) {
   .task-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }

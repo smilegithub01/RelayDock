@@ -5,10 +5,11 @@ import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
 import { actions, cliProviders, availableActions, providers, statuses, taskTypes } from '@relaydock/protocol'
-import type { AgentProvider, HubSettings } from '@relaydock/protocol'
+import type { AgentProvider, HubSettings, VisibilityInput } from '@relaydock/protocol'
 import { FollowUpUnavailable } from './CliAdapter.js'
 import { createHub } from './hub.js'
 import { historyIndex, exists } from './history/index.js'
+import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
 
 function invalid(message: string): never {
@@ -46,7 +47,8 @@ function settings(input: Record<string, unknown>, configured: readonly AgentProv
 
 export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.env) {
   const app = new Hono()
-  const store = new EventStore(capacity)
+  const visibility = new Visibility(env.RELAYDOCK_DATA_DIR)
+  const store = new EventStore(capacity, visibility)
   const { registry, cliFor, configured, configure, tick, shutdown, track, flush } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN
@@ -72,17 +74,36 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return c.json({ error: 'Internal error' }, 500)
   })
 
-  if (token) {
-    const history = historyIndex(env)
+  const history = token ? historyIndex(env, visibility) : undefined
+  app.post('/api/visibility', async c => {
+    const { scope, action, id, operation, fingerprint } = await body(c)
+    if (scope !== 'tasks' && scope !== 'history') invalid('Unknown scope')
+    if (scope === 'history' && !history) return c.notFound()
+    let input: VisibilityInput
+    if ((action === 'hide' || action === 'restore') && typeof id === 'string') input = { scope, action, id }
+    else if (action === 'undo' && typeof operation === 'string') input = { scope, action, operation }
+    else if (action === 'preview') input = { scope, action }
+    else if (action === 'confirm' && typeof fingerprint === 'string') input = { scope, action, fingerprint }
+    else invalid('Invalid visibility operation')
+    const candidates = scope === 'history' ? await history!.candidates() : store.tasks().map(task => ({
+      source: 'task' as const, external_id: task.id, eligible: task.status === 'completed'
+    }))
+    const { ids, result } = visibility.change(input, candidates)
+    if (ids.length) store.visibilityChanged(scope === 'tasks' ? ids : [])
+    return c.json(result)
+  })
+
+  if (history) {
     app.get('/api/history', async c => {
-      const { provider, offset = '0', limit = '15' } = c.req.query()
+      const { provider, offset = '0', limit = '15', q = '', hidden = '0' } = c.req.query()
       if (provider !== undefined && !choice(cliProviders, provider)) invalid('Invalid history source')
       if (![offset, limit].every(n => /^\d{1,8}$/.test(n)) || Number(limit) < 1 || Number(limit) > 50)
         invalid('Invalid page')
-      return c.json(await history.page(provider, Number(offset), Number(limit)))
+      if (!['0', '1'].includes(hidden)) invalid('Invalid visibility')
+      return c.json(await history.page(provider, Number(offset), Number(limit), q, hidden === '1'))
     })
     async function load(id: string) {
-      const value = await history.load(id).catch(() => undefined)
+      const value = await history!.load(id).catch(() => undefined)
       if (!value) throw new HTTPException(404, { message: 'Conversation unavailable' })
       return value
     }
@@ -114,10 +135,11 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   app.get('/api/overview', c => c.json(store.overview()))
   app.get('/api/logs', c => c.json(store.logSnapshot()))
   app.get('/api/tasks', c => {
-    const { provider, status } = c.req.query()
+    const { provider, status, archived = '0' } = c.req.query()
+    if (!['0', '1'].includes(archived)) invalid('Invalid visibility')
     if (provider && !choice(providers, provider)) invalid('Unknown provider')
     if (status && !choice(statuses, status)) invalid('Unknown status')
-    return c.json(store.overview().tasks.filter(task =>
+    return c.json(store.tasks().filter(task => Boolean(task.archived) === (archived === '1') &&
       (!provider || task.provider === provider) && (!status || task.status === status)))
   })
 

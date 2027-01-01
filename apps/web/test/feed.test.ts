@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from '../../server/src/app.js'
-import { batchMs, connect } from '../src/feed.js'
+import { batchMs, connect, mergeBatch } from '../src/feed.js'
 import type { Feed } from '../src/feed.js'
 
 class Stream extends EventTarget {
@@ -89,4 +89,43 @@ test('overlapping snapshot and replay deliver each reply and tool once, includin
   await t.waitFor(() => assert.deepEqual(frames.at(-1)?.detail, store.detail(task.id)))
   assert.deepEqual(frames.at(-1)?.detail?.blocks?.map(b => b.kind), ['tool', 'tool', 'tool', 'reply'])
   assert.notDeepEqual(frames.at(-1)?.detail?.blocks?.at(-1), partial)
+})
+
+test('archive and undo via SSE survive live updates, cleanup only applies to confirmed completed IDs', async () => {
+  const { app, store, tick } = createApp(undefined, {})
+  let feed: Feed = { overview: store.overview() }
+  const sync = () => {
+    const events = []
+    let event = store.next(feed.overview.cursor)
+    while (event) { events.push(event); event = store.next(event.id) }
+    feed = mergeBatch(feed, events)
+    assert.deepEqual(feed.overview.tasks.map(t => t.id).sort(), store.overview().tasks.map(t => t.id).sort())
+  }
+  const post = (action: string, fields = {}) => app.request('/api/visibility', {
+    method: 'POST', body: JSON.stringify({ scope: 'tasks', action, ...fields })
+  })
+  const id = feed.overview.tasks.find(t => t.status === 'running')!.id
+  const hidden = await (await post('hide', { id })).json()
+  tick()
+  sync()
+  assert.equal(feed.overview.tasks.length, 5)
+  assert.equal((await (await app.request('/api/tasks?archived=1')).json())[0].id, id)
+  assert.equal((await (await app.request('/api/tasks/' + id)).json()).task.archived, true)
+  await post('undo', { operation: hidden.operation })
+  sync()
+  const preview = await (await post('preview')).json()
+  assert.equal(preview.count, 1)
+  assert.equal(store.overview().tasks.length, 6)
+  const review = feed.overview.tasks.find(t => t.status === 'needs_review')!
+  await app.request('/api/tasks/' + review.id + '/action', { method: 'POST', body: JSON.stringify({ action: 'approve' }) })
+  assert.equal((await post('confirm', { fingerprint: preview.fingerprint })).status, 409)
+  const updated = await (await post('preview')).json()
+  assert.equal(updated.count, 2)
+  const batch = await (await post('confirm', { fingerprint: updated.fingerprint })).json()
+  sync()
+  assert.equal(feed.overview.tasks.length, 4)
+  assert.ok(feed.overview.tasks.every(t => t.status !== 'completed'))
+  await post('undo', { operation: batch.operation })
+  sync()
+  assert.equal(feed.overview.tasks.length, 6)
 })

@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto'
+import { matchesTitle } from '@relaydock/protocol'
+import { publicId } from '../visibility.js'
+import type { Visibility } from '../visibility.js'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
@@ -20,7 +22,7 @@ export async function exists(directory: string) {
 }
 
 function key(doc: Transcript) {
-  return createHash('sha256').update(doc.provider + '/' + doc.session).digest('hex')
+  return publicId(doc.provider, doc.session)
 }
 
 async function scan(env: NodeJS.ProcessEnv, mask: (text: string) => string) {
@@ -60,7 +62,7 @@ async function scan(env: NodeJS.ProcessEnv, mask: (text: string) => string) {
 
 // Keep the private lookup table separate from the API. Never put raw IDs,
 // history paths or unselected conversation bodies into overview or SSE.
-export function historyIndex(env: NodeJS.ProcessEnv) {
+export function historyIndex(env: NodeJS.ProcessEnv, visibility: Visibility) {
   const mask = redactor(env)
   let cached: ReturnType<typeof scan> | undefined
   let expires = 0
@@ -72,14 +74,23 @@ export function historyIndex(env: NodeJS.ProcessEnv) {
     return cached
   }
   return {
-    async page(provider: CliProvider | undefined, offset: number, limit: number): Promise<HistoryPage> {
+    async candidates() {
+      const { entries } = await get()
+      const cutoff = Date.now() - 30 * 86400000
+      return Array.from(entries.values(), ({ item, session }) => ({
+        source: item.provider, external_id: session, eligible: Date.parse(item.updatedAt) < cutoff
+      }))
+    },
+    async page(provider: CliProvider | undefined, offset: number, limit: number,
+      query: string, hidden: boolean): Promise<HistoryPage> {
       const { items, skipped } = await get()
-      const matches = provider ? items.filter(item => item.provider === provider) : items
+      const matches = items.filter(item => visibility.hidden(item.id) === hidden &&
+        (!provider || item.provider === provider) && matchesTitle(item.title, query))
       return { items: matches.slice(offset, offset + limit), total: matches.length, skipped }
     },
     async load(id: string) {
       const entry = (await get()).entries.get(id)
-      if (!entry) return
+      if (!entry || visibility.hidden(id)) return
       const { item, path, session } = entry
       let doc: Transcript | undefined
       if (item.provider === 'opencode') {

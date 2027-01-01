@@ -25,7 +25,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   let settings: HubSettings = {
     enabled: Object.fromEntries(configured.map(provider => [provider, true])), maxSlots: 6
   }
-  const mock = adapters.length ? undefined : new MockAdapter(settings)
+  const mock = adapters.length ? undefined : new MockAdapter(settings, ts => store.dashboard(ts))
 
   function refresh() {
     if (mock) return mock.snapshot()
@@ -34,7 +34,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
     for (const adapter of adapters) adapter.drain(maxSlots - activeSlots())
     const ts = new Date().toISOString()
     const payload: ResourceSnapshot = {
-      mode: 'real', ts, enabled, global: { activeSlots: activeSlots(), maxSlots },
+      mode: 'real', ts, ...store.dashboard(ts), enabled, global: { activeSlots: activeSlots(), maxSlots },
       providerQuotas: {}, taskMetrics: {}
     }
     for (const adapter of adapters) adapter.contribute(payload)
@@ -68,7 +68,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   if (mock) {
     registry.register(mock, append)
     mock.seed()
-    for (const task of store.overview().tasks) untouchedSeeds.add(task.id)
+    for (const task of store.tasks()) untouchedSeeds.add(task.id)
   }
   for (const { detail, cli } of files?.load() ?? []) {
     if (detail.imported && !env.RELAYDOCK_TOKEN) continue

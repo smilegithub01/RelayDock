@@ -1,28 +1,49 @@
 import { useState } from 'react'
-import { ArrowRight, ArrowUp, Boxes, CheckCheck, Clock, Eye, SlidersHorizontal, Terminal } from 'lucide-react'
+import { ArrowRight, ArrowUp, Boxes, ChartColumn, CheckCheck, Cpu, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { awaitingFollowUp, providers, reportedTokens, statuses, taskTypes, turnIndex } from '@relaydock/protocol'
+import { awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes, turnIndex } from '@relaydock/protocol'
 import type { AgentProvider, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
 import { api } from './feed'
+import { Cleanup, ListItem, VisibilityControls } from './Visibility'
 import { HistoryList } from './History'
 import { Outgoing } from './Conversation'
 import { Bot } from './Bot'
 import { botKey, canControl, enabledProviders, MetricSummary, elapsed, StepProgress, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
 
 function Resources({ overview }: { overview: Snapshot }) {
-  const { tasks, resources: { global } } = overview
-  const metrics = [
-    [Boxes, 'Active slots', 'var(--accent)', global.activeSlots, 'of ' + global.maxSlots],
-    [Clock, 'Queued', 'var(--slate)', tasks.filter(t => t.status === 'queued').length],
-    [Eye, 'Needs review', 'var(--violet)', tasks.filter(t => t.status === 'needs_review').length],
-    [CheckCheck, 'Completed', 'var(--green)', tasks.filter(t => t.status === 'completed').length]
-  ] as const
+  const { tasks, resources: { global, today, host } } = overview
+  const total = reportedTokens(today)
+  const count = (status: TaskCardState['status']) => tasks.filter(t => t.status === status).length
   return <div className="kpis">
-    {metrics.map(([Icon, label, color, value, unit]) => <Panel key={label} className="metric">
-      <div className="row gap-2 muted"><Icon size={16} color={color}/>{label}</div>
-      <div className="metric-value">{value} {unit && <span>{unit}</span>}</div>
-    </Panel>)}
+    <Panel className="metric">
+      <div className="row gap-2 muted"><Boxes size={16} color="var(--green)"/>并发槽位</div>
+      <div className="metric-value">{global.activeSlots} / {global.maxSlots}</div>
+      <small>排队 {count('queued')}</small>
+    </Panel>
+    <Panel className="metric">
+      <div className="row gap-2 muted" title="Asia/Shanghai"><ChartColumn size={16} color="var(--sky)"/>今日用量 · 上海</div>
+      {total === undefined ? <p className="unavailable">暂无上报</p> : <>
+        <div className="metric-value">{total.toLocaleString()} <span>tokens</span></div>
+        <small className="row gap-2 flex-wrap"><MetricSummary metrics={today}/></small>
+      </>}
+    </Panel>
+    <Panel className="metric host">
+      <div className="row gap-2 muted"><Cpu size={16} color="var(--amber)"/>Oracle 主机</div>
+      {host ? <div className="readings">
+        <span>CPU<b>{host.cpu}%</b></span>
+        <span>内存<b>{host.memory}%</b></span>
+        <span>磁盘<b>{host.disk}%</b></span>
+      </div> : <p className="unavailable">不可用</p>}
+    </Panel>
+    <Panel className="metric">
+      <div className="row gap-2 muted"><CheckCheck size={16} color="var(--violet)"/>任务状态</div>
+      <div className="readings">
+        <span>待审<b style={{ color: 'var(--violet)' }}>{count('needs_review')}</b></span>
+        <span>失败<b style={{ color: 'var(--red)' }}>{count('failed')}</b></span>
+        <span>已完成<b style={{ color: 'var(--green)' }}>{count('completed')}</b></span>
+      </div>
+    </Panel>
   </div>
 }
 
@@ -30,7 +51,9 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
   const { metrics, status } = task
   const { run, busy, message } = useCommand()
   const review = status === 'needs_review'
-  const closed = ['completed', 'failed', 'stopped'].includes(status)
+  const retry = status === 'failed'
+  const closed = status === 'completed' || status === 'stopped'
+  const unavailable = (closed || retry) && !resources.enabled[task.provider]
   const path = '/tasks/' + task.id
   return <motion.article layoutId={task.id} data-bot={botKey(task)} className="panel task-card">
     <Link to={path} className="card-link" aria-label={task.title}>
@@ -55,8 +78,13 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
     <div className="row justify-between card-footer gap-1 flex-wrap">
       <span>Elapsed {elapsed(task, resources.ts)}</span>
       <div className="row gap-1">
-        {canControl(task, resources) ? <button disabled={busy || (closed && !resources.enabled[task.provider])}
-          className={review || closed ? 'accept' : 'stop'} onClick={() => void run(async () => {
+        {canControl(task, resources) ? <button disabled={busy || unavailable || (retry && !!task.sessionIssue)}
+          title={retry && task.sessionIssue ? '无法继续原会话，请进入详情恢复' : undefined}
+          className={review || retry || closed ? 'accept' : 'stop'} onClick={() => void run(async () => {
+          if (retry) {
+            await api.steer(task.id, { instruction: task.turn.prompt })
+            return ''
+          }
           if (closed) {
             await api.dispatch({ provider: task.provider, prompt: task.title, taskType: task.taskType })
             return 'Dispatched again'
@@ -64,47 +92,35 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
           if (awaitingFollowUp(task)) await api.steer(task.id, { cancel: task.pending.map(item => item.id) })
           else await api.act(task.id, { action: review ? 'approve' : 'stop' })
           return ''
-        })}>{closed ? 'Rerun' : review ? 'Accept' : status === 'queued' ? 'Cancel' : 'Stop'}</button> : <small>Read only</small>}
-        <Link className="button" to={path + (closed ? '?tab=logs' : '')}>{closed ? 'View logs' : review ? 'Review' : 'View'}</Link>
+        })}>{retry ? '重试' : closed ? 'Rerun' : review ? 'Accept' : status === 'queued' ? 'Cancel' : 'Stop'}</button> : <small>Read only</small>}
+        <Link className="button" to={path + (closed ? '?tab=logs' : '')}>{closed ? 'View logs' : review ? 'Review' : retry ? '详情' : 'View'}</Link>
       </div>
     </div>
+    {retry && task.sessionIssue && <small>原会话不可用，请进入详情恢复</small>}
     {message && <p className="feedback" role="status">{message}</p>}
   </motion.article>
 }
 
 function Sidebar({ overview }: { overview: Snapshot }) {
   const { tasks, resources } = overview
-  const done = tasks.filter(t => t.status === 'completed').length
-  const running = tasks.filter(t => ['running', 'building', 'streaming'].includes(t.status)).length
   const quotas = Object.values(resources.providerQuotas)
-  const queued = tasks.filter(t => t.status === 'queued').length
-  const counts = [
-    ['Done', done, 'var(--green)'], ['Running', running, 'var(--sky)'],
-    ['Queued', queued, 'var(--slate)'], ['Other', tasks.length - done - running - queued, 'var(--violet)']
-  ] as const
-  const pct = (value: number) => tasks.length ? Math.round(100 * value / tasks.length) : 0
+  const recent = tasks.filter(t => t.recentLogs.length)
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
   return <aside className="summary-rail">
     {quotas.length > 0 && <Panel>
       <div className="row justify-between">
-        <h2>Provider quotas</h2>
-        <Link className="icon-link" to="/quotas" aria-label="View quotas"><ArrowRight size={16}/></Link>
+        <h2>Provider usage</h2>
+        <Link className="icon-link" to="/quotas" aria-label="View usage"><ArrowRight size={16}/></Link>
       </div>
-      {quotas.map(({ executor, usedTokens }) => <div key={executor} className="quota row justify-between flex-wrap gap-1">
+      {quotas.map(({ executor, usedTokens, activeSlots, reported }) => <div key={executor} className="quota row justify-between flex-wrap gap-1">
         <span className="row gap-2"><ProviderIcon provider={executor}/>{providerNames[executor]} CLI</span>
-        <span className="muted">{tasks.some(t => t.executor === executor && reportedTokens(t.metrics) !== undefined)
-          ? usedTokens.toLocaleString() + ' tokens' : 'No usage reported'}</span>
+        <small>{activeSlots} active</small>
+        <span className="muted">{reported ? usedTokens.toLocaleString() + ' tokens' : 'No usage reported'}</span>
       </div>)}
     </Panel>}
-    {tasks.length > 0 && <Panel>
-      <h2>Overall progress</h2>
-      <div className="row justify-between my-3"><b>{done} done</b><span className="muted">{tasks.length} total</span></div>
-      <div className="stack">{counts.map(([key, value, color]) =>
-        <i key={key} style={{ flex: value, background: color }}/>)}</div>
-      {counts.map(([key, value, color]) => <div className="row gap-2 mt-2" key={key}>
-        <i className="dot" style={{ color }}/>{key}<span className="ml-auto muted">{value} · {pct(value)}%</span>
-      </div>)}
-      <h2 className="mt-5 mb-2">Latest activity</h2>
-      {tasks.toSorted((a,b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0,2).map(task =>
+    {recent.length > 0 && <Panel className="recent">
+      <h2 className="mb-2">Latest activity</h2>
+      {recent.map(task =>
         <Link key={task.id} to={'/tasks/' + task.id} className="activity">{task.recentLogs.at(-1)}</Link>)}
     </Panel>}
   </aside>
@@ -169,7 +185,7 @@ export function Overview({ overview }: { overview: Snapshot }) {
   const choices = enabledProviders(overview.resources)
   const provider = choices.find(p => p === params.get('provider')) ?? 'all'
   const status = statuses.find(s => s === params.get('status')) ?? 'all'
-  const query = params.get('q')?.toLowerCase() ?? ''
+  const query = params.get('q')?.trim() ?? ''
   function filter(key: string, value: string) {
     const next = new URLSearchParams(params)
     if (value === 'all') next.delete(key)
@@ -177,38 +193,59 @@ export function Overview({ overview }: { overview: Snapshot }) {
     setParams(next)
   }
   const tasks = overview.tasks.filter(t => (provider === 'all' || t.provider === provider) &&
-    (status === 'all' || t.status === status) && (t.title + ' ' + providerNames[t.provider] + ' ' + t.provider).toLowerCase().includes(query))
-  return <>
-    {overview.tasks.length > 0 && <Resources overview={overview}/>}
-    <div className="overview-body">
-      {!overview.tasks.length ? <Panel className="first-task">
-        <Terminal size={26}/>
-        <h2>No tasks yet</h2>
-        {choices.length ? <>
-          <p>Choose a provider and describe your first task in Dispatch.</p>
-          <button className="primary" onClick={() => document.getElementById('dispatch')?.focus()}>Dispatch a task</button>
-        </> : <p>Enable a provider to start dispatching tasks.</p>}
-      </Panel> : <section>
-        <div className="toolbar">
-          <h2>Agent tasks <span className="count">{tasks.length}</span></h2>
-          <div className="row gap-2 flex-wrap">
-            <SlidersHorizontal size={14} className="muted"/>
-            <Select label="Filter by provider" value={provider} options={['all', ...choices]} onChange={key => filter('provider', key)}>
-              {key => key === 'all' ? 'All providers' : providerNames[key]}
-            </Select>
-            <Select label="Filter by status" value={status} options={['all', ...statuses]} onChange={key => filter('status', key)}>
-              {key => key === 'all' ? 'All statuses' : statusNames[key]}
-            </Select>
+    (status === 'all' || t.status === status) && matchesTitle(t.title, query))
+  const groups = {
+    inbox: tasks.filter(task => task.status === 'needs_review' || task.status === 'failed'),
+    running: tasks.filter(task => ['running', 'streaming', 'building'].includes(task.status)),
+    remaining: tasks.filter(task => ['queued', 'stopped', 'completed'].includes(task.status))
+  }
+  function group(name: keyof typeof groups, label: string) {
+    const items = groups[name]
+    if (!items.length) return null
+    return <section className={'task-group ' + name}>
+      <h2>{label} <span className="count">{items.length}</span></h2>
+      <div className="task-grid">
+        {items.map(task => <ListItem scope="tasks" id={task.id} key={task.id}>
+          <Card task={task} resources={overview.resources}/>
+        </ListItem>)}
+      </div>
+    </section>
+  }
+  return <VisibilityControls>
+    <div className="dashboard">
+      <Resources overview={overview}/>
+      <div className="overview-body">
+        <div className="task-area">
+          <div className="toolbar filters">
+            <h2>Agent tasks <span className="count">{tasks.length}</span></h2>
+            <div className="row gap-2 flex-wrap">
+              <SlidersHorizontal size={14} className="muted"/>
+              <Select label="Filter by provider" value={provider} options={['all', ...choices]} onChange={key => filter('provider', key)}>
+                {key => key === 'all' ? 'All providers' : providerNames[key]}
+              </Select>
+              <Select label="Filter by status" value={status} options={['all', ...statuses]} onChange={key => filter('status', key)}>
+                {key => key === 'all' ? 'All statuses' : statusNames[key]}
+              </Select>
+              <Cleanup/>
+            </div>
           </div>
+          {group('inbox', '待处理')}
+          {group('running', '运行中')}
+          {group('remaining', '其他任务')}
+          {!tasks.length && (overview.tasks.length || query ? <p className="empty">没有匹配的任务</p> :
+            <Panel className="first-task">
+              <Terminal size={26}/>
+              <h2>No tasks yet</h2>
+              {choices.length ? <>
+                <p>Choose a provider and describe your first task in Dispatch.</p>
+                <button className="primary" onClick={() => document.getElementById('dispatch')?.focus()}>Dispatch a task</button>
+              </> : <p>Enable a provider to start dispatching tasks.</p>}
+            </Panel>)}
         </div>
-        <div className="task-grid">
-          {tasks.map(task => <Card key={task.id} task={task} resources={overview.resources}/>)}
-        </div>
-        {!tasks.length && <p className="empty">No tasks match these filters.</p>}
-      </section>}
-      <Sidebar overview={overview}/>
+        <Sidebar overview={{ ...overview, tasks }}/>
+      </div>
     </div>
-    {api.historyEnabled() && <HistoryList/>}
+    {api.historyEnabled() && <HistoryList query={query} revision={overview.resources.visibilityRevision}/>}
     <Dispatch resources={overview.resources}/>
-  </>
+  </VisibilityControls>
 }

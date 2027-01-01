@@ -68,7 +68,7 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
   const search = useRef<HTMLInputElement>(null)
   const [show, setShow] = useState(false)
   const title = nav.find(item => item.path === pathname)?.name
-  const pending = overview?.tasks.filter(item => item.status === 'needs_review') ?? []
+  const pending = overview?.tasks.filter(item => item.status === 'needs_review' || item.status === 'failed') ?? []
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -90,7 +90,7 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
       {pathname === '/' && <small> / Active dispatch</small>}
     </div>
     <label className="search row gap-2">
-      <Search size={14}/><input type="search" placeholder="Search agents or tasks…" ref={search} aria-label="Search agents or tasks"
+      <Search size={14}/><input type="search" placeholder="搜索任务与历史标题…" ref={search} aria-label="搜索任务与历史标题"
         value={params.get('q') ?? ''} onChange={e => {
           const next = new URLSearchParams(params)
           if (e.target.value) next.set('q', e.target.value)
@@ -98,13 +98,13 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
           navigate('/?' + next, { replace: true })
         }}/><kbd>⌘K</kbd>
     </label>
-    {overview && <span className="rate row gap-2"><i className="dot"/>{overview.resources.global.activeSlots} active slots</span>}
+    {overview && <span className="rate row gap-2"><i className="dot"/>{overview.resources.global.activeSlots}/{overview.resources.global.maxSlots}<span> active slots</span></span>}
     {overview && <span className="hub row gap-2"><Server size={14}/>{overview.resources.mode === 'real' ? 'CLI Hub' : 'Demo Hub'}</span>}
     <button className="bell" aria-label="Review notifications" aria-expanded={show} onClick={() => setShow(!show)}>
       <Bell size={17}/>{pending.length > 0 && <i className="dot"/>}
     </button>
     {show && <section className="panel notices">
-      <h2>Pending reviews</h2>
+      <h2>待处理</h2>
       {!pending.length && <p className="muted">No tasks waiting</p>}
       {pending.map(item => <Link key={item.id} to={'/tasks/' + item.id} onClick={() => setShow(false)}>{item.title}</Link>)}
     </section>}

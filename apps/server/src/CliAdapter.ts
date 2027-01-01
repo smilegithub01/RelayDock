@@ -68,6 +68,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   private readonly queue: Job[] = []
   private readonly metrics: ResourceSnapshot['taskMetrics'] = {}
   private usedTokens = 0
+  private reported = false
   private enabled = true
 
   protected constructor(private driver: CliDriver, env: NodeJS.ProcessEnv, private refresh: () => void) {
@@ -91,7 +92,8 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   contribute(snapshot: ResourceSnapshot) {
     if (this.enabled) snapshot.providerQuotas[this.provider] = {
-      executor: this.provider, online: this.enabled, usedTokens: this.usedTokens
+      executor: this.provider, online: this.enabled, activeSlots: this.activeSlots,
+      reported: this.reported, usedTokens: this.usedTokens
     }
     Object.assign(snapshot.taskMetrics, this.metrics)
   }
@@ -164,7 +166,9 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.jobs.set(task.id, job)
     if (task.status === 'queued') this.queue.push(job)
     this.metrics[task.id] = task.metrics
-    this.usedTokens += reportedTokens(task.metrics) ?? 0
+    const tokens = reportedTokens(task.metrics)
+    this.reported ||= tokens !== undefined
+    this.usedTokens += tokens ?? 0
   }
 
   private enqueue(job: Job) {
@@ -288,6 +292,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       const delta = parseUsage(update.usage)
       const count = reportedTokens(delta)
       if (count === undefined) return
+      this.reported = true
       this.usedTokens += count
       const { turn, metrics } = job.card
       const usage = addUsage(turn.usage ?? {}, delta)

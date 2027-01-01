@@ -1,6 +1,8 @@
+import { Visibility } from './visibility.js'
+import { hostSampler, todayUsage } from './dashboard.js'
 import { randomUUID } from 'node:crypto'
 import { logLimit, projectTurns, updateDetail } from '@relaydock/protocol'
-import type { AgentEvent, LogEntry, Overview, ResourceSnapshot, TaskDetail } from '@relaydock/protocol'
+import type { AgentEvent, LogEntry, Overview, ResourceSnapshot, TaskDetail, TaskCardState } from '@relaydock/protocol'
 
 type Incoming<T> = T extends AgentEvent ? Omit<T, 'id'> : never
 
@@ -10,10 +12,35 @@ export class EventStore {
   private readonly ring: AgentEvent[] = []
   private readonly listeners = new Set<() => void>()
   private readonly details = new Map<string, TaskDetail>()
+  private readonly sampleHost = hostSampler()
   private resources?: ResourceSnapshot
   private logs: LogEntry[] = []
 
-  constructor(private readonly capacity = 2048) {}
+  constructor(private readonly capacity = 2048, readonly visibility = new Visibility()) {}
+
+  private card(task: TaskCardState) {
+    if (this.visibility.hidden(task.id)) return { ...task, archived: true }
+    if (!task.archived) return task
+    const visible = { ...task }
+    delete visible.archived
+    return visible
+  }
+
+  visibilityChanged(taskIds: string[]) {
+    const ts = new Date().toISOString()
+    for (const id of taskIds) this.append({ type: 'task.state', ts, payload: this.details.get(id)!.task })
+    this.append({ type: 'metrics.snapshot', ts, payload: {
+      ...this.resources!, visibilityRevision: this.visibility.revision
+    } })
+  }
+
+  dashboard(ts: string) {
+    const host = this.sampleHost()
+    return {
+      ...(this.visibility.revision && { visibilityRevision: this.visibility.revision }),
+      today: todayUsage(this.details.values(), ts), ...(host && { host })
+    }
+  }
 
   get cursor() { return `${this.epoch}:${this.sequence}` }
 
@@ -21,6 +48,7 @@ export class EventStore {
   append(incoming: Incoming<AgentEvent>) {
     this.sequence++
     const event = { ...incoming, id: this.cursor }
+    if (event.type === 'task.state') event.payload = this.card(event.payload)
     this.ring[(this.sequence - 1) % this.capacity] = event
     if (event.type === 'metrics.snapshot') {
       this.resources = event.payload
@@ -45,7 +73,7 @@ export class EventStore {
   }
 
   restore(detail: TaskDetail) {
-    this.details.set(detail.task.id, structuredClone(detail))
+    this.details.set(detail.task.id, structuredClone({ ...detail, task: this.card(detail.task) }))
     this.logs = this.logs.filter(log => log.taskId !== detail.task.id).concat(detail.logs)
       .sort((a, b) => a.ts.localeCompare(b.ts)).slice(-logLimit)
   }
@@ -71,11 +99,13 @@ export class EventStore {
 
   logSnapshot() { return { cursor: this.cursor, logs: this.logs.slice() } }
 
+  tasks() { return Array.from(this.details.values(), detail => detail.task).reverse() }
+
   overview(): Overview {
     if (!this.resources) throw new Error('Waiting for first resource snapshot')
     return {
       cursor: this.cursor, resources: this.resources,
-      tasks: Array.from(this.details.values(), detail => detail.task).reverse()
+      tasks: this.tasks().filter(task => !task.archived)
     }
   }
 }
