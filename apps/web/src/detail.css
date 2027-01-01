@@ -57,7 +57,9 @@ button[aria-pressed=true] { color: var(--accent); }
 /* The middle scroll container owns following. Header and composer stay in flow. */
 .detail-page { height: 100dvh; padding: 0; display: grid; grid-template-rows: minmax(48px, auto) minmax(0,1fr); }
 .detail-heading { position: sticky; top: 0; display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--canvas); color: #d4d4d8; min-width: 0; }
-.detail-heading h1 { flex: 1; min-width: 0; font-size: 14px; max-height: 20dvh; overflow-y: auto; padding-block: 5px; }
+.task-heading { flex: 1; min-width: 0; padding-block: 6px; }
+.detail-heading h1 { font-size: 14px; max-height: 20dvh; overflow-y: auto; }
+.task-heading .task-model { display: block; overflow-wrap: anywhere; max-height: 12dvh; overflow-y: auto; }
 .detail-heading .badge { white-space: nowrap; }
 .detail-heading button { padding: 5px 9px; font-size: 12px; }
 .actions { display: flex; gap: 6px; }

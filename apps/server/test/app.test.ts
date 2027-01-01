@@ -48,6 +48,21 @@ test('demo dispatch validates cwd without exposing it or starting a CLI', async 
   assert.equal(task.cwdLabel, 'demo')
 })
 
+test('demo model is projected consistently to the dispatch response, SSE, overview and detail', async () => {
+  const { request, store, tick } = setup()
+  const model = 'vendor/brand-new@latest'
+  const start = store.cursor
+  const response = await request('tasks/dispatch', { provider: 'mock', prompt: 'Test', taskType: 'general', model })
+  const task: TaskCardState = await response.json()
+  assert.equal(task.model, model)
+  const first = store.next(start)
+  assert.ok(first?.type === 'task.state')
+  assert.equal(first.payload.model, model)
+  tick()
+  assert.equal(store.overview().tasks.find(t => t.id === task.id)?.model, model)
+  assert.equal((await (await request('tasks/' + task.id)).json()).task.model, model)
+})
+
 test('dispatch, pause, resume, steer, review and terminal action guards', async () => {
   const { request, dispatch, tick, store } = setup()
   const start = store.cursor

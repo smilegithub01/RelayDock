@@ -7,8 +7,10 @@ const args = process.argv.slice(2)
 const prompt = args[1]
 const resume = args.includes('--conversation')
 const session = 'fixture-conversation'
+const initialModel = process.env.FIXTURE_MODEL ?? 'fixture-model'
+const model = resume ? process.env.FIXTURE_RESUME_MODEL ?? initialModel : initialModel
 assert.deepEqual(args, ['--print', prompt, '--output-format', 'stream-json', '--dangerously-skip-permissions',
-  '--no-server', '--model', 'fixture-model', ...(resume ? ['--conversation', session] : [])])
+  '--no-server', ...(model ? ['--model', model] : []), ...(resume ? ['--conversation', session] : [])])
 assert.equal(process.env.RELAYDOCK_TOKEN, undefined)
 if (process.env.FIXTURE_CWD) assert.equal(process.cwd(), process.env.FIXTURE_CWD)
 else assert.ok(existsSync('.git'))
@@ -16,7 +18,7 @@ const emit = (event, fields) => console.log(JSON.stringify({ event, ...fields })
 const step = (step_index, step_type, state, fields) =>
   emit('step_update', { step_update: { step_index, step_type, state, ...fields } })
 console.log('invalid diagnostic')
-emit('init', { conversation_id: session })
+emit('init', { conversation_id: session, model: process.env.FIXTURE_REPORTED_MODEL })
 emit('future.event', { text: 'ignore' })
 step(0, 'user_input', 'DONE', { text_delta: 'ignore' })
 step(1, 'agent_response', 'DONE', { usage: { input_tokens: 5, output_tokens: 1 } })

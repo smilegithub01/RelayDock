@@ -25,7 +25,7 @@ async function fixture(t: TestContext) {
   writeFileSync(path, '#!/bin/sh\n[ "$1" = --version ] && [ -z "$RELAYDOCK_TOKEN" ]\n', { mode: 0o700 })
   writeFileSync(join(root, 'relaydock.config.json'), JSON.stringify({
     port: api!.port, webPort: web!.port, dataDir: join(root, 'data'), workspaceRoot: join(root, 'work'),
-    executors: { opencode: { enabled: true, bin: path } }
+    executors: { opencode: { enabled: true, bin: path, defaultModel: 'fixture', models: ['one', 'two'] } }
   }))
   const lines: string[] = []
   async function check(env: NodeJS.ProcessEnv = {}) {
@@ -52,6 +52,8 @@ test('doctor checks the configured CLI and directories, and masks the token from
   assert.ok(!output.includes(secret))
   assert.match(output, /TOKEN configured \[env\]/)
   assert.match(output, /opencode on \[config\].*version check \[config\].*--version OK/)
+  assert.match(output, /opencode default model: fixture .*config.*models: 2 .*config/)
+  assert.match(output, /codex default model: CLI default .*default.*models: 0 .*default/)
   assert.match(output, /WARN.*antigravity off \[default\].*agy/)
   assert.match(output, /PORT .*\[config\] free/)
   assert.deepEqual(readdirSync(join(root, 'data')), [])

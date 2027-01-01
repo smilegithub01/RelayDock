@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { basename, resolve } from 'node:path'
 import { awaitingFollowUp, reportedTokens } from '@relaydock/protocol'
 import { redactor } from './redact.js'
+import { isModelId } from './modelId.js'
 import { changePending, setStatus, startFollowUp } from './turns.js'
 import type {
   CliProvider, DispatchInput, HubSettings, ResourceSnapshot, SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep,
@@ -57,7 +58,7 @@ function setting(value: string | undefined, fallback: number) {
 export class CliAdapter extends AdapterEvents implements AgentAdapter {
   readonly id: string
   readonly provider: CliProvider
-  private readonly model?: string
+  readonly defaultModel?: string
   private readonly root: string
   private readonly snapshots: string
   private readonly max: number
@@ -78,13 +79,14 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.id = this.provider + '-cli'
     const prefix = 'RELAYDOCK_' + this.provider.toUpperCase()
     this.driver = { ...driver, command: env[prefix + '_BIN'] ?? driver.command }
-    this.model = env[prefix + '_MODEL']
+    const model = env[prefix + '_MODEL']
+    this.redact = redactor(env)
+    if (isModelId(model, this.redact)) this.defaultModel = model
     this.root = resolve(env.RELAYDOCK_WORKSPACE_ROOT || resolve(homedir(), 'work/relaydock-workspaces'))
     this.snapshots = resolve(env.RELAYDOCK_DATA_DIR || this.root, 'snapshots')
     this.max = setting(env[prefix + '_MAX'], 2)
     this.timeout = setting(env[prefix + '_TIMEOUT_MS'], 30 * 60 * 1000)
     this.env = childEnvironment(env)
-    this.redact = redactor(env)
   }
 
   get activeSlots() { return this.active.size }
@@ -133,14 +135,15 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   async dispatch(input: DispatchInput & { taskId: string }) {
-    const { taskId, taskType, prompt, cwd } = input
+    const { taskId, taskType, prompt, cwd, model = this.defaultModel } = input
     const workspace = this.workspace(taskId, cwd)
     const job: Job = {
       workspace,
-      process: new CliProcess(this.driver, this.model), abort: new AbortController(),
+      process: new CliProcess(this.driver), abort: new AbortController(),
       initialized: cwd !== undefined, tools: new Map(),
       card: {
-        id: taskId, taskType, cwdLabel: this.redact(basename(workspace.cwd)), title: this.redact(prompt), provider: this.provider, executor: this.provider,
+        id: taskId, taskType, ...(model && { model }), cwdLabel: this.redact(basename(workspace.cwd)), title: this.redact(prompt),
+        provider: this.provider, executor: this.provider,
         turn: { index: 1, prompt: this.redact(prompt), status: 'queued' }, pending: [],
         createdAt: now(), updatedAt: now(), status: 'queued', stepCurrent: 0, stepTotal: 1,
         recentLogs: [], metrics: {}
@@ -167,7 +170,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     const job: Job = {
       card: { ...task, metrics: task.metrics }, workspace, initialized: Boolean(workspace.baseline || external),
       session: cli?.session, step: detail.steps.at(-1), tools: new Map(),
-      process: new CliProcess(this.driver, this.model), abort: new AbortController()
+      process: new CliProcess(this.driver), abort: new AbortController()
     }
     if (cli?.cwd !== workspace.cwd || (job.initialized && !workspace.available())) {
       job.card.sessionIssue = 'workspace_missing'
@@ -253,8 +256,9 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       this.step(job, 'active', (job.session ? 'Resume ' : 'Run ') + this.driver.name)
       this.state(job)
       const started = Date.now()
+      // The saved task owns this choice, even if the server's default changed.
       const error = await job.process.run(job.workspace.cwd, this.env, card.turn.prompt, job.session,
-        event => { if (!signal.aborted) this.receive(job, event, started) })
+        event => { if (!signal.aborted) this.receive(job, event, started) }, card.model)
       signal.throwIfAborted()
       if (error) {
         if (card.turn.index > 1 && /(?:session|conversation|thread|rollout).*(?:not found|expired|missing|invalid|does not exist)|(?:unknown|invalid|no|missing|cannot find|could not find).*(?:session|thread|conversation|rollout)/i.test(error)) {
@@ -296,8 +300,10 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   private receive(job: Job, update: CliUpdate, started: number) {
-    if (update.session && !job.session) {
-      job.session = update.session
+    const reported = !job.card.model && isModelId(update.model, this.redact) ? update.model : undefined
+    if (reported || (update.session && !job.session)) {
+      if (reported) job.card.model = reported
+      job.session ??= update.session
       this.state(job)
     }
     const reply = update.reply ?? (update.log && { id: randomUUID(), text: update.log })

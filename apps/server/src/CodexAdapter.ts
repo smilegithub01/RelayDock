@@ -4,7 +4,8 @@ import { diagnostic, isObject } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
 
 function read(event: Record<string, unknown>): CliUpdate | undefined {
-  if (event.type === 'thread.started' && typeof event.thread_id === 'string') return { session: event.thread_id }
+  if (event.type === 'thread.started' && typeof event.thread_id === 'string')
+    return { session: event.thread_id, model: event.model }
   if (event.type === 'turn.completed') {
     const usage = isObject(event.usage) ? event.usage : {}
     return { completed: true, usage: { input: usage.input_tokens, output: usage.output_tokens } }
@@ -32,8 +33,10 @@ function read(event: Record<string, unknown>): CliUpdate | undefined {
 
 export const codexDriver: CliDriver = {
   provider: 'codex', command: commands.codex, name: 'Codex',
-  turn(prompt, session) {
-    const flags = ['--json', '--dangerously-bypass-approvals-and-sandbox', '--']
+  turn(prompt, session, model) {
+    const flags = ['--json', '--dangerously-bypass-approvals-and-sandbox']
+    if (model) flags.push('--model', model)
+    flags.push('--')
     const args = session ? ['exec', 'resume', ...flags, session, '-'] : ['exec', ...flags, '-']
     return { args, stdin: prompt, read }
   }

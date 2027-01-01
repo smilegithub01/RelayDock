@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { CliProvider } from '@relaydock/protocol'
+import { isModelId } from './modelId.js'
 import { redactor } from './redact.js'
 
 // Explicit demo runs use only MockAdapter and in-memory storage, even in a configured checkout.
@@ -87,13 +88,33 @@ export function loadConfig(input: NodeJS.ProcessEnv = process.env, directory = r
   for (const [name, command] of Object.entries(commands)) {
     const field = 'executors.' + name
     const key = 'RELAYDOCK_' + name.toUpperCase()
-    const { enabled, bin } = object(field, executors[name], ['enabled', 'bin'])
+    const { enabled, bin, defaultModel, models, discoverModels } = object(field, executors[name],
+      ['enabled', 'bin', 'defaultModel', 'models', 'discoverModels'])
     if (enabled !== undefined && typeof enabled !== 'boolean') invalid(field + '.enabled', enabled, 'Use true or false.')
     const flag = set(key, enabled === undefined ? undefined : enabled ? '1' : '0', '0')
     if (flag !== '0' && flag !== '1') invalid(key, flag, 'Set 1 to enable or 0 to disable.')
     const binKey = key + '_BIN'
     const path = set(binKey, absolute(field + '.bin', bin), command)
     if (sources[binKey] === 'env') absolute(binKey, path)
+    const modelKey = key + '_MODEL'
+    const modelsKey = key + '_MODELS'
+    const modelFix = 'Use a model ID without spaces or shell operators.'
+    if (defaultModel !== undefined && !isModelId(defaultModel, redact))
+      invalid(field + '.defaultModel', '[redacted]', modelFix)
+    if (input[modelKey] !== undefined && !isModelId(input[modelKey], redact))
+      invalid(modelKey, '[redacted]', modelFix)
+    if (!set(modelKey, defaultModel, '')) delete env[modelKey]
+    if (models !== undefined && (!Array.isArray(models) || !models.every(id => isModelId(id, redact))))
+      invalid(field + '.models', '[redacted]', 'Use an array of model IDs.')
+    const list = set(modelsKey, models?.join(','), '')
+    if (list && !list.split(',').every(id => isModelId(id, redact)))
+      invalid(modelsKey, '[redacted]', 'Use comma-separated model IDs.')
+    if (discoverModels !== undefined && typeof discoverModels !== 'boolean')
+      invalid(field + '.discoverModels', discoverModels, 'Use true or false.')
+    const discoveryKey = key + '_DISCOVER_MODELS'
+    const discover = set(discoveryKey, discoverModels === undefined ? undefined : discoverModels ? '1' : '0',
+      sources[modelsKey] === 'default' ? '1' : '0')
+    if (discover !== '0' && discover !== '1') invalid(discoveryKey, discover, 'Set 1 to discover or 0 to disable.')
     for (const suffix of ['_MAX', '_TIMEOUT_MS']) {
       const value = input[key + suffix]
       if (value !== undefined && (!Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > 2147483647))

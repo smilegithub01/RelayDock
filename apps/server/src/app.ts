@@ -10,6 +10,9 @@ import { actions, cliProviders, availableActions, providers, statuses, taskTypes
 import type { AgentProvider, HubSettings, VisibilityInput } from '@relaydock/protocol'
 import { FollowUpUnavailable } from './CliAdapter.js'
 import { createHub } from './hub.js'
+import { createModelCatalog } from './modelCatalog.js'
+import { isModelId } from './modelId.js'
+import { redactor } from './redact.js'
 import { historyIndex, exists } from './history/index.js'
 import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
@@ -63,6 +66,8 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   const { registry, cliFor, configured, configure, tick, shutdown, track, flush } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN
+  const redact = redactor(env)
+  const catalog = createModelCatalog(env)
   if (token) {
     const expected = Buffer.from(token)
     app.use('/api/*', async (c, next) => {
@@ -135,6 +140,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
         throw new HTTPException(409, { message: 'Workspace missing. Choose an existing absolute directory.' })
       const id = 't_' + randomUUID()
       const detail = doc.detail(id)
+      if (cli.defaultModel) detail.task.model = cli.defaultModel
       cli.restore(detail, { cwd, session: doc.session })
       store.restore(detail)
       await cli.steer(id, { instruction })
@@ -144,6 +150,13 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   }
 
   app.get('/api/overview', c => c.json(store.overview()))
+  app.get('/api/models', async c => {
+    const provider = c.req.query('provider')
+    if (!choice(providers, provider)) invalid('Invalid provider')
+    if (!store.overview().resources.enabled[provider])
+      throw new HTTPException(409, { message: 'Provider is disabled' })
+    return c.json(await catalog(provider))
+  })
   app.get('/api/logs', c => c.json(store.logSnapshot()))
   app.get('/api/tasks', c => {
     const { provider, status, archived = '0' } = c.req.query()
@@ -170,14 +183,16 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
 
   app.get('/api/tasks/:id', c => c.json(detail(c.req.param('id'))))
   app.post('/api/tasks/dispatch', async c => {
-    const { provider, taskType, prompt, cwd } = await body(c)
+    const { provider, taskType, prompt, cwd, model } = await body(c)
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
+    if (model !== undefined && !isModelId(model, redact)) invalid('Invalid model identifier')
     const directory = await workingDirectory(cwd)
     const adapter = registry.resolve(provider)
     if (!adapter || !store.overview().resources.enabled[provider])
       throw new HTTPException(409, { message: 'Provider is disabled' })
     const taskId = `t_${randomUUID()}`
-    await adapter.dispatch({ provider, taskType, prompt: command(prompt, token), taskId, cwd: directory })
+    const selected = model ?? (adapter.provider === 'mock' ? (await catalog(provider)).defaultModel : undefined)
+    await adapter.dispatch({ provider, taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory })
     flush()
     return c.json(detail(taskId).task, 201)
   })

@@ -73,6 +73,67 @@ test('overview and route panels render data from the same adapter, including all
   assert.ok(container.querySelector('.log-row'))
 })
 
+test('Dispatch restores only current per-provider choices and clears a selection on default', async t => {
+  const { app, store } = createApp(undefined, {
+    RELAYDOCK_CODEX_MODELS: 'one,two', RELAYDOCK_OPENCODE_MODELS: 'vendor/small,vendor/large'
+  })
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(async () => {
+    await act(() => root.unmount())
+    window.localStorage.clear()
+  })
+  const key = 'relaydock.model.'
+  window.localStorage.setItem(key + 'codex', 'removed')
+  window.localStorage.setItem(key + 'opencode', 'vendor/large')
+  const overview = store.overview()
+  await act(() => root.render(<MemoryRouter><Overview overview={overview}/></MemoryRouter>))
+  const provider = container.querySelector<HTMLSelectElement>('[aria-label="Dispatch provider"]')!
+  const model = container.querySelector<HTMLSelectElement>('[aria-label="Dispatch model"]')!
+  const change = (select: HTMLSelectElement, value: string) => act(() => {
+    select.value = value
+    select.dispatchEvent(new window.Event('change', { bubbles: true }))
+  })
+  assert.equal(model.options[0]?.text, '默认模型')
+  await change(provider, 'opencode')
+  assert.equal(model.value, 'vendor/large')
+  await change(provider, 'codex')
+  assert.deepEqual(Array.from(model.options, option => option.value), ['', 'one', 'two'])
+  assert.equal(model.value, '')
+  await change(model, 'two')
+  assert.equal(window.localStorage.getItem(key + 'codex'), 'two')
+  await change(provider, 'opencode')
+  assert.equal(model.value, 'vendor/large')
+  await change(model, '')
+  assert.equal(window.localStorage.getItem(key + 'opencode'), null)
+  await change(provider, 'codex')
+  assert.equal(model.value, 'two')
+})
+
+test('cards and task headings display the dispatched model and label unknown defaults', async t => {
+  const { app, store } = createApp(undefined, {})
+  const model = 'vendor/new-version'
+  const response = await app.request('/api/tasks/dispatch', {
+    method: 'POST', body: JSON.stringify({ model, provider: 'mock', taskType: 'general', prompt: 'Test' })
+  })
+  const { id } = await response.json()
+  const overview = store.overview()
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter><Overview overview={overview}/></MemoryRouter>))
+  for (const task of overview.tasks) {
+    const card = container.querySelector('a[href="/tasks/' + task.id + '"] .task-model')
+    assert.equal(card?.textContent, '模型 · ' + (task.id === id ? model : '默认'))
+  }
+  const detail = store.detail(id)!
+  await act(() => root.render(<MemoryRouter>
+    <Detail now={overview.resources.ts} task={detail.task} detail={detail}/>
+  </MemoryRouter>))
+  assert.equal(container.querySelector('.detail-heading .task-model')?.textContent, '模型 · ' + model)
+})
+
 test('all statuses share four fixed card slots with a reserved two-line summary', async t => {
   const overview = createApp(undefined, {}).store.overview()
   const long = '长内容'.repeat(200)
