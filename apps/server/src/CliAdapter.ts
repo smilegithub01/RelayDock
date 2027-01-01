@@ -59,6 +59,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   readonly provider: CliProvider
   private readonly model?: string
   private readonly root: string
+  private readonly snapshots: string
   private readonly max: number
   private readonly timeout: number
   private readonly env: NodeJS.ProcessEnv
@@ -78,6 +79,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     const prefix = 'RELAYDOCK_' + this.provider.toUpperCase()
     this.model = env[prefix + '_MODEL']
     this.root = resolve(env.RELAYDOCK_WORKSPACE_ROOT || resolve(homedir(), 'work/relaydock-workspaces'))
+    this.snapshots = resolve(env.RELAYDOCK_DATA_DIR || this.root, 'snapshots')
     this.max = setting(env[prefix + '_MAX'], 2)
     this.timeout = setting(env[prefix + '_TIMEOUT_MS'], 30 * 60 * 1000)
     this.env = childEnvironment(env)
@@ -125,10 +127,14 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     this.emit({ type: 'task.step', taskId: card.id, payload: job.step })
   }
 
+  private workspace(taskId: string, cwd?: string) {
+    return new CliWorkspace(cwd ? this.snapshots : this.root, taskId, this.env, cwd)
+  }
+
   async dispatch(input: DispatchInput & { taskId: string }) {
     const { taskId, taskType, prompt, cwd } = input
     const job: Job = {
-      workspace: new CliWorkspace(this.root, taskId, this.env, cwd),
+      workspace: this.workspace(taskId, cwd),
       process: new CliProcess(this.driver, this.model), abort: new AbortController(),
       initialized: cwd !== undefined, tools: new Map(),
       card: {
@@ -153,7 +159,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   restore(detail: TaskDetail, cli?: CliCheckpoint) {
     const { task } = detail
     const external = detail.imported || cli?.external
-    const workspace = new CliWorkspace(this.root, task.id, this.env, external ? cli?.cwd : undefined)
+    const workspace = this.workspace(task.id, external ? cli?.cwd : undefined)
     if (cli?.tree && cli.initialTree) workspace.restore(cli.tree, cli.initialTree)
     const job: Job = {
       card: { ...task, metrics: task.metrics }, workspace, initialized: Boolean(workspace.baseline || external),
@@ -231,6 +237,12 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
         await job.workspace.init(signal)
         signal.throwIfAborted()
         job.initialized = true
+        this.step(job, 'done')
+      } else if (job.workspace.external && card.turn.index === 1) {
+        // Imported sessions start with a follow-up and retain their read-only history semantics.
+        this.step(job, 'active', 'Capture workspace baseline')
+        await job.workspace.captureBaseline(signal)
+        signal.throwIfAborted()
         this.step(job, 'done')
       }
       if (card.paused) await new Promise<void>(resolve => { job.wake = resolve })

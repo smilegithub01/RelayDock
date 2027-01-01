@@ -15,12 +15,14 @@ export function childEnvironment(env: NodeJS.ProcessEnv) {
 
 export class CliWorkspace {
   readonly cwd: string
+  private readonly storage: string
   private tree?: string
   private initial?: string
 
   constructor(private root: string, taskId: string, private env: NodeJS.ProcessEnv, readonly external?: string) {
     if (!/^[\w-]+$/.test(taskId)) throw new Error('Invalid task directory')
-    this.cwd = external ?? join(root, taskId)
+    this.storage = join(root, taskId)
+    this.cwd = external ?? this.storage
   }
 
   get baseline() { return this.tree }
@@ -44,10 +46,14 @@ export class CliWorkspace {
   }
 
   private async git(signal: AbortSignal, ...args: string[]) {
-    // Keep a private index for snapshots. Leave the CLI's staged changes untouched.
+    // External snapshots must keep both the index and the resulting Git objects
+    // out of the project, including when .git is a linked worktree's pointer file.
+    const env = this.external ? {
+      ...this.env, GIT_INDEX_FILE: join(this.storage, 'index'), GIT_OBJECT_DIRECTORY: join(this.storage, 'objects')
+    } : { ...this.env, GIT_INDEX_FILE: join(this.cwd, '.git', 'relaydock-index') }
+    if (this.external) args.unshift('-c', 'core.splitIndex=false', '-c', 'core.hooksPath=/dev/null')
     const { stdout } = await execute('git', args, {
-      cwd: this.cwd, signal, maxBuffer: 4 * 1024 * 1024,
-      env: { ...this.env, GIT_INDEX_FILE: join(this.cwd, '.git', 'relaydock-index') }
+      cwd: this.cwd, signal, maxBuffer: 4 * 1024 * 1024, env
     })
     return stdout
   }
@@ -61,12 +67,29 @@ export class CliWorkspace {
     this.initial = this.tree
   }
 
-  async changes(signal: AbortSignal): Promise<DiffHunk[]> {
-    // Never create a Git index, stage, or snapshot a user's existing project.
-    if (this.external) return []
-    if (!this.tree || !this.initial) throw new Error('Missing workspace baseline')
+  async captureBaseline(signal: AbortSignal) {
+    if (!this.external) throw new Error('Expected an external workspace')
+    const result = await execute('git', ['rev-parse', '--is-inside-work-tree'], {
+      cwd: this.cwd, env: this.env, signal
+    }).catch(error => {
+      if (error.code !== 128) throw error
+    })
+    if (result?.stdout.trim() !== 'true') return
+    await mkdir(join(this.storage, 'objects'), { recursive: true, mode: 0o700 })
+    this.tree = await this.snapshot(signal)
+    this.initial = this.tree
+  }
+
+  private async snapshot(signal: AbortSignal) {
     await this.git(signal, 'add', '-A', '--', '.')
-    const next = (await this.git(signal, 'write-tree')).trim()
+    return (await this.git(signal, 'write-tree')).trim()
+  }
+
+  async changes(signal: AbortSignal): Promise<DiffHunk[]> {
+    // History imports and directories outside a Git worktree have no baseline.
+    if (this.external && !this.tree) return []
+    if (!this.tree || !this.initial) throw new Error('Missing workspace baseline')
+    const next = await this.snapshot(signal)
     if (next === this.tree) return []
     const changes = await this.diff(signal, this.tree, next)
     // The incremental patch still describes this execution. The detail view needs
@@ -88,7 +111,7 @@ export class CliWorkspace {
 
   private async diff(signal: AbortSignal, from: string, to: string, paths: string[] = []): Promise<DiffHunk[]> {
     const diff = await this.git(signal, '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-renames',
-      '--numstat', '-z', '-p', from, to, '--', ...paths)
+      '--relative', '--numstat', '-z', '-p', from, to, '--', ...paths)
     // -z gives exact paths (including spaces and tabs) before the ordered patches.
     const [stats, patches] = diff.split('\0\0')
     if (!stats || !patches) return []

@@ -10,7 +10,8 @@ const session = 'fixture-conversation'
 assert.deepEqual(args, ['--print', prompt, '--output-format', 'stream-json', '--dangerously-skip-permissions',
   '--no-server', '--model', 'fixture-model', ...(resume ? ['--conversation', session] : [])])
 assert.equal(process.env.RELAYDOCK_TOKEN, undefined)
-assert.ok(existsSync('.git'))
+if (process.env.FIXTURE_CWD) assert.equal(process.cwd(), process.env.FIXTURE_CWD)
+else assert.ok(existsSync('.git'))
 const emit = (event, fields) => console.log(JSON.stringify({ event, ...fields }))
 const step = (step_index, step_type, state, fields) =>
   emit('step_update', { step_update: { step_index, step_type, state, ...fields } })
