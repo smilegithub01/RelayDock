@@ -21,7 +21,7 @@ A multi-agent command workbench for running **Codex**, **Antigravity**, and **Op
 
 | Workflow | What you can do |
 | --- | --- |
-| Dispatch tasks | Choose a CLI or prefix a prompt with `@codex`, `@antigravity`, or `@opencode`. Each CLI task gets its own Git workspace by default. The [dispatch API](#dispatch-api) can target an existing directory. |
+| Dispatch tasks | Choose a CLI or prefix a prompt with `@codex`, `@antigravity`, or `@opencode`. [Pick a model](#model-selection) or leave the default. Each CLI task gets its own Git workspace by default. The [dispatch API](#dispatch-api) can target an existing directory. |
 | Follow the conversation | Your prompt appears immediately, before the server confirms delivery. The stream shows Markdown replies and inline tool calls as the CLI reports them. Scroll up to pause auto-scroll and return to the bottom to resume. |
 | Review changes | Open a diff summary card to inspect one turn's patch, switch to the cumulative diff, or download individual `.patch` files. |
 | Continue a session | Send a follow-up in the same CLI session and workspace, or queue instructions while a turn runs. [Import local history](#local-history) to pick up an earlier conversation. |
@@ -66,7 +66,7 @@ pnpm start
 
 The [Adapter Hub](apps/server/src/hub.ts) selects its mode at startup: **Demo** (default) when no CLI switch is `1`; **Real** when any CLI switch is `1` (only selected executors accept tasks; failures do not fall back to simulation). For real tasks, configure the CLI's own auth and keep `RELAYDOCK_TOKEN` out of Vite (no `VITE_*`).
 
-**Optional `relaydock.config.json`** (repo root, all fields optional): `workspaceRoot`, `dataDir`, `port`, `webPort`, and `executors.{codex,antigravity,opencode}.{enabled,bin}` (absolute path). Priority: **env > config > default**. Pure env / zero-config still works. `pnpm doctor` reports each effective source.
+The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `dataDir`, `port`, `webPort`, and `executors`. Each executor (`codex`, `antigravity`, `opencode`) accepts `enabled`, `bin` (absolute path), `defaultModel`, `models`, and `discoverModels`. Environment variables take priority over individual config fields. All fields are optional.
 
 <details>
 <summary>Environment variables</summary>
@@ -82,19 +82,52 @@ The [Adapter Hub](apps/server/src/hub.ts) selects its mode at startup: **Demo** 
 | `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | Parent dir for isolated CLI workspaces. |
 | `RELAYDOCK_<CLI>_MAX` | `2` | Concurrent tasks per executor (`<CLI>` = `CODEX`/`ANTIGRAVITY`/`OPENCODE`). |
 | `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | Per-turn timeout ms. |
-| `RELAYDOCK_ANTIGRAVITY_MODEL` / `RELAYDOCK_OPENCODE_MODEL` | CLI default | Model override. |
+| `RELAYDOCK_<CLI>_MODEL` | CLI default | Default model for new tasks. |
+| `RELAYDOCK_<CLI>_MODELS` | Unset | Comma-separated model IDs without spaces. |
+| `RELAYDOCK_<CLI>_DISCOVER_MODELS` | On unless a list is supplied | Set to `1` to try the CLI first or `0` to skip discovery. |
 
 In **Settings** you can pause a provider or change the shared concurrency limit (resets on restart). Daily usage counts CLI-reported tokens by each turn's start date in `Asia/Shanghai` (archived included; simulated/pre-import excluded).
 
 </details>
 
+### Model selection
+
+In **Dispatch**, choose an executor and then a model. A prompt prefix such as `@codex` also switches the picker. The browser remembers the last selection per executor in local storage. Choose **默认模型** to clear it and use the executor default. A saved choice that's no longer in the list falls back to this option.
+
+Task cards and detail pages show the selected, configured, or CLI-reported model. **默认** means the CLI chose a model without reporting its ID. Follow-ups keep the task's model and session across restarts. Changing a default affects new tasks.
+
+RelayDock queries enabled CLIs on demand with `opencode models --standalone`, `codex debug models`, or `agy models`. Each lookup has a five-second timeout and a five-minute cache. Overview loading is independent. Run `pnpm doctor` to see each executor's default model, list source, and count.
+
+To pin the picker options, set `models` in `relaydock.config.json`. Replace these example IDs with ones available to your account.
+
+```json
+{
+  "executors": {
+    "opencode": {
+      "enabled": true,
+      "defaultModel": "opencode/deepseek-v4.1-flash-free",
+      "models": ["opencode/deepseek-v4.1-flash-free", "opencode/hy4-flash-free"]
+    }
+  }
+}
+```
+
+Add `"discoverModels": true` to that executor to use the list only when CLI discovery fails, times out, or returns no valid IDs. With no available IDs, the picker offers only **默认模型**. Restart RelayDock after editing the config.
+
 ### Dispatch API
+
+`GET /api/models?provider=opencode` returns `provider`, optional `defaultModel`, `models` (an array of IDs), and `source` (`cli`, `configured`, or `default`). Use the same endpoint for other enabled providers.
+
+`POST /api/tasks/dispatch` accepts an optional string `model`. An explicit ID overrides the server default. Omitting it uses the configured default or leaves the choice to the CLI. The list provides suggestions, so an API caller can supply a new ID before discovery lists it. RelayDock passes the ID as a single `--model` argument on initial and resumed CLI runs.
+
+IDs must start with an ASCII letter or digit and contain at most 256 characters. Subsequent characters may include letters, digits, `.`, `_`, `/`, `@`, `:`, `+`, and `-`. OpenCode's `#variant` suffix is supported. Empty, non-string, or malformed values (including whitespace or semicolons) return HTTP 400 without creating a task.
 
 Send a JSON body to `POST /api/tasks/dispatch`. Omit `cwd` to create an isolated Git workspace. To run Codex, Antigravity, or OpenCode in an existing project, supply its absolute path **on the server**.
 
 ```json
 {
   "provider": "opencode",
+  "model": "opencode/deepseek-v4.1-flash-free",
   "taskType": "coding",
   "prompt": "Add a test for the cache option.",
   "cwd": "/srv/projects/example"
