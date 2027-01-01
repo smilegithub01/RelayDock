@@ -47,11 +47,11 @@ Open [http://localhost:5173](http://localhost:5173) and look for **Demo** in the
 ```bash
 git clone <your-repo-url> && cd RelayDock
 pnpm install --frozen-lockfile
-pnpm doctor
+pnpm run doctor
 pnpm start
 ```
 
-`pnpm doctor` checks Node, CLI executables/versions, ports, writable data dirs, token presence (never prints the token value), and each effective config source (`env` / `config` / `default`). Fix any `FAIL` items it reports, then run `pnpm start` (builds web+server and serves the preview). For local development with hot reload, use `pnpm dev` instead.
+`pnpm run doctor` checks Node, CLI executables/versions, ports, writable data dirs, token presence (never prints the token value), and each effective config source (`env` / `config` / `default`). Fix any `FAIL` items it reports, then run `pnpm start` (builds web+server and serves the preview). For local development with hot reload, use `pnpm dev` instead.
 
 <details>
 <summary>Try a review in Demo mode</summary>
@@ -96,7 +96,7 @@ In **Dispatch**, choose an executor and then a model. A prompt prefix such as `@
 
 Task cards and detail pages show the selected, configured, or CLI-reported model. **默认** means the CLI chose a model without reporting its ID. Follow-ups keep the task's model and session across restarts. Changing a default affects new tasks.
 
-RelayDock queries enabled CLIs on demand with `opencode models --standalone`, `codex debug models`, or `agy models`. Each lookup has a five-second timeout and a five-minute cache. Overview loading is independent. Run `pnpm doctor` to see each executor's default model, list source, and count.
+RelayDock queries enabled CLIs on demand with `opencode models --standalone`, `codex debug models`, or `agy models`. Each lookup has a five-second timeout and a five-minute cache. Overview loading is independent. Run `pnpm run doctor` to see each executor's default model, list source, and count.
 
 To pin the picker options, set `models` in `relaydock.config.json`. Replace these example IDs with ones available to your account.
 
