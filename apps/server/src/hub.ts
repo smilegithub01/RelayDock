@@ -68,7 +68,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   if (mock) {
     registry.register(mock, append)
     mock.seed()
-    for (const task of store.overview().tasks) untouchedSeeds.add(task.id)
+    for (const task of store.tasks()) untouchedSeeds.add(task.id)
   }
   for (const { detail, cli } of files?.load() ?? []) {
     if (detail.imported && !env.RELAYDOCK_TOKEN) continue

@@ -145,6 +145,7 @@ test('three independent queues share global capacity and retain all CLI metrics 
   tick()
   const { providerQuotas, taskMetrics, global } = resources()
   assert.equal(global.activeSlots, base)
+  assert.deepEqual(resources().today, { input_tokens: 58, output_tokens: 11 })
   assert.equal(providerQuotas.antigravity?.usedTokens, 14)
   assert.equal(providerQuotas.opencode?.usedTokens, 35)
   assert.equal(providerQuotas.codex?.usedTokens, 20)
@@ -350,7 +351,7 @@ test('every CLI combination starts empty and rejects unconfigured providers with
     assert.deepEqual(resources.enabled, Object.fromEntries(enabled.map(p => [p, true])))
     assert.deepEqual(resources.taskMetrics, {})
     assert.deepEqual(resources.providerQuotas, Object.fromEntries(enabled.map(executor =>
-      [executor, { executor, online: true, usedTokens: 0 }])))
+      [executor, { executor, online: true, activeSlots: 0, reported: false, usedTokens: 0 }])))
     const event = store.next(before)
     assert.ok(event?.type === 'metrics.snapshot')
     assert.deepEqual(event.payload, resources)
@@ -368,4 +369,23 @@ test('every CLI combination starts empty and rejects unconfigured providers with
     assert.deepEqual(store.overview().tasks, [])
     assert.equal((await post('tasks/dispatch', { provider: enabled[0], prompt: 'Test', taskType: 'coding' })).status, 409)
   }
+})
+
+test('archive keeps CLI snapshots, provider totals and daily usage through restart and undo', async t => {
+  const { dispatch, post, until, restart, resources } = await setup(t, ['opencode'], true)
+  const id = await dispatch('opencode', 'original')
+  await until(id, detail => detail.task.status === 'completed')
+  const original = resources().today
+  assert.deepEqual(original, { input_tokens: 30, output_tokens: 5 })
+  const scope = 'tasks'
+  const hidden = await (await post('visibility', { scope, action: 'hide', id })).json()
+  assert.equal(hidden.count, 1)
+  const restored = restart()
+  assert.equal(restored.overview().tasks.length, 0)
+  assert.equal(restored.detail(id)?.task.archived, true)
+  assert.deepEqual(restored.detail(id)?.turns[0]?.usage, original)
+  assert.deepEqual(resources().today, original)
+  assert.equal(resources().providerQuotas.opencode?.reported, true)
+  assert.equal((await post('visibility', { scope, action: 'undo', operation: hidden.operation })).status, 200)
+  assert.equal(restart().overview().tasks[0]?.id, id)
 })

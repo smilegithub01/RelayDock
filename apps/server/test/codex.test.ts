@@ -84,7 +84,7 @@ async function hub(t: TestContext, overrides: NodeJS.ProcessEnv = {}) {
 test('Codex JSONL projects logs, tools, Git, steps and exact usage without demo tasks', async t => {
   const { store, tick, post, dispatch, detail, action } = await hub(t)
   const quota = () => store.overview().resources.providerQuotas.codex!
-  assert.deepEqual(quota(), { executor: 'codex', online: true, usedTokens: 0 })
+  assert.deepEqual(quota(), { executor: 'codex', online: true, activeSlots: 0, reported: false, usedTokens: 0 })
   assert.deepEqual(store.overview().tasks, [])
   assert.equal((await action('t_105', 'pause')).status, 404)
   assert.equal((await post('dispatch', {
