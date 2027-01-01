@@ -1,7 +1,7 @@
 import { eventNames, logLimit, updateDetail } from '@relaydock/protocol'
 import type {
   ActionInput, AgentEvent, DispatchInput, HubSettings, LogSnapshot, Overview,
-  SteerInput, TaskCardState, TaskDetail, HistoryPage, HistoryDetail, ResumeInput
+  SteerInput, TaskCardState, TaskDetail, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult
 } from '@relaydock/protocol'
 
 export class ApiError extends Error {
@@ -41,13 +41,15 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json()
 }
 
-function post<T>(path: string, data: DispatchInput | ActionInput | SteerInput | HubSettings | ResumeInput) {
+function post<T>(path: string, data: DispatchInput | ActionInput | SteerInput | HubSettings | ResumeInput | VisibilityInput) {
   return request<T>(path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
   })
 }
 
 export const api = {
+  visibility: (input: VisibilityInput) => post<VisibilityResult>('visibility', input),
+  archived: (signal: AbortSignal) => request<TaskCardState[]>('tasks?archived=1', { signal }),
   historyEnabled: () => Boolean(accessToken()),
   history: (params: URLSearchParams, signal: AbortSignal) => request<HistoryPage>('history?' + params, { signal }),
   transcript: (id: string, signal: AbortSignal) => request<HistoryDetail>('history/' + encodeURIComponent(id), { signal }),
@@ -92,7 +94,7 @@ export function mergeBatch(feed: Feed, events: AgentEvent[]): Feed {
   }
   if (globalLogs && logs.length) globalLogs = { cursor, logs: [...globalLogs.logs, ...logs].slice(-logLimit) }
   if (detail && sequence(cursor) > sequence(detail.cursor)) detail = { ...detail, cursor }
-  return { missing: feed.missing, overview: { tasks: tasks.map(task => cards.get(task.id)!), resources, cursor }, detail, globalLogs }
+  return { missing: feed.missing, overview: { tasks: tasks.map(task => cards.get(task.id)!).filter(task => !task.archived), resources, cursor }, detail, globalLogs }
 }
 
 export const batchMs = 160

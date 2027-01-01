@@ -174,3 +174,47 @@ test('missing sources are quiet and the default page never embeds transcript bod
   assert.doesNotMatch(JSON.stringify(start), /Private body|thread-/)
   assert.equal((await list(60)).items.length, 1)
 })
+
+test('hide uses native source and session across scans, undo and restore leave all originals byte-identical', async t => {
+  const { root, data, env, hub } = await fixture(t)
+  const files = async () => {
+    const all = await readdir(root, { recursive: true, withFileTypes: true })
+    return Promise.all(all.filter(n => n.isFile() && n.parentPath !== data)
+      .map(async n => [join(n.parentPath, n.name), await readFile(join(n.parentPath, n.name))]))
+  }
+  const originals = await files()
+  let server = hub
+  const headers = { Authorization: 'Bearer ' + env.RELAYDOCK_TOKEN }
+  const list = async (params = ''): Promise<HistoryPage> =>
+    (await server.app.request('/api/history' + params, { headers })).json()
+  const change = (action: string, fields = {}) => server.app.request('/api/visibility', {
+    method: 'POST', headers, body: JSON.stringify({ scope: 'history', action, ...fields })
+  })
+  const items = (await list()).items
+  assert.equal((await list('?q=oriGINal&provider=codex')).total, 1)
+  assert.equal((await list('?q=answer')).total, 0)
+  assert.equal((await list('?q=Original&offset=1&limit=1')).items[0]?.id, items[1]?.id)
+  const preview = await (await change('preview')).json()
+  assert.equal(preview.count, 1)
+  assert.equal((await list()).total, 3)
+  const result = await (await change('confirm', { fingerprint: preview.fingerprint })).json()
+  assert.equal(result.count, 1)
+  assert.equal((await list('?provider=opencode')).total, 0)
+  assert.equal((await change('undo', { operation: result.operation })).status, 200)
+  for (const { id } of items) {
+    assert.equal((await change('hide', { id })).status, 200)
+    assert.equal((await server.app.request('/api/history/' + id, { headers })).status, 404)
+  }
+  const markers = JSON.parse(await readFile(join(data, 'visibility.json'), 'utf8'))
+  assert.ok(markers.some((m: { source: string; external_id: string }) =>
+    m.source === 'opencode' && m.external_id === 'ses_fixture'))
+  assert.doesNotMatch(JSON.stringify(markers), /Original|Answer/)
+  server.shutdown()
+  server = createApp(undefined, env)
+  t.after(() => server.shutdown())
+  assert.equal((await list()).total, 0)
+  assert.deepEqual((await list('?hidden=1')).items, items)
+  for (const { id } of items) assert.equal((await change('restore', { id })).status, 200)
+  assert.deepEqual((await list()).items, items)
+  assert.deepEqual(await files(), originals)
+})
