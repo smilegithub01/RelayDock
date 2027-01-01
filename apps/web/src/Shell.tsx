@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Bell, Boxes, ChevronRight, CircleUserRound, Gauge, LayoutGrid, ListTodo, Menu, Plus, ScrollText, Search, Server, Settings2, Waypoints, X } from 'lucide-react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
-import type { Overview, TaskCardState } from '@relaydock/protocol'
+import { attentionReason, type Overview, type TaskCardState } from '@relaydock/protocol'
 import { connectionLabel } from './feed'
 import type { Connection } from './feed'
 import { enabledProviders, ProviderIcon, providerNames } from './shared'
@@ -69,7 +69,7 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
   const search = useRef<HTMLInputElement>(null)
   const [show, setShow] = useState(false)
   const title = nav.find(item => item.path === pathname)?.name
-  const pending = overview?.tasks.filter(item => item.status === 'needs_review' || item.status === 'failed') ?? []
+  const pending = overview?.tasks.filter(attentionReason) ?? []
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Box, ChevronDown } from 'lucide-react'
 import type { ReactNode, CSSProperties } from 'react'
 import type { AgentProvider, ResourceSnapshot, TaskCardState, TaskStatus, TaskType, TokenMetrics } from '@relaydock/protocol'
-import { providers, resolveBotState } from '@relaydock/protocol'
+import { attentionReason, providers, resolveBotState } from '@relaydock/protocol'
 
 export const providerNames: Record<AgentProvider, string> = {
   claude_code: 'Claude Code', opencode: 'OpenCode', codex: 'Codex', antigravity: 'Antigravity', ollama: 'Local Ollama', mock: 'Mock'
@@ -59,7 +59,19 @@ export function ProviderIcon({ provider }: { provider: AgentProvider }) {
 }
 
 export function Status({ task }: { task: TaskCardState }) {
-  return <span className="badge" data-bot={botKey(task)}><i className="dot"/>{taskLabel(task)}</span>
+  const reason = attentionReason(task)
+  const warning = reason === 'suspected_stuck' ? '疑似卡住' : reason === 'interrupted' ? '已中断' : undefined
+  return <span className="badge" data-bot={botKey(task)} data-warning={warning ? reason : undefined}
+    title={warning && taskLabel(task)}><i className="dot"/>{warning ?? taskLabel(task)}</span>
+}
+
+export function ObservedTurns({ task }: { task: TaskCardState }) {
+  const warning = task.provider === 'codex' && task.observedTurns >= 65
+  const explanation = 'RelayDock 实测启动轮数，不含导入历史和排队中的追问'
+  return <small className="turn-count" data-warning={warning || undefined}
+    title={warning ? explanation + '。已达 65 轮提醒水位，建议检查上下文。' : explanation}>
+    {warning && '⚠ '}实测 {task.observedTurns} 轮
+  </small>
 }
 
 export function Progress({ percent, color }: { percent: number; color?: string }) {

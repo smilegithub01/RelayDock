@@ -573,3 +573,30 @@ test('window dispatch keeps the key through a lost response and rapid clicks, th
   assert.equal((await send('Different')).deduplicated, undefined)
   assert.notEqual(keys[3], keys[0])
 })
+
+test('attention cards and detail show measured Codex warnings separately from execution status', async t => {
+  const { store } = createApp(undefined, {})
+  const overview = store.overview()
+  const [running, stopped, other] = overview.tasks
+  const task = { ...running!, provider: 'codex' as const, observedTurns: 65, suspectedStuck: true }
+  overview.tasks = [
+    task,
+    { ...stopped!, provider: 'codex', status: 'stopped', observedTurns: 64,
+      interrupted: { reason: 'server_restart', at: stopped!.updatedAt } },
+    { ...other!, observedTurns: 80, provider: 'opencode' }
+  ]
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter><Overview overview={overview}/></MemoryRouter>))
+  assert.equal(container.querySelectorAll('.task-card').length, 3)
+  assert.equal(container.querySelectorAll('.inbox .task-card').length, 2)
+  assert.equal(container.querySelectorAll('.turn-count[data-warning]').length, 1)
+  assert.match(container.querySelector('.turn-count[data-warning]')!.textContent, /实测 65 轮/)
+  assert.match(container.querySelector('.inbox')!.textContent, /疑似卡住.*已中断/)
+  const detail = { ...store.detail(task.id)!, task }
+  await act(() => root.render(<MemoryRouter><Detail now={overview.resources.ts} task={task} detail={detail}/></MemoryRouter>))
+  assert.match(container.querySelector('.task-heading .turn-count[data-warning]')!.textContent, /65 轮/)
+  assert.equal(container.querySelector('.detail-heading .badge')?.textContent, '疑似卡住')
+  assert.match(container.querySelector('.detail-heading .actions')!.textContent, /Stop/)
+})

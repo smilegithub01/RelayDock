@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ArrowRight, ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
+import { attentionReason, awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
 import { api, taskCommands } from './feed'
 import { useDispatchModel } from './useDispatchModel'
@@ -10,7 +10,7 @@ import { Cleanup, ListItem, VisibilityControls } from './Visibility'
 import { HistoryList } from './History'
 import { Outgoing } from './Conversation'
 import { Bot } from './Bot'
-import { botKey, canControl, enabledProviders, MetricSummary, elapsed, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
+import { botKey, canControl, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
 
 function Resources({ overview }: { overview: Snapshot }) {
   const { tasks, resources: { global, today, host } } = overview
@@ -80,6 +80,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
       <div className="task-meta row gap-3">
         <small className="task-model truncate" title={task.model}><span>模型 · </span>{task.model ?? '默认'}</small>
         <small className="task-source truncate" title={'来源 · ' + task.source}><span>来源 · </span>{task.source}</small>
+        <ObservedTurns task={task}/>
       </div>
       <h3 className="line-clamp-1" title={task.title}>{task.title}</h3>
       <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>
@@ -214,9 +215,9 @@ export function Overview({ overview }: { overview: Snapshot }) {
   const tasks = overview.tasks.filter(t => (provider === 'all' || t.provider === provider) &&
     (status === 'all' || t.status === status) && matchesTitle(t.title, query))
   const groups = {
-    inbox: tasks.filter(task => task.status === 'needs_review' || task.status === 'failed'),
-    running: tasks.filter(task => ['running', 'streaming', 'building'].includes(task.status)),
-    remaining: tasks.filter(task => ['queued', 'stopped', 'completed'].includes(task.status))
+    inbox: tasks.filter(attentionReason),
+    running: tasks.filter(task => !attentionReason(task) && ['running', 'streaming', 'building'].includes(task.status)),
+    remaining: tasks.filter(task => !attentionReason(task) && ['queued', 'stopped', 'completed'].includes(task.status))
   }
   function group(name: keyof typeof groups, label: string) {
     const items = groups[name]
