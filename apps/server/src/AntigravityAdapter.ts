@@ -13,7 +13,7 @@ const antigravity: CliDriver = {
     let lastResponse = ''
     function read(event: Record<string, unknown>): CliUpdate | undefined {
       if (event.event === 'init' && typeof event.conversation_id === 'string') {
-        return { session: event.conversation_id }
+        return { session: event.conversation_id, model: event.model }
       }
       if (event.event === 'error') return { failure: 'Antigravity error', diagnostic: diagnostic(event.error ?? event) }
       if (event.event === 'result' && isObject(event.result)) {

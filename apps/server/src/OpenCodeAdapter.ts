@@ -21,7 +21,7 @@ const openCode: CliDriver = {
       const part = event.part
       const id = event.sessionID ?? part.sessionID
       const session = typeof id === 'string' ? id : undefined
-      if (event.type === 'step_start') return { session, completed: false }
+      if (event.type === 'step_start') return { session, model: event.model ?? part.model, completed: false }
       if (event.type === 'text' && typeof part.text === 'string') return { session, log: part.text }
       if (event.type === 'step_finish') {
         // Each model request emits one step. A tool call still needs a follow-up step.

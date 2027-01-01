@@ -4,7 +4,8 @@ import { diagnostic, isObject } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
 
 function read(event: Record<string, unknown>): CliUpdate | undefined {
-  if (event.type === 'thread.started' && typeof event.thread_id === 'string') return { session: event.thread_id }
+  if (event.type === 'thread.started' && typeof event.thread_id === 'string')
+    return { session: event.thread_id, model: event.model }
   if (event.type === 'turn.completed') {
     const usage = isObject(event.usage) ? event.usage : {}
     return { completed: true, usage: { input: usage.input_tokens, output: usage.output_tokens } }

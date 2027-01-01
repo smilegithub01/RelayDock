@@ -54,6 +54,18 @@ test('the catalog endpoint is lazy, coalesces concurrent reads and only probes e
   assert.equal(readFileSync(file, 'utf8'), 'models --standalone\n')
 })
 
+test('demo honors a configured default without launching the disabled CLI', async t => {
+  const { config, file } = fixture(t)
+  const env = config({ enabled: false, defaultModel: 'vendor/configured' })
+  const { app, shutdown } = createApp(undefined, env)
+  t.after(shutdown)
+  const response = await app.request('/api/tasks/dispatch', {
+    method: 'POST', body: JSON.stringify({ provider: 'opencode', taskType: 'general', prompt: 'demo' })
+  })
+  assert.equal((await response.json()).model, 'vendor/configured')
+  assert.equal(existsSync(file), false)
+})
+
 test('manual lists skip the CLI, discovery failures use the configured list then only default', async t => {
   const { config, file } = fixture(t)
   const settings = { models: ['manual', 'manual'] }

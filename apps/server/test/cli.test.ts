@@ -137,6 +137,26 @@ for (const provider of cliProviders) {
   })
 }
 
+test('a safe CLI-reported model fills an unknown default once and is reused on resume', async t => {
+  const { dispatch, post, until, restart } = await setup(t, ['antigravity'], true)
+  const model = 'reported-v2'
+  const env = {
+    RELAYDOCK_ANTIGRAVITY_MODEL: undefined, FIXTURE_MODEL: '', FIXTURE_REPORTED_MODEL: model, FIXTURE_RESUME_MODEL: model
+  }
+  restart(env)
+  const id = await dispatch('antigravity', 'first')
+  const completed = () => until(id, d => d.task.status === 'completed')
+  assert.equal((await completed()).task.model, model)
+  for (const instruction of ['again', 'after restart']) {
+    if (instruction === 'after restart') restart({ ...env, FIXTURE_REPORTED_MODEL: 'another' })
+    assert.equal((await post('tasks/' + id + '/steer', { instruction })).status, 200)
+    assert.equal((await completed()).task.model, model)
+  }
+  restart({ ...env, FIXTURE_REPORTED_MODEL: 'invalid;model' })
+  const invalid = await dispatch('antigravity', 'second')
+  assert.equal((await until(invalid, d => d.task.status === 'completed')).task.model, undefined)
+})
+
 test('external diffs include tracked files matching ignore rules but skip ignored local files', async t => {
   const { root, dispatch, post, until, restart } = await setup(t, ['opencode'], true)
   const cwd = join(root, 'project')

@@ -6,6 +6,7 @@ import type { CliProvider, ToolCallRecord } from '@relaydock/protocol'
 // Each driver translates its own wire format. Only the adapter emits protocol events.
 export interface CliUpdate {
   session?: string
+  model?: unknown
   log?: string
   reply?: { id: string; text: string }
   tool?: Pick<ToolCallRecord, 'id' | 'name' | 'status' | 'durationMs'> & { input?: string; output?: string }
@@ -97,7 +98,7 @@ function upstreamFailure(text: string) {
 }
 
 export class CliProcess {
-  constructor(private driver: CliDriver, private model?: string) {}
+  constructor(private driver: CliDriver) {}
 
   private pid?: number
 
@@ -106,9 +107,9 @@ export class CliProcess {
   }
 
   async run(cwd: string, env: NodeJS.ProcessEnv, prompt: string, session: string | undefined,
-    onUpdate: (update: CliUpdate) => void) {
+    onUpdate: (update: CliUpdate) => void, model?: string) {
     const { command, name, turn } = this.driver
-    const { args, stdin, read } = turn(prompt, session, this.model)
+    const { args, stdin, read } = turn(prompt, session, model)
     const child = spawn(command, args, { cwd, env, detached: true, stdio: 'pipe', shell: false })
     this.pid = child.pid
     const lines = createInterface({ input: child.stdout })

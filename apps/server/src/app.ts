@@ -191,7 +191,8 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     if (!adapter || !store.overview().resources.enabled[provider])
       throw new HTTPException(409, { message: 'Provider is disabled' })
     const taskId = `t_${randomUUID()}`
-    await adapter.dispatch({ provider, taskType, model, prompt: command(prompt, token), taskId, cwd: directory })
+    const selected = model ?? (adapter.provider === 'mock' ? (await catalog(provider)).defaultModel : undefined)
+    await adapter.dispatch({ provider, taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory })
     flush()
     return c.json(detail(taskId).task, 201)
   })
