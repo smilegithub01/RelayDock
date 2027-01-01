@@ -48,8 +48,10 @@ test('overview and route panels render data from the same adapter, including all
   assert.equal(container.querySelectorAll('.metric').length, 4)
   const bots = Array.from(container.querySelectorAll('svg.bot'), svg => svg.getAttribute('data-bot'))
   assert.equal(new Set(bots).size, 6)
-  assert.deepEqual(Array.from(container.querySelectorAll('.summary'), node => node.childElementCount),
-    overview.tasks.map(item => item.recentLogs.length))
+  for (const item of overview.tasks) {
+    const summary = container.querySelector(`a[href="/tasks/${item.id}"] .summary`)
+    assert.equal(summary?.childElementCount, item.recentLogs.length)
+  }
   assert.equal(container.querySelectorAll('.dispatch').length, 1)
   assert.equal(container.querySelectorAll('option[value=antigravity]').length, 2)
   assert.match(container.textContent, /Antigravity/)
@@ -295,6 +297,7 @@ test('CLI overview, filters and detail show only reported usage, including turns
     await render()
   }
   await steer('revision')
+  assert.match(container.querySelector('.kpis')!.textContent, /35 tokens.*30 in.*5 out/)
   assert.match(container.querySelector('.quota')!.textContent, /35 tokens/)
   assert.match(container.querySelector('.quota-grid')!.textContent, /35 tokens reported/)
   assert.match(container.querySelector('.info-panel')!.textContent, /tok\/s.*Input tokens30.*Output tokens5/)
@@ -367,4 +370,58 @@ test('long transcripts mount one segment initially and reveal earlier turns on d
   await act(() => container.querySelector<HTMLButtonElement>('.older')!.click())
   assert.equal(container.querySelectorAll('.bubble').length, 40)
   assert.equal(container.querySelector('.bubble')?.textContent, 'Question 111')
+})
+
+test('inbox groups review and failure, retries the same turn and stops a running task', async t => {
+  const { app, store, tick } = createApp(undefined, {})
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const render = async () => act(() => root.render(<MemoryRouter><Overview overview={store.overview()}/></MemoryRouter>))
+  const review = store.overview().tasks.find(t => t.status === 'needs_review')!
+  const running = store.overview().tasks.find(t => t.status === 'running')!
+  await render()
+  assert.equal(container.querySelectorAll('.inbox article').length, 1)
+  assert.equal(container.querySelectorAll('.running .stop').length, 3)
+  assert.equal(container.querySelectorAll('.remaining .stop').length, 1)
+  assert.match(container.querySelector('.inbox')!.textContent, /Accept/)
+  assert.doesNotMatch(container.querySelector('.inbox')!.textContent, /重试/)
+  await api.act(review.id, { action: 'reject' })
+  await render()
+  assert.equal(container.querySelector('.inbox .button')?.getAttribute('href'), '/tasks/' + review.id)
+  const retry = container.querySelector<HTMLButtonElement>('.inbox .accept')!
+  assert.equal(retry.textContent, '重试')
+  await act(async () => { retry.click() })
+  tick()
+  await render()
+  assert.equal(store.overview().tasks.length, 6)
+  assert.deepEqual(store.detail(review.id)?.turns.map(turn => turn.prompt), [review.turn.prompt, review.turn.prompt])
+  assert.equal(container.querySelector('.inbox'), null)
+  const stop = container.querySelector<HTMLAnchorElement>(`.running a[href="/tasks/${running.id}"]`)!
+    .closest('article')!.querySelector<HTMLButtonElement>('.stop')!
+  await act(async () => { stop.click() })
+  assert.equal(store.detail(running.id)?.task.status, 'stopped')
+})
+
+test('title filter composes with provider and status while real KPI scope remains global', async t => {
+  const { store } = createApp(undefined, {})
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const overview = store.overview()
+  const render = async (query: string) => act(() => root.render(
+    <MemoryRouter key={query} initialEntries={['/?' + query]}><Overview overview={overview}/></MemoryRouter>))
+  await render('q=API&provider=codex&status=streaming')
+  assert.equal(container.querySelectorAll('article').length, 1)
+  assert.match(container.querySelector('article')!.textContent, /Generate API reference/)
+  assert.match(container.querySelector('.kpis')!.textContent, /3 \/ 6.*暂无上报.*不可用.*待审1失败0已完成1/)
+  assert.doesNotMatch(container.querySelector('.host')!.textContent, /\d/)
+  await render('q=api&provider=opencode')
+  assert.equal(container.querySelectorAll('article').length, 0)
+  assert.match(container.textContent, /没有匹配的任务/)
+  await render('q=codex')
+  assert.equal(container.querySelectorAll('article').length, 0)
+  await render('q=AUDIT')
+  assert.match(container.querySelector('article')!.textContent, /Audit dependencies/)
 })

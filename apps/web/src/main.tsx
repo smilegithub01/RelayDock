@@ -5,6 +5,7 @@ import { MotionConfig } from 'motion/react'
 import { App } from './App'
 import './style.css'
 import './detail.css'
+import './dashboard.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

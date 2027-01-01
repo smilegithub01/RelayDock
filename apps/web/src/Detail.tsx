@@ -66,7 +66,7 @@ function Heading({ task, detail, now, readOnly, open }: {
     </div>
   return <motion.header layoutId={task.id} data-bot={botKey(task)} className="detail-heading">
     <Link to="/" aria-label="Overview"><ArrowLeft size={17}/></Link>
-    <span className="row gap-2"><ProviderIcon provider={task.provider}/>{providerNames[task.provider]}</span>
+    <span className="row gap-2" title={providerNames[task.provider]}><ProviderIcon provider={task.provider}/><span className="provider-name">{providerNames[task.provider]}</span></span>
     <h1 title={task.title}>{task.title}</h1>
     <Status task={task}/>
     <button aria-label="任务信息" aria-expanded={show} onClick={() => toggle(!show)}><Activity size={16}/></button>
@@ -74,6 +74,7 @@ function Heading({ task, detail, now, readOnly, open }: {
     {show && <button className="dismiss" aria-label="关闭任务信息" onClick={() => toggle(false)}/>}
     <aside className="panel info-panel" hidden={!show}>
       <h2>{task.title}</h2>
+      {task.archived && <p>已归档，可在 Settings 恢复</p>}
       <div className="row flex-wrap gap-2"><small>Turn {turnIndex(task)}</small>
         {task.createdAt && <small>Elapsed {elapsed(task, now)}</small>}<MetricSummary metrics={metrics}/>
       </div>
