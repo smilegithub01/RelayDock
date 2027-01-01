@@ -95,7 +95,15 @@ export interface TaskCardState {
   updatedAt: string;
 }
 
+export interface HostUsage {
+  cpu: number
+  memory: number
+  disk: number
+}
+
 export interface ResourceSnapshot {
+  host?: HostUsage
+  today: NonNullable<TaskTurn['usage']>
   mode: 'real' | 'demo'
   ts: string
   enabled: HubSettings['enabled']
@@ -195,6 +203,7 @@ export interface HistoryDetail {
 
 export interface TaskDetail extends LogSnapshot {
   imported?: boolean
+  importedTurnCount?: number
   task: TaskCardState
   turns: TaskTurn[]
   steps: TaskStep[]

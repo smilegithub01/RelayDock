@@ -1,6 +1,6 @@
 import { awaitingFollowUp } from '@relaydock/protocol'
 import type {
-  DispatchInput, HubSettings,
+  DispatchInput, HubSettings, ResourceSnapshot,
   SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep, TaskType, ToolCallRecord
 } from '@relaydock/protocol'
 import type { AgentAdapter } from './adapter.js'
@@ -38,7 +38,8 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   private readonly runs = new Map<string, Run>()
   private clock = 0
   private readonly queue: Run[] = []
-  constructor(private settings: HubSettings) { super() }
+  constructor(private settings: HubSettings,
+    private dashboard: (ts: string) => Pick<ResourceSnapshot, 'today' | 'host'>) { super() }
 
   seed() {
     // Long-running background jobs keep the dashboard useful while shorter dispatches run.
@@ -225,8 +226,9 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         this.state(run)
       }
     }
+    const ts = now()
     this.emit({ type: 'metrics.snapshot', payload: {
-      mode: 'demo', ts: now(), enabled: this.settings.enabled, providerQuotas: {}, taskMetrics: {},
+      mode: 'demo', ts, ...this.dashboard(ts), enabled: this.settings.enabled, providerQuotas: {}, taskMetrics: {},
       global: { activeSlots: this.slots(), maxSlots: this.settings.maxSlots }
     } })
   }
