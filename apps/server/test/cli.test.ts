@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
-import { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -10,6 +11,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { cliProviders, cumulativeDiffs, providers } from '@relaydock/protocol'
 import type { CliProvider, TaskCardState, TaskType } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
+
+function git(cwd: string, ...args: string[]) {
+  execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.org', ...args],
+    { cwd, env: { PATH: process.env.PATH } })
+}
 
 async function setup(t: TestContext, enabled: readonly CliProvider[], persist = false) {
   const fixtures = join(import.meta.dirname, 'fixtures')
@@ -38,8 +44,8 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
   const post = (path: string, data: unknown) => server.app.request('/api/' + path, {
     method: 'POST', body: JSON.stringify(data), headers: { Authorization: 'Bearer ' + env.RELAYDOCK_TOKEN }
   })
-  async function dispatch(provider: CliProvider, prompt: string, taskType: TaskType = 'coding') {
-    const response = await post('tasks/dispatch', { provider, prompt, taskType })
+  async function dispatch(provider: CliProvider, prompt: string, taskType: TaskType = 'coding', cwd?: string) {
+    const response = await post('tasks/dispatch', { provider, prompt, taskType, cwd })
     assert.equal(response.status, 201)
     const task: TaskCardState = await response.json()
     assert.equal(task.executor, provider)
@@ -60,6 +66,163 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
   const resources = () => server.store.overview().resources
   return { root, post, dispatch, action, detail, until, tick: () => server.tick(), restart, resources, secret: env.FIXTURE_API_KEY! }
 }
+
+for (const provider of cliProviders) {
+  test(provider + ' runs in cwd and diffs the dirty working tree without touching its index or objects', async t => {
+    const { root, dispatch, post, until, restart } = await setup(t, [provider], true)
+    const cwd = join(root, 'existing project')
+    const filename = provider === 'codex' ? 'hello world.txt' : 'sample.txt'
+    const target = join(cwd, filename)
+    await mkdir(cwd)
+    git(cwd, 'init', '-q')
+    await writeFile(target, 'committed\n')
+    git(cwd, 'add', '.')
+    git(cwd, 'commit', '-qm', 'base')
+    await writeFile(target, 'staged\n')
+    git(cwd, 'add', '.')
+    await writeFile(target, 'local\nedit\n')
+    await writeFile(join(cwd, 'untracked'), 'leave alone\n')
+    const metadata = () => readdir(join(cwd, '.git'), { recursive: true }).then(files => files.sort())
+    const index = () => readFile(join(cwd, '.git', 'index'))
+    const before = await metadata()
+    const staged = await index()
+
+    restart({ FIXTURE_CWD: cwd })
+    const id = await dispatch(provider, 'first', 'coding', cwd)
+    const completed = () => until(id, data => data.task.status === 'completed')
+    const first = await completed()
+    assert.equal(first.diffs.length, 1)
+    const diff = first.diffs[0]!
+    assert.equal(diff.filePath, filename)
+    assert.equal(diff.additions, 1)
+    assert.equal(diff.deletions, 2)
+    assert.match(diff.patch, /-local\n-edit\n\+first/)
+    assert.equal(await readFile(target, 'utf8'), 'first\n')
+
+    restart({ FIXTURE_CWD: cwd, RELAYDOCK_WORKSPACE_ROOT: join(root, 'different') })
+    assert.equal((await post('tasks/' + id + '/steer', { instruction: 'next' })).status, 200)
+    const next = await completed()
+    assert.match(next.turnDiffs!.at(-1)!.patch, /-first\n\+next/)
+    assert.match(cumulativeDiffs(next.diffs)[0]!.patch, /-local\n-edit\n\+next/)
+    assert.equal(await readFile(target, 'utf8'), 'next\n')
+    assert.deepEqual(await index(), staged)
+    assert.deepEqual(await metadata(), before)
+    assert.deepEqual((await readdir(cwd)).sort(), ['.git', filename, 'untracked'].sort())
+    assert.equal(existsSync(join(root, id)), false)
+  })
+}
+
+test('external diffs include tracked files matching ignore rules but skip ignored local files', async t => {
+  const { root, dispatch, post, until, restart } = await setup(t, ['opencode'], true)
+  const cwd = join(root, 'project')
+  await mkdir(cwd)
+  git(cwd, 'init', '-q')
+  await writeFile(join(cwd, 'sample.txt'), 'original\n')
+  git(cwd, 'add', 'sample.txt')
+  await writeFile(join(cwd, '.gitignore'), '*.txt\n')
+  const index = await readFile(join(cwd, '.git', 'index'))
+
+  restart({ FIXTURE_CWD: cwd })
+  const id = await dispatch('opencode', 'first', 'coding', cwd)
+  const completed = () => until(id, data => data.task.status === 'completed')
+  const first = await completed()
+  assert.equal(first.diffs[0]?.filePath, 'sample.txt')
+  assert.match(first.diffs[0]!.patch, /-original\n\+first/)
+  await writeFile(join(cwd, 'ignored.txt'), 'local\n')
+  assert.equal((await post('tasks/' + id + '/steer', { instruction: 'next' })).status, 200)
+  const next = await completed()
+  assert.deepEqual(next.diffs.map(diff => diff.filePath), ['sample.txt'])
+  assert.match(next.turnDiffs!.at(-1)!.patch, /-first\n\+next/)
+  assert.deepEqual(await readFile(join(cwd, '.git', 'index')), index)
+})
+
+test('new files and later changes are relative to cwd in a linked Git worktree subdirectory', async t => {
+  const { root, dispatch, post, until, restart } = await setup(t, ['opencode'], true)
+  const repo = join(root, 'repo')
+  const worktree = join(root, 'linked')
+  const cwd = join(worktree, 'subdir')
+  await mkdir(repo)
+  git(repo, 'init', '-q')
+  git(repo, 'commit', '--allow-empty', '-qm', 'initial')
+  git(repo, 'worktree', 'add', '-q', '--detach', worktree)
+  await mkdir(cwd)
+  restart({ FIXTURE_CWD: cwd })
+  const id = await dispatch('opencode', 'new', 'coding', cwd)
+  const first = await until(id, data => data.task.status === 'completed')
+  assert.equal(first.diffs[0]?.filePath, 'sample.txt')
+  assert.equal(first.diffs[0]?.additions, 1)
+  assert.equal(first.diffs[0]?.deletions, 0)
+  await writeFile(join(worktree, 'outside.txt'), 'unrelated change')
+  assert.equal((await post('tasks/' + id + '/steer', { instruction: 'edited' })).status, 200)
+  const next = await until(id, data => data.task.status === 'completed')
+  const totals = cumulativeDiffs(next.diffs)
+  assert.equal(totals.length, 1)
+  assert.match(totals[0]!.patch, /\+edited/)
+  assert.equal(totals[0]?.deletions, 0)
+})
+
+test('dispatch rejects invalid cwd before creating a CLI task or snapshot', async t => {
+  const { root, restart, post } = await setup(t, ['opencode'], true)
+  const store = restart()
+  const cursor = store.cursor
+  for (const cwd of ['.', '', join(root, 'missing'), import.meta.filename, null, 42, [], root + '\0']) {
+    const response = await post('tasks/dispatch', { provider: 'opencode', prompt: 'Test', taskType: 'coding', cwd })
+    assert.equal(response.status, 400)
+    assert.match((await response.json()).error, /cwd/)
+  }
+  assert.equal(store.cursor, cursor)
+  assert.deepEqual(store.tasks(), [])
+  assert.deepEqual(await readdir(join(root, 'state')), [])
+})
+
+test('external dispatch pins the real cwd across follow-ups and restart, and never recreates it', async t => {
+  const { root, restart, dispatch, post, detail, until } = await setup(t, ['opencode'], true)
+  const cwd = join(root, 'existing project')
+  const link = join(root, 'link')
+  await mkdir(cwd)
+  await symlink(cwd, link)
+  restart({ FIXTURE_CWD: cwd })
+  const id = await dispatch('opencode', 'first', 'coding', link)
+  const completed = () => until(id, data => data.task.status === 'completed')
+  const steer = (instruction: string) => post('tasks/' + id + '/steer', { instruction })
+  const first = await completed()
+  assert.deepEqual(first.diffs, [])
+  assert.ok(!JSON.stringify(first).includes(root))
+  assert.deepEqual(await readdir(cwd), ['sample.txt'])
+  const { cli } = JSON.parse(await readFile(join(root, 'state', id + '.json'), 'utf8'))
+  assert.equal(cli.cwd, cwd)
+  await rm(link)
+  for (const instruction of ['second', 'after restart']) {
+    if (instruction === 'after restart') restart({ FIXTURE_CWD: cwd })
+    assert.equal((await steer(instruction)).status, 200)
+    await completed()
+    assert.equal(await readFile(join(cwd, 'sample.txt'), 'utf8'), instruction + '\n')
+  }
+  await rm(cwd, { recursive: true })
+  assert.equal((await steer('missing')).status, 409)
+  assert.equal(detail(id).task.sessionIssue, 'workspace_missing')
+  restart()
+  assert.equal(detail(id).task.sessionIssue, 'workspace_missing')
+  assert.equal((await steer('missing')).status, 409)
+  assert.ok(!existsSync(cwd) && !existsSync(join(root, id)))
+})
+
+test('a queued external dispatch cannot start in a replacement workspace after restart', async t => {
+  const { root, dispatch, restart, action, detail, until } = await setup(t, ['opencode'], true)
+  const cwd = join(root, 'temporary')
+  await mkdir(cwd)
+  const active = await dispatch('opencode', 'wait')
+  await until(active, data => data.tools.length === 1)
+  const id = await dispatch('opencode', 'queued', 'coding', cwd)
+  assert.equal(detail(id).task.status, 'queued')
+  await rm(cwd, { recursive: true })
+  restart()
+  assert.equal(detail(id).task.sessionIssue, 'workspace_missing')
+  await action(id, 'resume')
+  await until(id, data => data.task.status === 'failed')
+  assert.equal(detail(id).task.sessionIssue, 'workspace_missing')
+  assert.ok(!existsSync(cwd) && !existsSync(join(root, id)))
+})
 
 for (const [provider, tool, input, output] of [
   ['antigravity', 'write_file', 11, 3], ['opencode', 'write', 30, 5]

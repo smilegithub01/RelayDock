@@ -238,8 +238,9 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     this.snapshot()
   }
 
-  async dispatch(input: DispatchInput & { taskId: string }) {
-    this.create(input, input.taskId, input.taskType === 'streaming_doc' ? 'docs/guide.md' : 'src/options.ts', 4)
+  async dispatch({ provider, taskType, prompt, taskId }: DispatchInput & { taskId: string }) {
+    // The API validates cwd in demo mode too. Simulated tasks never use the directory.
+    this.create({ provider, taskType, prompt }, taskId, taskType === 'streaming_doc' ? 'docs/guide.md' : 'src/options.ts', 4)
     this.snapshot()
   }
 

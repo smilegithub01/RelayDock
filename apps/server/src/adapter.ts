@@ -20,7 +20,7 @@ export class AdapterEvents {
 export interface AgentAdapter {
   id: string
   provider: AgentProvider
-  dispatch(input: DispatchInput & { taskId: string; cwd?: string }): Promise<void>
+  dispatch(input: DispatchInput & { taskId: string }): Promise<void>
   pause(taskId: string): Promise<void>
   resume(taskId: string): Promise<void>
   stop(taskId: string): Promise<void>

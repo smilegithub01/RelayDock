@@ -12,7 +12,8 @@ assert.ok(args.includes('--json'))
 assert.ok(args.includes('--dangerously-bypass-approvals-and-sandbox'))
 assert.equal(args.at(-1), '-')
 assert.equal(process.env.RELAYDOCK_TOKEN, undefined)
-assert.ok(existsSync('.git'))
+if (process.env.FIXTURE_CWD) assert.equal(process.cwd(), process.env.FIXTURE_CWD)
+else assert.ok(existsSync('.git'))
 if (resume) assert.equal(args.at(-2), thread)
 
 let prompt = ''

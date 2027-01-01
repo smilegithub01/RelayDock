@@ -21,7 +21,7 @@ A multi-agent command workbench for running **Codex**, **Antigravity**, and **Op
 
 | Workflow | What you can do |
 | --- | --- |
-| Dispatch tasks | Choose a CLI or prefix a prompt with `@codex`, `@antigravity`, or `@opencode`. Each newly dispatched CLI task gets its own Git workspace. |
+| Dispatch tasks | Choose a CLI or prefix a prompt with `@codex`, `@antigravity`, or `@opencode`. Each CLI task gets its own Git workspace by default. The [dispatch API](#dispatch-api) can target an existing directory. |
 | Follow the conversation | Your prompt appears immediately, before the server confirms delivery. The stream shows Markdown replies and inline tool calls as the CLI reports them. Scroll up to pause auto-scroll and return to the bottom to resume. |
 | Review changes | Open a diff summary card to inspect one turn's patch, switch to the cumulative diff, or download individual `.patch` files. |
 | Continue a session | Send a follow-up in the same CLI session and workspace, or queue instructions while a turn runs. [Import local history](#local-history) to pick up an earlier conversation. |
@@ -82,7 +82,7 @@ For real tasks, put Git and the chosen CLI on the server account's `PATH` and co
 | `RELAYDOCK_TOKEN` | Unset | Require a shared access token for all API requests and enable local history in either mode. |
 | `RELAYDOCK_PORT` | `8787` | API port on `127.0.0.1`. Set the same port in the Vite terminal. |
 | `RELAYDOCK_DATA_DIR` | `~/.local/share/relaydock` | Store task snapshots and archive or hide flags. Use separate directories for demo and real data. |
-| `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | Parent directory for newly dispatched CLI tasks. |
+| `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | Parent directory for isolated CLI workspaces. |
 | `RELAYDOCK_<CLI>_MAX` | `2` | Concurrent tasks per executor. |
 | `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | Per-turn timeout in milliseconds, including time paused during execution. |
 | `RELAYDOCK_ANTIGRAVITY_MODEL` | CLI default | Pass a model to Antigravity. |
@@ -91,6 +91,27 @@ For real tasks, put Git and the chosen CLI on the server account's `PATH` and co
 Replace `<CLI>` with `CODEX`, `ANTIGRAVITY`, or `OPENCODE`. In **Settings**, you can pause new work for a provider or change the shared concurrency limit (six slots by default). These settings reset on restart.
 
 Daily usage counts CLI-reported tokens by each turn's start date in `Asia/Shanghai`. It includes archived tasks and excludes simulated turns and pre-import history. Missing counts stay unreported.
+
+### Dispatch API
+
+Send a JSON body to `POST /api/tasks/dispatch`. Omit `cwd` to create an isolated Git workspace. To run Codex, Antigravity, or OpenCode in an existing project, supply its absolute path **on the server**.
+
+```json
+{
+  "provider": "opencode",
+  "taskType": "coding",
+  "prompt": "Add a test for the cache option.",
+  "cwd": "/srv/projects/example"
+}
+```
+
+The server resolves symlinks and checks that `cwd` is a string pointing to an existing directory. Invalid values, including relative paths, missing paths, and files, return HTTP 400 without creating a task. Demo mode applies the same validation and then ignores the directory.
+
+RelayDock uses the supplied directory without running `git init` or deleting it. Follow-ups reuse the resolved path across server restarts. If the directory disappears, the task reports `workspace_missing`.
+
+In a Git working tree, `GET /api/tasks/:id` returns `diffs` with file paths relative to `cwd` and line counts for additions and deletions. RelayDock captures the working files before the first turn and keeps its own Git index and objects under `RELAYDOCK_DATA_DIR/snapshots`. Outside a Git working tree, `diffs` stays empty.
+
+**The CLI edits files in place.** Path validation helps prevent mistakes. It provides no sandbox. Anyone with the server token can already use prompts to run commands with the server account's permissions. Keep the data directory private and outside the project because snapshots can contain file contents.
 
 ### Local history
 
@@ -104,7 +125,7 @@ Local history requires `RELAYDOCK_TOKEN`. By default, RelayDock reads supported 
 
 **Import and browsing are read-only.** RelayDock leaves the original session files untouched and reads SQLite data from temporary copies.
 
-**Resuming runs the CLI.** Enable the matching executor and send a follow-up with **续聊** (resume). RelayDock creates a task using the original session ID and working directory. If the directory is missing, supply an existing absolute path. The CLI must still recognize the session and can write to its history and project files. RelayDock skips automatic Git patches in these external directories.
+**Resuming runs the CLI.** Enable the matching executor and send a follow-up with **续聊** (resume). RelayDock creates a task using the original session ID and working directory. If the directory is missing, supply an existing absolute path. The CLI must still recognize the session and can write to its history and project files. RelayDock skips automatic Git patches for tasks resumed from imported history.
 
 ## Security
 

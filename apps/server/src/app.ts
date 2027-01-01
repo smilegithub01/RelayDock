@@ -1,4 +1,6 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { realpath } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -34,6 +36,15 @@ function command(value: unknown, token?: string) {
   if (typeof value !== 'string' || !value.trim() || value.length > 2000) invalid('Enter 1–2000 characters')
   if (token && value.includes(token)) invalid('Remove the access token from the instruction')
   return value.trim()
+}
+
+async function workingDirectory(value: unknown) {
+  if (value === undefined) return
+  if (typeof value === 'string' && isAbsolute(value)) {
+    const path = await realpath(value).catch(() => undefined)
+    if (path && await exists(path)) return path
+  }
+  invalid('cwd must be an existing absolute directory')
 }
 
 function settings(input: Record<string, unknown>, configured: readonly AgentProvider[]): HubSettings {
@@ -159,13 +170,14 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
 
   app.get('/api/tasks/:id', c => c.json(detail(c.req.param('id'))))
   app.post('/api/tasks/dispatch', async c => {
-    const { provider, taskType, prompt } = await body(c)
+    const { provider, taskType, prompt, cwd } = await body(c)
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
+    const directory = await workingDirectory(cwd)
     const adapter = registry.resolve(provider)
     if (!adapter || !store.overview().resources.enabled[provider])
       throw new HTTPException(409, { message: 'Provider is disabled' })
     const taskId = `t_${randomUUID()}`
-    await adapter.dispatch({ provider, taskType, prompt: command(prompt, token), taskId })
+    await adapter.dispatch({ provider, taskType, prompt: command(prompt, token), taskId, cwd: directory })
     flush()
     return c.json(detail(taskId).task, 201)
   })

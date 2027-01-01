@@ -34,6 +34,19 @@ test('six bots, provider/status filters and a complete snapshot contract', async
   assert.equal(store.overview().resources.global.activeSlots, 3)
 })
 
+test('demo dispatch validates cwd without exposing it or starting a CLI', async () => {
+  const { request, store } = setup()
+  const input = { provider: 'mock', prompt: 'Test', taskType: 'coding' }
+  const count = store.tasks().length
+  assert.equal((await request('tasks/dispatch', { ...input, cwd: '.' })).status, 400)
+  assert.equal(store.tasks().length, count)
+  const response = await request('tasks/dispatch', { ...input, cwd: import.meta.dirname })
+  assert.equal(response.status, 201)
+  const task: TaskCardState = await response.json()
+  assert.equal(task.executor, 'mock')
+  assert.equal('cwd' in task, false)
+})
+
 test('dispatch, pause, resume, steer, review and terminal action guards', async () => {
   const { request, dispatch, tick, store } = setup()
   const start = store.cursor
