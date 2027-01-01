@@ -159,6 +159,37 @@ test('aborting a wait leaves the task and other waiters alone', async () => {
   assert.equal((await (await waiting).json()).status, 'stopped')
 })
 
+test('reports show live status, null unknowns and a Unicode-safe bounded reply for the current turn', async () => {
+  const { dispatch, request, store, tick } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const path = 'tasks/' + id
+  const report = async () => (await request(path + '/report')).json()
+  assert.equal((await request('tasks/missing/report')).status, 404)
+  const queued = await report()
+  assert.equal(queued.status, 'queued')
+  assert.equal(queued.cwd, null)
+  assert.equal(queued.usage, null)
+  assert.equal(queued.finalReply, null)
+  assert.equal(queued.changedFiles, 0)
+  assert.ok(queued.durationMs >= 0)
+  tick()
+  assert.equal((await report()).status, 'running')
+  for (let i = 0; i < 11; i++) tick()
+  const text = '📋'.repeat(2000)
+  store.append({ taskId: id, type: 'task.reply', ts: new Date().toISOString(),
+    payload: { kind: 'reply', turnIndex: 1, id: 'last', text: text + 'extra' } })
+  const review = await report()
+  assert.equal(review.status, 'needs_review')
+  assert.equal(review.finalReply, text)
+  assert.equal(review.finalReplyLimit, 2000)
+  assert.equal(review.finalReplyTruncated, true)
+  assert.equal(review.changedFiles, 1)
+  await request(path + '/steer', { instruction: 'Next' })
+  tick()
+  await request(path + '/action', { action: 'stop' })
+  assert.equal((await report()).finalReply, null)
+})
+
 test('validation, stop, reject and slot and adapter switches', async () => {
   const { store, tick, request, dispatch } = setup()
   const review = store.overview().tasks.find(t => t.status === 'needs_review')!
@@ -204,7 +235,7 @@ test('SSE header wins over query, replay is exclusive, overflow and restarts sig
 test('token gate covers reads, writes and SSE before body validation; query is SSE-only', async () => {
   const token = randomUUID()
   const { app } = createApp(undefined, { RELAYDOCK_TOKEN: token })
-  for (const path of ['overview', 'logs', 'tasks', 'tasks/t_106', 'events/stream', 'unknown']) {
+  for (const path of ['overview', 'logs', 'tasks', 'tasks/t_106', 'tasks/t_106/wait', 'tasks/t_106/report', 'events/stream', 'unknown']) {
     const response = await app.request('/api/' + path)
     assert.equal(response.status, 401)
     assert.ok(!(await response.text()).includes(token))

@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { cliProviders, cumulativeDiffs, providers } from '@relaydock/protocol'
-import type { CliProvider, TaskCardState, TaskType } from '@relaydock/protocol'
+import type { CliProvider, TaskCardState, TaskReport, TaskType } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
 function git(cwd: string, ...args: string[]) {
@@ -41,9 +41,11 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
     return server.store
   }
   const detail = (id: string) => server.store.detail(id)!
-  const post = (path: string, data: unknown) => server.app.request('/api/' + path, {
-    method: 'POST', body: JSON.stringify(data), headers: { Authorization: 'Bearer ' + env.RELAYDOCK_TOKEN }
+  const request = (path: string, data?: unknown) => server.app.request('/api/' + path, {
+    method: data === undefined ? 'GET' : 'POST', body: JSON.stringify(data), headers: { Authorization: 'Bearer ' + env.RELAYDOCK_TOKEN }
   })
+  const post = (path: string, data: unknown) => request(path, data)
+  const get = (path: string) => request(path)
   async function dispatch(provider: CliProvider, prompt: string, taskType: TaskType = 'coding', cwd?: string) {
     const response = await post('tasks/dispatch', { provider, prompt, taskType, cwd })
     assert.equal(response.status, 201)
@@ -64,7 +66,7 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
     assert.fail('Timeout waiting for ' + id)
   }
   const resources = () => server.store.overview().resources
-  return { root, post, dispatch, action, detail, until, tick: () => server.tick(), restart, resources, secret: env.FIXTURE_API_KEY! }
+  return { root, post, get, dispatch, action, detail, until, tick: () => server.tick(), restart, resources, secret: env.FIXTURE_API_KEY! }
 }
 
 for (const provider of cliProviders) {
@@ -241,6 +243,64 @@ test('source and a remote job card survive CLI execution, restart and follow-up'
     assert.equal(task.jobCardPath, jobCardPath)
   }
   assert.equal(existsSync(jobCardPath), false)
+})
+
+test('CLI report matches the waited task, accumulated counters and net file changes across restarts', async t => {
+  const { root, post, get, restart } = await setup(t, ['opencode'], true)
+  const cwd = join(root, 'project')
+  await mkdir(cwd)
+  git(cwd, 'init', '-q')
+  await writeFile(join(cwd, 'sample.txt'), 'original\n')
+  const input = { provider: 'opencode', source: 'xiaolian', jobCardPath: '/remote/card.md', cwd }
+  const response = await post('tasks/dispatch', { ...input, taskType: 'coding', prompt: 'changed' })
+  assert.equal(response.status, 201)
+  const { id, createdAt }: TaskCardState = await response.json()
+  const path = 'tasks/' + id
+  const report = async (): Promise<TaskReport> => (await get(path + '/report')).json()
+  const wait = async () => {
+    const result = await (await get(path + '/wait?timeoutMs=5000')).json()
+    assert.equal(result.status, 'completed')
+    assert.equal(result.timedOut, false)
+    return result.updatedAt
+  }
+  const updatedAt = await wait()
+  const first = await report()
+  assert.deepEqual(first, {
+    ...input, id, model: 'fixture/model', status: 'completed', createdAt, updatedAt,
+    durationMs: Date.parse(updatedAt) - Date.parse(createdAt!), usage: { input_tokens: 30, output_tokens: 5 },
+    changedFiles: 1, finalReply: 'OK', finalReplyLimit: 2000, finalReplyTruncated: false
+  })
+  restart({ RELAYDOCK_OPENCODE: '0' })
+  assert.deepEqual(await report(), first)
+  restart()
+  assert.equal((await post(path + '/steer', { instruction: 'original' })).status, 200)
+  await wait()
+  const next = await report()
+  assert.equal(next.changedFiles, 0)
+  assert.equal(next.finalReply, 'Revised')
+  assert.deepEqual(next.usage, { input_tokens: 60, output_tokens: 10 })
+})
+
+test('reports preserve explicit zero, missing counters, CLI defaults and absent replies', async t => {
+  const { root, dispatch, get } = await setup(t, ['codex', 'opencode'])
+  async function run(provider: CliProvider, prompt: string): Promise<TaskReport> {
+    const id = await dispatch(provider, prompt)
+    const wait = await get('tasks/' + id + '/wait?timeoutMs=5000')
+    assert.equal((await wait.json()).timedOut, false)
+    return (await get('tasks/' + id + '/report')).json()
+  }
+  const partial = await run('codex', 'partial usage')
+  assert.deepEqual(partial.usage, { input_tokens: 0 })
+  assert.equal(partial.model, null)
+  assert.equal(partial.jobCardPath, null)
+  assert.equal(partial.source, 'unknown')
+  assert.equal(partial.cwd, join(root, partial.id))
+  assert.equal(partial.finalReply, 'OK')
+  assert.equal((await run('opencode', 'no usage')).usage, null)
+  const failed = await run('opencode', 'fail')
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.finalReply, null)
+  assert.equal(failed.usage, null)
 })
 
 test('invalid source or job card cannot create tasks, events or snapshots', async t => {

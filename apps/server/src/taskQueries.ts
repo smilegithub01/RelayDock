@@ -1,6 +1,28 @@
-import { isTerminalStatus } from '@relaydock/protocol'
-import type { TaskCardState, TaskWaitResult } from '@relaydock/protocol'
+import { cumulativeDiffs, isTerminalStatus, reportedTokens } from '@relaydock/protocol'
+import type { TaskCardState, TaskDetail, TaskReport, TaskWaitResult } from '@relaydock/protocol'
 import type { EventStore } from './store.js'
+
+const finalReplyLimit = 2000
+
+export function taskReport({ task, blocks, diffs }: TaskDetail, cwd: string | null): TaskReport {
+  const { id, provider, source, status, updatedAt, model, jobCardPath, createdAt, metrics } = task
+  const terminal = isTerminalStatus(status)
+  const end = terminal ? Date.parse(updatedAt) : Date.now()
+  const duration = createdAt ? end - Date.parse(createdAt) : NaN
+  const { input_tokens, output_tokens } = metrics
+  const reply = terminal && blocks?.findLast(block => block.kind === 'reply' && block.turnIndex === task.turn.index)
+  // Bound the allocation even for large replies. A code point takes at most two UTF-16 units.
+  const text = reply && reply.kind === 'reply' ? reply.text : ''
+  const excerpt = Array.from(text.slice(0, finalReplyLimit * 2 + 1))
+  return {
+    id, provider, model: model ?? null, source, jobCardPath: jobCardPath ?? null, cwd, status,
+    createdAt: createdAt ?? null, updatedAt, durationMs: duration >= 0 ? duration : null,
+    usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens },
+    changedFiles: cumulativeDiffs(diffs).length,
+    finalReply: excerpt.slice(0, finalReplyLimit).join('') || null,
+    finalReplyLimit, finalReplyTruncated: excerpt.length > finalReplyLimit
+  }
+}
 
 function summary({ id, status, updatedAt }: TaskCardState, timedOut: boolean): TaskWaitResult {
   return { id, status, updatedAt, timedOut }

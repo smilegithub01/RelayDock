@@ -16,7 +16,7 @@ import { redactor } from './redact.js'
 import { historyIndex, exists } from './history/index.js'
 import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
-import { waitForTask } from './taskQueries.js'
+import { taskReport, waitForTask } from './taskQueries.js'
 
 function invalid(message: string): never {
   throw new HTTPException(400, { message })
@@ -64,7 +64,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   const app = new Hono()
   const visibility = new Visibility(env.RELAYDOCK_DATA_DIR)
   const store = new EventStore(capacity, visibility)
-  const { registry, cliFor, configured, configure, tick, shutdown, track, flush } = createHub(env, store)
+  const { registry, cliFor, cwdFor, configured, configure, tick, shutdown, track, flush } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN
   const redact = redactor(env)
@@ -183,6 +183,11 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   }
 
   app.get('/api/tasks/:id', c => c.json(detail(c.req.param('id'))))
+  app.get('/api/tasks/:id/report', c => {
+    const snapshot = detail(c.req.param('id'))
+    const cwd = cwdFor(snapshot.task)
+    return c.json(taskReport(snapshot, cwd ? redact(cwd) : null))
+  })
   app.get('/api/tasks/:id/wait', async c => {
     const values = c.req.queries('timeoutMs') ?? ['30000']
     const timeout = values[0]!

@@ -94,7 +94,7 @@ export interface TaskCardState {
   stepLabel?: string;
   createdAt?: string;
   metrics: TokenMetrics;
-  cwdLabel?: string; // Display name only. Absolute workspace paths stay on the server.
+  cwdLabel?: string; // Only the task report exposes the full workspace path.
   recentLogs: string[]; // 仅保留最近 2 行摘要供卡片展示
   paused?: boolean;
   updatedAt: string;
@@ -102,6 +102,19 @@ export interface TaskCardState {
 
 export interface TaskWaitResult extends Pick<TaskCardState, 'id' | 'status' | 'updatedAt'> {
   timedOut: boolean
+}
+
+export interface TaskReport extends Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'updatedAt'> {
+  model: string | null
+  jobCardPath: string | null
+  cwd: string | null
+  createdAt: string | null
+  durationMs: number | null
+  usage: NonNullable<TaskTurn['usage']> | null
+  changedFiles: number
+  finalReply: string | null
+  finalReplyLimit: number
+  finalReplyTruncated: boolean
 }
 
 export function isTerminalStatus(status: TaskStatus) {

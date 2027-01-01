@@ -5,7 +5,7 @@ import { projectTurns, reportedTokens } from '@relaydock/protocol'
 import type { TaskDetail, TokenMetrics } from '@relaydock/protocol'
 import { setStatus } from './turns.js'
 
-// Private adapter state never goes into the event ring or an HTTP snapshot.
+// Keep checkpoints private. Only the workspace path is projected into task reports.
 export interface CliCheckpoint {
   cwd: string
   external?: boolean
