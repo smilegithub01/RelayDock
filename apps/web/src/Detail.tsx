@@ -12,6 +12,7 @@ import { EvidencePanel, HandoffConfirm, TurnWarning } from './TaskEvidence'
 import { Conversation } from './Conversation'
 import type { Delivery } from './Conversation'
 import { LogList } from './Logs'
+import { modelLabel } from './model'
 import { botKey, MetricSummary, ObservedTurns, ProviderIcon, providerNames, Status, elapsed, StepProgress, useCommand, warnAboutTurns } from './shared'
 
 const Chart = lazy(() => import('./Chart'))
@@ -73,7 +74,7 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
     <div className="task-heading">
       <h1 title={task.title}>{task.title}</h1>
       <div className="task-meta">
-        <small className="task-model">模型 · {task.model ?? '默认'}</small>
+        <small className="task-model">模型 · {modelLabel(task)}</small>
         <small className="task-source">来源 · {task.source}</small>
         <ObservedTurns task={task}/>
         {task.role && <small className="task-role">角色 · {task.role}</small>}

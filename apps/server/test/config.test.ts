@@ -21,6 +21,8 @@ test('env-only startup keeps existing defaults and never mutates the process env
   assert.equal(env.RELAYDOCK_PORT, '8787')
   assert.equal(env.RELAYDOCK_WEB_PORT, '4173')
   assert.equal(env.RELAYDOCK_CODEX, '1')
+  assert.equal(env.RELAYDOCK_CLAUDE, '0')
+  assert.equal(env.RELAYDOCK_CLAUDE_BIN, 'claude')
   assert.equal(env.RELAYDOCK_ANTIGRAVITY_BIN, 'agy')
   assert.equal(env.RELAYDOCK_OPENCODE_MODEL, 'fixture/model')
   assert.equal(env.RELAYDOCK_DATA_DIR, 'local')

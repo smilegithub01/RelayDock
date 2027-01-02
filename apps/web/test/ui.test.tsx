@@ -144,7 +144,9 @@ test('Dispatch restores only current per-provider choices and clears a selection
     select.value = value
     select.dispatchEvent(new window.Event('change', { bubbles: true }))
   })
-  assert.equal(model.options[0]?.text, '默认模型')
+  assert.equal(provider.value, 'claude')
+  assert.equal(provider.selectedOptions[0]?.text, 'Claude Code · Demo')
+  assert.equal(model.options[0]?.text, '默认（未指定）')
   await change(provider, 'opencode')
   assert.equal(model.value, 'vendor/large')
   await change(provider, 'codex')
@@ -176,7 +178,7 @@ test('cards and task headings show model and source, with job card paths in task
   await act(() => root.render(<MemoryRouter><Overview overview={overview}/></MemoryRouter>))
   for (const task of overview.tasks) {
     const card = container.querySelector('a[href="/tasks/' + task.id + '"] .task-model')
-    assert.equal(card?.textContent, '模型 · ' + (task.id === id ? model : '默认'))
+    assert.equal(card?.textContent, '模型 · ' + (task.id === id ? model : '默认（未指定）'))
     assert.equal(card?.nextElementSibling?.textContent, '来源 · ' + (task.id === id ? source : 'unknown'))
   }
   const detail = store.detail(id)!
@@ -456,7 +458,8 @@ test('CLI overview, filters and detail show only reported usage, including turns
   const workspace = await mkdtemp(join(tmpdir(), 'relaydock-ui-'))
   const { app, store, shutdown } = createApp(undefined, {
     PATH: fixtures + ':' + process.env.PATH, RELAYDOCK_WORKSPACE_ROOT: workspace,
-    RELAYDOCK_OPENCODE: '1', RELAYDOCK_OPENCODE_MODEL: 'fixture/model', RELAYDOCK_OPENCODE_DISCOVER_MODELS: '0'
+    RELAYDOCK_OPENCODE: '1', RELAYDOCK_OPENCODE_MODEL: 'fixture/model', RELAYDOCK_OPENCODE_DISCOVER_MODELS: '0',
+    FIXTURE_REPORTED_MODEL: 'fixture/actual'
   })
   t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
   const container = document.getElementById('root')!
@@ -492,7 +495,12 @@ test('CLI overview, filters and detail show only reported usage, including turns
     })).status, 200)
     await render()
   }
+  assert.equal(container.querySelector('[aria-label="Dispatch model"] option')?.textContent, '默认 · fixture/model')
+  assert.equal(container.querySelector('.task-card .task-model')?.textContent, '模型 · fixture/actual')
+  assert.equal(container.querySelector('.detail-heading .task-model')?.textContent, '模型 · fixture/actual')
+  assert.match(container.querySelector('.quota-method-strip')!.textContent, /输入占比 暂不可用/)
   await steer('revision')
+  assert.match(container.querySelector('.quota-method-strip')!.textContent, /输入占比 85.7%.*输入含重复上下文重读/)
   assert.match(container.querySelector('.kpis')!.textContent, /35 tokens.*30 in.*5 out/)
   assert.match(container.querySelector('.quota')!.textContent, /35 tokens/)
   assert.match(container.querySelector('.quota-grid')!.textContent, /35 tokens reported/)

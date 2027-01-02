@@ -6,7 +6,7 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
-import { actions, cliProviders, availableActions, isEventCursor, providers, roles, statuses, taskTypes } from '@relaydock/protocol'
+import { actions, historyProviders, availableActions, isEventCursor, providers, roles, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, HubSettings, TaskCardState, TaskRole, VisibilityInput } from '@relaydock/protocol'
 import { FollowUpUnavailable } from './CliAdapter.js'
 import { applyRoleTemplate } from './roleTemplates.js'
@@ -139,7 +139,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   if (history) {
     app.get('/api/history', async c => {
       const { provider, offset = '0', limit = '15', q = '', hidden = '0' } = c.req.query()
-      if (provider !== undefined && !choice(cliProviders, provider)) invalid('Invalid history source')
+      if (provider !== undefined && !choice(historyProviders, provider)) invalid('Invalid history source')
       if (![offset, limit].every(n => /^\d{1,8}$/.test(n)) || Number(limit) < 1 || Number(limit) > 50)
         invalid('Invalid page')
       if (!['0', '1'].includes(hidden)) invalid('Invalid visibility')

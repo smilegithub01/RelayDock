@@ -33,7 +33,7 @@ if (resume && prompt === 'expired') {
 } else {
   writeFileSync('sample.txt', prompt + '\n')
   use('completed')
-  const finish = (id, reason, input, output) => emit('step_finish', { id, reason,
+  const finish = (id, reason, input, output) => emit('step_finish', { id, reason, model: process.env.FIXTURE_REPORTED_MODEL,
     ...(prompt === 'no usage' ? {} : { tokens: { input, output, reasoning: 2, cache: { read: 4, write: 2 } } })
   })
   finish('a', 'tool-calls', 13, 2)

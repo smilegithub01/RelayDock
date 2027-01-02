@@ -1,4 +1,4 @@
-import type { CliProvider, ConversationBlock, TaskDetail, TaskTurn, ToolCallRecord } from '@relaydock/protocol'
+import type { HistoryProvider, ConversationBlock, TaskDetail, TaskTurn, ToolCallRecord } from '@relaydock/protocol'
 import { isObject, preview } from '../cliProcess.js'
 
 export function object(value: unknown) {
@@ -33,7 +33,7 @@ export class Transcript {
   blocks: ConversationBlock[] = []
   tools: ToolCallRecord[] = []
   private calls = new Map<string, ToolCallRecord>()
-  constructor(readonly provider: CliProvider, private mask: (text: string) => string) {}
+  constructor(readonly provider: HistoryProvider, private mask: (text: string) => string) {}
 
   get turn() { return this.turns.at(-1) }
 

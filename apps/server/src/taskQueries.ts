@@ -26,7 +26,8 @@ function taskSummary(task: TaskCardState, cwd: string | null) {
   const { input_tokens, output_tokens } = metrics
   return {
     id, parentTaskId, provider, routedFrom: task.routedFrom ?? null, source, status, observedTurns,
-    model: model ?? null, jobCardPath: jobCardPath ?? null, cwd,
+    model: model ?? null, ...(task.actualModel && { actualModel: task.actualModel }),
+    jobCardPath: jobCardPath ?? null, cwd,
     usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens },
     role: task.role ?? null
   }
@@ -103,7 +104,7 @@ function searchValues(detail: TaskDetail): SearchValue[] {
     { field: 'reply', value: lastReply(detail) },
     { field: 'filePath', value: detail.diffs.map(diff => diff.filePath).join('\n') },
     { field: 'executor', value: task.executor },
-    { field: 'model', value: task.model ?? '' },
+    { field: 'model', value: [...new Set([task.actualModel, task.model].filter(Boolean))].join(' ') },
     { field: 'source', value: task.source },
     { field: 'status', value: task.status }
   ]

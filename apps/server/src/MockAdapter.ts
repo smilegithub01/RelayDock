@@ -44,7 +44,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   seed() {
     // Long-running background jobs keep the dashboard useful while shorter dispatches run.
     const seeds = [
-      ['Refactor auth middleware', 'claude_code', 'coding', 3, 'src/auth/session.ts'],
+      ['Refactor auth middleware', 'claude', 'coding', 3, 'src/auth/session.ts'],
       ['Generate API reference', 'codex', 'streaming_doc', 2, 'docs/api.md'],
       ['Build production bundle', 'opencode', 'building', 3, 'vite.config.ts'],
       ['Review payment flow', 'antigravity', 'review', 4, 'src/billing/checkout.ts'],

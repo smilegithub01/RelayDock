@@ -18,7 +18,7 @@ if (serveWeb) {
   app.get('*', serveStatic({ root }))
   app.get('*', async (c, next) => c.req.header('Accept')?.includes('text/html') ? index(c, next) : c.notFound())
 }
-const names = { codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
+const names = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
 const { mode, enabled } = store.overview().resources
 if (mode === 'demo') console.info('Demo mode · all providers use MockAdapter')
 else for (const provider of cliProviders) {

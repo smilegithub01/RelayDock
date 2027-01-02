@@ -6,9 +6,10 @@ import type { CliDriver, CliUpdate } from './cliProcess.js'
 function read(event: Record<string, unknown>): CliUpdate | undefined {
   if (event.type === 'thread.started' && typeof event.thread_id === 'string')
     return { session: event.thread_id, model: event.model }
+  if (event.type === 'turn.started') return { model: event.model }
   if (event.type === 'turn.completed') {
     const usage = isObject(event.usage) ? event.usage : {}
-    return { completed: true, usage: { input: usage.input_tokens, output: usage.output_tokens } }
+    return { completed: true, model: event.model, usage: { input: usage.input_tokens, output: usage.output_tokens } }
   }
   if (event.type === 'error' || event.type === 'turn.failed') {
     return {
@@ -19,7 +20,7 @@ function read(event: Record<string, unknown>): CliUpdate | undefined {
   const item = event.item
   if (!isObject(item) || (event.type !== 'item.started' && event.type !== 'item.completed')) return
   if (event.type === 'item.completed') {
-    if (item.type === 'agent_message' && typeof item.text === 'string') return { log: item.text }
+    if (item.type === 'agent_message' && typeof item.text === 'string') return { log: item.text, model: item.model ?? event.model }
     if (item.type === 'error' && typeof item.message === 'string') return { diagnostic: item.message }
   }
   if (item.type !== 'command_execution' || typeof item.id !== 'string') return

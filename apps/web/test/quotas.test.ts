@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { aggregateDailyUsage, rankedQuotaTasks, tasksInWindow, unreportedTaskCount } from '../src/quotas.js'
+import { aggregateDailyUsage, compositionBuckets, inputShare, rankedQuotaTasks, tasksInWindow, unreportedTaskCount } from '../src/quotas.js'
 import type { QuotaTask } from '../src/quotas.js'
 
 const now = '2027-01-10T12:00:00'
@@ -57,4 +57,25 @@ test('Quotas rendering layer never reads task titles', async () => {
   const source = await readFile(new URL('../src/Quotas.tsx', import.meta.url), 'utf8')
   assert.doesNotMatch(source, /task\.title/)
   assert.doesNotMatch(source, /firstPrompt|prompt|对话摘要/)
+})
+
+test('input share weights complete token pairs by volume within the selected dates and executor', () => {
+  const rows = [
+    task('a', now, 'claude', 30, 5), task('b', now, 'claude', 0, 5),
+    task('other', now, 'codex', 5, 5), task('expired', '2026-12-01', 'claude', 100, 1),
+    task('unknown', now, 'claude'), task('missing', now, 'claude', 40),
+    task('invalid', now, 'claude', -1, 50), task('undated', undefined, 'claude', 100, 1)
+  ]
+  assert.deepEqual(inputShare(rows, 7, now, 'claude'), { input: 30, output: 10, ratio: 0.75 })
+  assert.equal(inputShare(rows, 7, now, 'all')?.ratio, 0.7)
+  assert.equal(inputShare([], 7, now, 'all'), undefined)
+  assert.equal(inputShare([task('none', now, 'claude', 0, 0)], 7, now, 'all'), undefined)
+  assert.equal(inputShare([task('partial', now, 'claude', undefined, 4)], 7, now, 'all'), undefined)
+  assert.equal(inputShare([task('zero', now, 'claude', 0, 4)], 7, now, 'all')?.ratio, 0)
+  assert.equal(inputShare([task('full', now, 'claude', 4, 0)], 7, now, 'all')?.ratio, 1)
+})
+
+test('quota model buckets prefer actual model IDs and label legacy tasks without a model', () => {
+  const rows = [{ ...task('a', now, 'claude', 4, 1), actualModel: 'fixture-reported' }, task('no-model', now, 'codex', 1, 1)]
+  assert.deepEqual(compositionBuckets(rows, 7, now, 'all', 'model').map(row => row.label), ['fixture-reported', '默认（未指定）'])
 })

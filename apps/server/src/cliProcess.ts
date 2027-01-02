@@ -23,7 +23,7 @@ export interface CliDriver {
   turn(prompt: string, session?: string, model?: string): {
     args: string[]
     stdin?: string
-    read(event: Record<string, unknown>): CliUpdate | undefined
+    read(event: Record<string, unknown>): CliUpdate | CliUpdate[] | undefined
   }
 }
 
@@ -124,13 +124,13 @@ export class CliProcess {
       failure = reason
       return true
     }
-    lines.on('line', (line: string) => {
-      const event = parseEvent(line)
-      if (!event || failure) return
-      const update = read(event)
-      if (!update) return
+    const receive = (update: CliUpdate) => {
       if (update.diagnostic) {
-        if (stopOnLimit(update.diagnostic)) return
+        if (stopOnLimit(update.diagnostic)) {
+          // A failed final result can still report usage from earlier requests.
+          if (update.usage && !completed) onUpdate(update)
+          return
+        }
         diagnostics = (diagnostics + '\n' + update.diagnostic).slice(-4096)
       }
       if (update.failure) failure = update.failure
@@ -138,6 +138,17 @@ export class CliProcess {
       if (completed && update.completed) return
       if (update.completed !== undefined) completed = update.completed
       onUpdate(update)
+    }
+    lines.on('line', (line: string) => {
+      const event = parseEvent(line)
+      if (!event || failure) return
+      const updates = read(event)
+      if (!updates) return
+      if (!Array.isArray(updates)) return receive(updates)
+      for (const update of updates) {
+        if (failure) break
+        receive(update)
+      }
     })
     child.stderr.setEncoding('utf8').on('data', (text: string) => {
       const combined = diagnostics + text

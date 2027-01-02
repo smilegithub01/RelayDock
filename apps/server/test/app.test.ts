@@ -321,7 +321,7 @@ test('executor health tracks task activity across ring eviction, including stall
   store.visibilityChanged([id])
   const stale = await health()
   assert.deepEqual(stale.filter(row => row.runningTasks === 1 && row.suspectedStuckTasks === 1)
-    .map(row => row.provider), ['claude_code', 'opencode', 'codex'])
+    .map(row => row.provider), ['claude', 'opencode', 'codex'])
   assert.deepEqual(stale.find(row => row.provider === 'codex'), {
     provider: 'codex', enabled: true, runningTasks: 1, queuedTasks: 0, suspectedStuckTasks: 1,
     lastEventAt: start, lastTerminal: { status: 'completed', at: start }, quota: null
