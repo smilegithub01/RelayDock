@@ -78,6 +78,15 @@ export function reportedTokens(metrics: TokenMetrics) {
   return (metrics.input_tokens ?? 0) + (metrics.output_tokens ?? 0)
 }
 
+export interface TaskWorktree {
+  path: string
+  branch: string
+  baseRef: string | null
+  cleanup: 'unchecked' | 'clean' | 'dirty' | 'removed'
+  // Last merge-tree result for committed tips only. Never a safety verdict.
+  mergeTree: boolean | null
+}
+
 export interface TaskCardState {
   observedTurns: number
   suspectedStuck: boolean
@@ -105,7 +114,8 @@ export interface TaskCardState {
   stepLabel?: string;
   createdAt?: string;
   metrics: TokenMetrics;
-  cwdLabel?: string; // Only the report and handoff brief expose the full workspace path.
+  cwdLabel?: string;
+  worktree?: TaskWorktree
   recentLogs: string[]; // 仅保留最近 2 行摘要供卡片展示
   paused?: boolean;
   updatedAt: string;
@@ -177,12 +187,12 @@ export interface TaskEvidence {
 }
 
 export interface TaskCheck {
-  id: 'terminal' | 'reply_present' | 'usage_reported' | 'no_tool_errors' | 'diff_captured' | 'not_interrupted' | 'not_stuck'
+  id: 'terminal' | 'reply_present' | 'usage_reported' | 'no_tool_errors' | 'diff_captured' | 'not_interrupted' | 'not_stuck' | 'merge_tree'
   label: string
   passed: boolean | null
 }
 
-export interface TaskReport extends TaskSummary, Pick<TaskCardState, 'updatedAt' | 'interrupted' | 'suspectedStuck'> {
+export interface TaskReport extends TaskSummary, Pick<TaskCardState, 'worktree' | 'updatedAt' | 'interrupted' | 'suspectedStuck'> {
   handoffSuggested: boolean
   createdAt: string | null
   durationMs: number | null
@@ -312,7 +322,9 @@ export interface DispatchInput {
   prompt: string
   taskType: TaskType
   cwd?: string
+  worktree?: boolean
 }
+export type WorktreeInput = { action: 'check' } | { action: 'cleanup'; confirm: true }
 export interface HandoffInput {
   provider?: AgentProvider
   fallbackProvider?: AgentProvider

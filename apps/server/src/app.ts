@@ -6,8 +6,10 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
-import { actions, historyProviders, availableActions, isEventCursor, providers, roles, statuses, taskTypes } from '@relaydock/protocol'
+import { actions, isTerminalStatus, historyProviders, availableActions, isEventCursor, providers, roles, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, HubSettings, TaskCardState, TaskRole, VisibilityInput } from '@relaydock/protocol'
+import { planWorktree, WorktreeError } from './gitWorktree.js'
+import { childEnvironment } from './cliWorkspace.js'
 import { FollowUpUnavailable } from './CliAdapter.js'
 import { applyRoleTemplate } from './roleTemplates.js'
 import { createHub } from './hub.js'
@@ -96,6 +98,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   app.use('/api/*', bodyLimit({ maxSize: 16384 }))
   app.onError((err, c) => {
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status)
+    if (err instanceof WorktreeError) return c.json({ error: err.message }, err.status)
     if (err instanceof FollowUpUnavailable) return c.json({ error: err.message }, 409)
     return c.json({ error: 'Internal error' }, 500)
   })
@@ -115,6 +118,14 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     flush()
     const { task } = detail(result?.id ?? id)
     return result?.deduplicated ? c.json({ ...task, deduplicated: true }) : c.json(task, kind === 'steer' ? 200 : 201)
+  }
+
+  // A handoff or another task can share a checkout. Reserve it across the
+  // asynchronous checks so no new executor can start there during removal.
+  const reserved = new Set<string>()
+  function assertWorkspaceAvailable(cwd?: string) {
+    if (cwd && Array.from(reserved).some(path => cwd === path || cwd.startsWith(path + '/')))
+      throw new WorktreeError('Worktree operation in progress')
   }
 
   const history = token ? historyIndex(env, visibility) : undefined
@@ -166,9 +177,11 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
         const cwd = workspaceMissing ? input.cwd : doc.directory
         if (typeof cwd !== 'string' || !await exists(cwd))
           throw new HTTPException(409, { message: 'Workspace missing. Choose an existing absolute directory.' })
+        const directory = await realpath(cwd)
+        assertWorkspaceAvailable(directory)
         const detail = doc.detail(id)
         if (cli.defaultModel) detail.task.model = cli.defaultModel
-        cli.restore(detail, { cwd, session: doc.session })
+        cli.restore(detail, { cwd: directory, session: doc.session })
         store.restore(detail)
         await cli.steer(id, { instruction })
       })
@@ -255,7 +268,9 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       if (!target || !adapter) throw new HTTPException(409, {
         message: fallbackProvider ? 'Provider and fallbackProvider are disabled' : 'Provider is disabled'
       })
+      if (parent.task.worktree?.cleanup === 'removed') throw new WorktreeError('Worktree removed')
       const directory = await workingDirectory(cwdFor(parent.task))
+      assertWorkspaceAvailable(directory)
       const brief = taskBrief(parent, workspace(parent.task))
       await adapter.dispatch({
         provider: target,
@@ -280,7 +295,8 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   })
   app.post('/api/tasks/dispatch', async c => {
     const input = await body(c)
-    const { provider, fallbackProvider, taskType, prompt, cwd, model, jobCardPath, parentTaskId, role } = input
+    const { provider, fallbackProvider, taskType, prompt, cwd, model, jobCardPath, parentTaskId, role, worktree } = input
+    if (worktree !== undefined && typeof worktree !== 'boolean') invalid('worktree must be a boolean')
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
     const taskRole = roleValue(role)
     if (fallbackProvider !== undefined && (!choice(providers, fallbackProvider) || fallbackProvider === provider))
@@ -294,6 +310,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
         !isAbsolute(jobCardPath) || /\p{Cc}/u.test(jobCardPath) || redact(jobCardPath) !== jobCardPath))
       invalid('jobCardPath must be an absolute path of at most 4096 characters')
     return once(c, input.idempotencyKey, 'dispatch', async taskId => {
+      if (worktree && cwd === undefined) invalid('worktree requires cwd')
       const directory = await workingDirectory(cwd)
       const { enabled } = store.overview().resources
       const target = enabled[provider] ? provider : fallbackProvider
@@ -310,12 +327,37 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
         text = command(prompt, token)
       }
       if (taskRole) text = applyRoleTemplate(text, taskRole)
+      assertWorkspaceAvailable(directory)
+      const tree = worktree ? await planWorktree(directory!, taskId, childEnvironment(env), redact) : undefined
       await adapter.dispatch({
         provider: target, routedFrom: target === provider ? undefined : provider,
         taskType, model: selected, prompt: text, taskId, parentTaskId, cwd: directory, source, jobCardPath,
-        role: taskRole ?? null
+        role: taskRole ?? null, worktree: tree
       })
     })
+  })
+  app.post('/api/tasks/:id/worktree', async c => {
+    const { action, confirm } = await body(c)
+    if (action !== 'check' && action !== 'cleanup') invalid('Unknown worktree action')
+    if (action === 'cleanup' && confirm !== true) invalid('Confirm worktree cleanup')
+    const { task } = detail(c.req.param('id'))
+    const tree = task.worktree
+    if (!tree || tree.cleanup === 'removed' || !isTerminalStatus(task.status) || task.pending.length ||
+        (action === 'cleanup' && (task.status !== 'completed' || tree.cleanup !== 'clean')))
+      throw new WorktreeError('Worktree action unavailable. Check the completed worktree first.')
+    assertWorkspaceAvailable(tree.path)
+    if (action === 'cleanup' && store.tasks().some(other => {
+      if (other.id === task.id || ['completed', 'failed', 'stopped'].includes(other.status)) return false
+      const cwd = cwdFor(other)
+      return cwd === tree.path || cwd?.startsWith(tree.path + '/')
+    })) throw new WorktreeError('Another task is using this worktree')
+    reserved.add(tree.path)
+    try {
+      await executor(task.id).worktree(task.id, action === 'check' ? { action } : { action, confirm: true })
+      return c.json(detail(task.id).task)
+    } finally {
+      reserved.delete(tree.path)
+    }
   })
   app.post('/api/tasks/:id/action', async c => {
     const { action } = await body(c)
@@ -323,6 +365,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     const { task } = detail(c.req.param('id'))
     if (!availableActions(task).includes(action))
       throw new HTTPException(409, { message: 'Action unavailable in this state' })
+    assertWorkspaceAvailable(task.worktree?.path ?? cwdFor(task))
     await executor(task.id)[action](task.id)
     flush()
     return c.json(detail(task.id).task)
@@ -332,6 +375,8 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return once(c, input.idempotencyKey, 'steer', async id => {
       const { instruction, cancel } = input
       const { task } = detail(id)
+      assertWorkspaceAvailable(task.worktree?.path ?? cwdFor(task))
+      if (task.worktree?.cleanup === 'removed') throw new WorktreeError('Worktree removed')
       const adapter = executor(task.id)
       if (cancel !== undefined) {
         if (instruction !== undefined || !Array.isArray(cancel) || !cancel.length ||

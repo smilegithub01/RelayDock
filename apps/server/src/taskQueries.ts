@@ -173,6 +173,7 @@ export function taskReport(detail: TaskDetail, cwd: string | null): TaskReport {
   const text = reply && reply.kind === 'reply' ? reply.text : ''
   const result = excerpt(text, finalReplyLimit)
   return {
+    ...(task.worktree && { worktree: task.worktree }),
     ...metadata, handoffSuggested: handoffSuggested(task), suspectedStuck: task.suspectedStuck, interrupted: task.interrupted,
     createdAt: createdAt ?? null, updatedAt, durationMs: duration >= 0 ? duration : null,
     changedFiles: evidence.totals.files,
@@ -185,7 +186,10 @@ export function taskReport(detail: TaskDetail, cwd: string | null): TaskReport {
       { id: 'no_tool_errors', label: '无工具错误', passed: evidence.tools.total ? evidence.tools.error === 0 : null },
       { id: 'diff_captured', label: '已捕获净变更', passed: cwd ? evidence.totals.files > 0 : null },
       { id: 'not_interrupted', label: '未被服务中断', passed: !task.interrupted },
-      { id: 'not_stuck', label: '未检测到卡住', passed: isRunningTask(task) ? !task.suspectedStuck : null }
+      { id: 'not_stuck', label: '未检测到卡住', passed: isRunningTask(task) ? !task.suspectedStuck : null },
+      ...(task.worktree ? [{
+        id: 'merge_tree' as const, label: '未发现文本冲突', passed: terminal ? task.worktree.mergeTree : null
+      }] : [])
     ]
   }
 }

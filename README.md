@@ -54,7 +54,7 @@ The buttons keep your provider and model, set the task type and clear any role i
 
 | When you want to… | In RelayDock |
 | --- | --- |
-| Run tasks side by side | Choose an executor and [model](#model-selection) in Dispatch. Each CLI task starts in its own Git workspace by default. The [API](#dispatch-api) also accepts an existing directory. |
+| Run tasks side by side | Choose an executor and [model](#model-selection) in Dispatch. Each CLI task starts in its own Git workspace by default. Select [独立 Worktree](#linked-git-worktrees) to start from an existing repository. |
 | Follow a long job | Watch replies and tool calls stream in. Queue a follow-up in the same session or [resume local history](#local-history). |
 | Review changes | Open the inbox for reviews, failures and stalls. Inspect a turn's patch or the cumulative diff and download individual patch files. |
 | Find past work | Press **Ctrl/⌘ + K** to [search](#global-task-search) titles, replies, paths and metadata. Restore archived tasks in Settings. |
@@ -259,9 +259,9 @@ Send a JSON body to `POST /api/tasks/dispatch`. Omit `cwd` to create an isolated
 }
 ```
 
-The server resolves symlinks and checks that `cwd` is a string pointing to an existing directory. Invalid values, including relative paths, missing paths, and files, return HTTP 400 without creating a task. Demo mode applies the same validation and then ignores the directory.
+The server resolves symlinks and checks that `cwd` is a string pointing to an existing directory. Invalid values, including relative paths, missing paths, and files, return HTTP 400 without creating a task. For ordinary dispatches Demo mode validates the directory and then ignores it.
 
-RelayDock uses the supplied directory without running `git init` or deleting it. Follow-ups reuse the resolved path across server restarts. If the directory disappears, the task reports `workspace_missing`.
+With `worktree` omitted or false, RelayDock uses the supplied directory without running `git init` or deleting it. Follow-ups reuse the resolved path across server restarts. If the directory disappears, the task reports `workspace_missing`.
 
 To allow a second provider at dispatch, send a distinct `fallbackProvider`.
 
@@ -282,6 +282,29 @@ An unknown fallback or one equal to the primary returns HTTP 400. A disabled pri
 In a Git working tree, `GET /api/tasks/:id` returns `diffs` with file paths relative to `cwd` and line counts for additions and deletions. RelayDock captures the working files before the first turn and keeps its own Git index and objects under `RELAYDOCK_DATA_DIR/snapshots`. Outside a Git working tree, `diffs` stays empty.
 
 **The CLI edits files in place.** Path validation helps prevent mistakes. It provides no sandbox. Anyone with the server token can already use prompts to run commands with the server account's permissions. Keep the data directory private and outside the project because snapshots can contain file contents.
+
+### Linked Git worktrees
+
+Turn on **独立 Worktree** in Dispatch and enter the repository’s absolute path on the server. The equivalent request to `POST /api/tasks/dispatch` is
+
+```json
+{
+  "provider": "codex",
+  "taskType": "coding",
+  "prompt": "Update the parser tests on a separate branch.",
+  "cwd": "/srv/projects/example",
+  "worktree": true
+}
+```
+
+The option defaults to false. A non-boolean value, missing directory, non-Git directory or repository without a commit returns HTTP 400. Creation failure returns 409. Neither case starts a task in the source directory. Demo validates the Git directory, simulates the lifecycle and leaves the repository untouched.
+
+Each CLI task starts at the root of a linked checkout of the source `HEAD`, on `relaydock/<short-task-id>`. The path is `<git-common-dir>/relaydock-<short-task-id>` so the source working tree and index stay untouched. Local edits, ignored files and untracked files are not copied. Follow-ups reuse this checkout. Git objects and refs are shared, and the CLI still has the server account’s permissions. RelayDock retries Git lock contention up to three times after 200, 400 and 800 ms.
+
+The card, detail and report expose `worktree.path`, `branch`, `baseRef`, `cleanup` and `mergeTree`. Treat these responses and the event feed as private. Older tasks omit `worktree`. Cleanup states are `unchecked`, `clean`, `dirty` and `removed`. RelayDock keeps the checkout when the task ends. Before merging, review the latest result and run the project’s tests.
+
+- **重新检查** sends `{"action":"check"}` to `POST /api/tasks/:id/worktree`. Use this after changes to either branch. The report records the last check. On a clean checkout, `git merge-tree --write-tree` compares the latest tip of the original branch with the task commit. The `merge_tree` check and `worktree.mergeTree` are `true` for no detected text conflicts, `false` for conflicts, or `null` when unverified, including dirty files, detached source HEAD, an unavailable target or unsupported Git. A passing check provides no guarantee of a safe merge.
+- **清理工作树 → 确认清理** sends `{"action":"cleanup","confirm":true}` to the same endpoint. Only a completed, clean task qualifies. RelayDock checks the path, branch and `git status --porcelain` again, including staged, untracked and ignored files. Handle any remaining files at the displayed path, then recheck. Missing confirmation returns 400. A blocked cleanup returns 409. Removal uses Git without force, keeps the branch and commits, and ends follow-ups in that directory.
 
 ### Global task search
 
@@ -374,6 +397,7 @@ RelayDock derives evidence and checks from the stored task snapshot without runn
 | `diff_captured` | The net diff contains at least one file. | No recorded `cwd` |
 | `not_interrupted` | No server interruption is recorded. | Never |
 | `not_stuck` | The activity monitor has no stall warning. | Paused or outside `running`, `streaming` and `building` |
+| `merge_tree` (linked worktrees only) | Git found no text conflicts between the checked commits. | Pending, dirty or unverified checkout |
 
 ### Handoff brief
 

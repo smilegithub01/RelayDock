@@ -107,7 +107,7 @@ export function Steer({ detail, archive, deliver, ref }: {
       </label> : <>将在原目录续聊 · {archive.directory}</>}
     </div>}
     {task.sessionIssue && <div className="session-warning" role="alert">
-      <b>{task.sessionIssue === 'expired' ? 'Session expired' : 'Workspace missing'}</b>
+      <b>{task.worktree?.cleanup === 'removed' ? '工作树已清理，分支仍保留' : task.sessionIssue === 'expired' ? 'Session expired' : 'Workspace missing'}</b>
       <p>Start fresh with the goal, last result and your draft.</p>
     </div>}
     {task.pending.length > 0 && <div className="pending-turn">

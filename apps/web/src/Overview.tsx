@@ -11,6 +11,7 @@ import { Cleanup, ListItem, VisibilityControls } from './Visibility'
 import { HistoryList } from './History'
 import { Outgoing } from './Conversation'
 import { ApprovalCard } from './ApprovalCard'
+import { WorktreeSummary } from './Worktree'
 import { Bot } from './Bot'
 import { InstallPrompt } from './InstallPrompt'
 import { botKey, canControl, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, roleNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
@@ -110,6 +111,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
       {review ? <div className="row card-footer">{stats}</div> :
         <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>}
       <Bot state={botKey(task)}/>
+      {task.worktree && <WorktreeSummary tree={task.worktree}/>}
     </Link>
     {task.parentTaskId && <Link className="parent-link" to={'/tasks/' + task.parentTaskId}
       title={'续自 ' + task.parentTaskId} aria-label={'续自 ' + task.parentTaskId}>
@@ -220,6 +222,8 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   const preferred = mention ?? selected
   const provider = preferred && choices.includes(preferred) ? preferred : choices[0]
   const { model, models, defaultModel, select, loading, restoring } = useDispatchModel(provider)
+  const [worktree, setWorktree] = useState(false)
+  const [cwd, setCwd] = useState('')
   const [taskType, setTaskType] = useState<TaskType>('coding')
   const [role, setRole] = useState<TaskRole | undefined>()
   const { run, busy, message } = useCommand()
@@ -235,7 +239,10 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
       setSending(text)
       setError('')
       try {
-        const task = await commands.dispatch({ provider, taskType, prompt: text, model: model || undefined, role })
+        const task = await commands.dispatch({
+          provider, taskType, prompt: text, model: model || undefined, role,
+          ...(worktree && { worktree, cwd: cwd.trim() })
+        })
         void navigate('/tasks/' + task.id)
       } catch (error) {
         setError(error instanceof Error ? error.message : 'Dispatch failed')
@@ -279,10 +286,21 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
         <Select label="Dispatch model" value={model} options={['', ...models]} onChange={select}>
           {id => id || (loading ? '加载模型…' : defaultModel ? '默认 · ' + defaultModel : unspecifiedModel)}
         </Select>
-        <button className="primary ml-auto" disabled={busy || restoring || !prompt.trim()}>
+        <label className="row gap-2 switch worktree-switch">
+          <input type="checkbox" role="switch" checked={worktree} disabled={busy}
+            onChange={event => { setSending(''); setWorktree(event.target.checked) }}/>
+          独立 Worktree
+        </label>
+        <button className="primary ml-auto" disabled={busy || restoring || !prompt.trim() || (worktree && !cwd.trim())}>
           Dispatch <kbd>↵</kbd><ArrowUp size={15}/>
         </button>
       </div>
+      {worktree && <label className="worktree-cwd">
+        <span>服务器仓库绝对路径</span>
+        <input className="field" value={cwd} onChange={event => { setSending(''); setCwd(event.target.value) }}
+          required placeholder="/path/to/repo" disabled={busy} autoComplete="off" spellCheck={false}/>
+        <small>{resources.mode === 'demo' ? 'Demo 仅模拟工作树' : '从 HEAD 新建分支，不复制未提交的改动'}</small>
+      </label>}
       {message && <span className="feedback" role="status">{message}</span>}
     </form>
   </div>

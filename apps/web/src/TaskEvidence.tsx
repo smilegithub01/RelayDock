@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { TaskWorktree } from '@relaydock/protocol'
 import { ClipboardCheck, TriangleAlert } from 'lucide-react'
 import { api } from './feed'
 
@@ -32,7 +33,7 @@ function Lines({ additions, deletions }: { additions: number; deletions: number 
   </span>
 }
 
-export function EvidencePanel({ id }: { id: string }) {
+export function EvidencePanel({ id, worktree }: { id: string; worktree?: TaskWorktree }) {
   return <section className="evidence" aria-label="验收证据">
     <h2 className="row gap-2"><ClipboardCheck size={16}/>验收证据</h2>
     <Snapshot id={id} name="验收证据" load={api.report}>{({ checks, evidence }) => {
@@ -40,11 +41,15 @@ export function EvidencePanel({ id }: { id: string }) {
       const preview = files.slice(0, 3)
       return <>
         <ul className="checks">
-          {checks.map(({ id, label, passed }) => <li key={id}>
-            {passed === null ? <span className="muted" aria-label="不适用或未知">—</span> :
-              passed ? <span className="added" aria-label="通过">✓</span> : <span className="removed" aria-label="未通过">✗</span>}
-            {label}
-          </li>)}
+          {checks.map(check => {
+            // A manual recheck updates the card over SSE without replacing the turn.
+            const passed = check.id === 'merge_tree' && worktree ? worktree.mergeTree : check.passed
+            return <li key={check.id}>
+              {passed === null ? <span className="muted" aria-label="不适用或未知">—</span> :
+                passed ? <span className="added" aria-label="通过">✓</span> : <span className="removed" aria-label="未通过">✗</span>}
+              {check.label}
+            </li>
+          })}
         </ul>
         <small>— 表示不适用或未知</small>
         <div className="evidence-files">

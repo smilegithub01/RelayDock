@@ -1,7 +1,7 @@
 import { eventNames, isEventCursor, logLimit, updateDetail } from '@relaydock/protocol'
 import type {
   ActionInput, AgentEvent, AgentProvider, DispatchInput, EventPage, ExecutorHealth, HandoffInput, HubSettings, LogSnapshot, ModelCatalog, Overview,
-  SteerInput, TaskBrief, TaskCommandResult, TaskCardState, TaskDetail, TaskReport, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult, SearchResponse
+  SteerInput, TaskBrief, TaskCommandResult, TaskCardState, TaskDetail, TaskReport, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult, SearchResponse, WorktreeInput
 } from '@relaydock/protocol'
 
 export class ApiError extends Error {
@@ -41,7 +41,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json()
 }
 
-function post<T>(path: string, data: DispatchInput | ActionInput | HandoffInput | SteerInput | HubSettings | ResumeInput | VisibilityInput) {
+function post<T>(path: string, data: DispatchInput | ActionInput | HandoffInput | SteerInput | HubSettings | ResumeInput | VisibilityInput | WorktreeInput) {
   return request<T>(path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
   })
@@ -84,6 +84,7 @@ export const api = {
   history: (params: URLSearchParams, signal: AbortSignal) => request<HistoryPage>('history?' + params, { signal }),
   search: (query: string, signal: AbortSignal) => request<SearchResponse>('search?q=' + encodeURIComponent(query) + '&limit=20', { signal }),
   transcript: (id: string, signal: AbortSignal) => request<HistoryDetail>('history/' + encodeURIComponent(id), { signal }),
+  worktree: (id: string, input: WorktreeInput) => post<TaskCardState>(`tasks/${id}/worktree`, input),
   act: (id: string, input: ActionInput) => post<TaskCardState>(`tasks/${id}/action`, input),
   async report(id: string, signal: AbortSignal) {
     const report = await request<TaskReport>(`tasks/${id}/report`, { signal })
