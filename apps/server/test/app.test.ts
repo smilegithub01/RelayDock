@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { eventNames, providers, resolveBotState } from '@relaydock/protocol'
+import { eventNames, providers, reportedTokens, resolveBotState } from '@relaydock/protocol'
 import type { AgentEvent, EventPage, ExecutorHealth, HubSettings, TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskReport } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
@@ -16,8 +16,17 @@ function setup(capacity?: number) {
 test('six bots, provider/status filters and a complete snapshot contract', async () => {
   const { store, request, tick } = setup()
   const { tasks, resources } = store.overview()
-  assert.ok(tasks.every(task => task.executor === 'mock' && !Object.keys(task.metrics).length))
-  assert.deepEqual(resources.providerQuotas, {})
+  assert.equal(resources.mode, 'demo')
+  assert.ok(tasks.every(task => task.executor === 'mock' && task.metrics.demoCostUsd !== undefined))
+  assert.ok(tasks.some(task => task.metrics.demoCostUsd! > 0))
+  assert.deepEqual(resources.taskMetrics, Object.fromEntries(tasks.map(task => [task.id, task.metrics])))
+  assert.equal(reportedTokens(resources.today), tasks.reduce((sum, task) => sum + reportedTokens(task.metrics)!, 0))
+  assert.deepEqual(Object.keys(resources.providerQuotas), [...providers])
+  for (const quota of Object.values(resources.providerQuotas)) {
+    assert.ok(!quota.reported && quota.usedTokens > 0 && quota.demoLimitTokens! > quota.usedTokens)
+    assert.equal(quota.activeSlots, tasks.filter(task => task.provider === quota.executor &&
+      ['running', 'streaming', 'building'].includes(task.status)).length)
+  }
   assert.equal(new Set(tasks.map(t => resolveBotState(t.taskType, t.status))).size, 6)
   const task = tasks.find(t => t.status === 'running')!
   const filtered = await request(`tasks?provider=${task.provider}&status=running`)
@@ -30,8 +39,15 @@ test('six bots, provider/status filters and a complete snapshot contract', async
   assert.ok(detail.diffs.length && detail.tools.length)
   assert.ok(detail.logs.length > detail.task.recentLogs.length)
   assert.deepEqual(detail.task.recentLogs, detail.logs.slice(-2).map(log => log.line))
-  assert.deepEqual(detail.history, [])
-  assert.equal(store.overview().resources.global.activeSlots, 3)
+  const next = store.overview().resources
+  assert.equal(next.global.activeSlots, 3)
+  assert.ok(reportedTokens(next.today)! > reportedTokens(resources.today)!)
+  assert.ok(detail.task.metrics.demoCostUsd! > task.metrics.demoCostUsd!)
+  assert.equal(next.providerQuotas.claude!.usedTokens - resources.providerQuotas.claude!.usedTokens,
+    reportedTokens(detail.task.metrics)! - reportedTokens(task.metrics)!)
+  const report: TaskReport = await (await request('tasks/' + task.id + '/report')).json()
+  assert.equal(report.usage, null)
+  assert.equal(report.checks.find(check => check.id === 'usage_reported')?.passed, null)
 })
 
 test('demo dispatch validates cwd without exposing it or starting a CLI', async () => {
@@ -82,9 +98,10 @@ test('dispatch, pause, resume, steer, review and terminal action guards', async 
   tick()
   assert.equal(current().status, 'running')
   await action('pause')
+  const pausedMetrics = structuredClone(current().metrics)
   for (let i = 0; i < 10; i++) tick()
   assert.equal(current().paused, true)
-  assert.deepEqual(current().metrics, {})
+  assert.deepEqual(current().metrics, pausedMetrics)
   await action('resume')
   assert.equal(current().status, 'running')
   assert.equal((await request(path + '/steer', { instruction: 'Change scope' })).status, 200)
@@ -525,7 +542,7 @@ test('Antigravity is a filterable mock seed and a required settings switch', asy
   const { store, request } = setup()
   const { resources, tasks } = store.overview()
   assert.deepEqual(Object.keys(resources.enabled).sort(), [...providers].sort())
-  assert.deepEqual(resources.providerQuotas, {})
+  assert.ok(resources.providerQuotas.antigravity?.demoLimitTokens)
   const seeds = tasks.filter(task => task.provider === 'antigravity')
   assert.ok(seeds.length)
   assert.deepEqual(await (await request('tasks?provider=antigravity')).json(), seeds)

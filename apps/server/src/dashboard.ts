@@ -1,32 +1,7 @@
 import { readFileSync, statfsSync } from 'node:fs'
-import type { HostUsage, TaskDetail, TaskTurn } from '@relaydock/protocol'
+import type { HostUsage } from '@relaydock/protocol'
 
-const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' })
-
-export function importedTurns(detail: TaskDetail) {
-  if (!detail.imported) return 0
-  // Old resumed snapshots only have steps for turns run by this hub.
-  return detail.importedTurnCount ?? (detail.steps[0]?.turnIndex ?? detail.turns.length + 1) - 1
-}
-
-export function todayUsage(details: Iterable<TaskDetail>, ts: string) {
-  const today = day.format(Date.parse(ts))
-  const totals: NonNullable<TaskTurn['usage']> = {}
-  for (const detail of details) {
-    if (detail.task.executor === 'mock') continue
-    const prefix = importedTurns(detail)
-    for (const turn of detail.turns) {
-      if (turn.index <= prefix || !turn.usage || !turn.startedAt) continue
-      const start = Date.parse(turn.startedAt)
-      if (!Number.isFinite(start) || day.format(start) !== today) continue
-      for (const key of ['input_tokens', 'output_tokens'] as const) {
-        const value = turn.usage[key]
-        if (value !== undefined) totals[key] = (totals[key] ?? 0) + value
-      }
-    }
-  }
-  return totals
-}
+export { importedTurns, todayUsage } from './usage.js'
 
 // Guest time is already included in user/nice. Treat idle + iowait as idle.
 export function cpuTimes(stat: string) {

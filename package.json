@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint apps packages",
     "test": "node --conditions=development --import tsx --test '**/*.test.ts' '**/*.test.tsx'",
+    "build:demo": "pnpm --filter @relaydock/protocol build && pnpm --filter @relaydock/web exec vite build --mode static-demo",
     "build": "pnpm -r build"
   },
   "devDependencies": {

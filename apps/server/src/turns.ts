@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { awaitingFollowUp, isTerminalStatus, pendingTurn } from '@relaydock/protocol'
 import type { SteerInput, TaskCardState, TaskStatus } from '@relaydock/protocol'
 
@@ -27,7 +26,7 @@ export function changePending(card: TaskCardState, input: SteerInput) {
       return 'dequeue'
     }
   } else {
-    card.pending = [...card.pending, { id: randomUUID(), instruction: input.instruction }]
+    card.pending = [...card.pending, { id: crypto.randomUUID(), instruction: input.instruction }]
     if (isTerminalStatus(card.status)) {
       card.status = 'queued'
       return 'enqueue'

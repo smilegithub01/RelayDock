@@ -12,6 +12,23 @@
 
 [快速开始](#quick-start) · [第一个任务](#first-task) · [执行器](#executors) · [自检](#first-run-doctor) · [架构](#architecture) · [参与贡献](CONTRIBUTING.md) · [供 Agent 使用的 API](llms.txt)
 
+**Demo · 演示数据**　[本地运行](#manual-development) · [构建纯前端演示站](#static-demo)
+
+![RelayDock 演示：六种机器人状态、流式回复与实时日志](docs/assets/demo.gif)
+
+录自运行中的 MockAdapter。任务、主机读数、用量、配额和花费均为模拟数据。
+
+<details>
+<summary>查看桌面和手机截图</summary>
+
+| 页面 | 桌面端（1280px） | 移动端（390px） |
+| --- | --- | --- |
+| 总览 | ![演示总览](docs/assets/overview.png) | ![手机演示总览](docs/assets/overview-mobile.png) |
+| 任务详情 | ![演示对话与文件变更](docs/assets/detail.png) | ![手机演示对话](docs/assets/detail-mobile.png) |
+| Quotas | ![模拟配额与负载](docs/assets/quotas.png) | ![手机模拟配额](docs/assets/quotas-mobile.png) |
+
+</details>
+
 <a name="quick-start"></a>
 ## 快速开始
 
@@ -49,10 +66,6 @@ scripts/install.sh
 
 > [!WARNING]
 > 仅使用测试或练习数据。令牌同时授予访问支持的[本地历史](#local-history)的权限。启用 CLI 或共享访问前请阅读[安全](#security)。
-
-![RelayDock Demo dashboard with simulated tasks awaiting review, running, queued and completed](assets/relaydock-demo.png)
-
-*Demo 总览。任务和提供方活动为模拟数据。主机资源读数来自运行 RelayDock 的机器。*
 
 <a name="features"></a>
 ## 功能
@@ -143,6 +156,13 @@ pnpm dev:demo
 
 </details>
 
+<a name="static-demo"></a>
+### 纯前端演示站
+
+安装依赖后，在仓库根目录运行 `pnpm build:demo`。将 `apps/web/demo/dist/` 下的全部文件放在静态 HTTPS 站点的根目录或子目录即可。也可在本地运行 `python3 -m http.server 8080 --bind 127.0.0.1 --directory apps/web/demo/dist`，打开 `http://127.0.0.1:8080/`。
+
+浏览器中的 MockAdapter 驱动总览、任务派发、追问、审批、日志和 Quotas。页面使用哈希路由，无需 API 服务、CLI、令牌或路由重写。刷新会重置模拟任务。请使用练习内容，草稿可能保存在浏览器中。
+
 <a name="release-from-a-checkout"></a>
 ## 从检出目录发布
 
@@ -197,7 +217,7 @@ scripts/release.sh
 | `RELAYDOCK_<CLI>_MODELS` | 未设置 | 逗号分隔的模型 ID 列表，不含空格。 |
 | `RELAYDOCK_<CLI>_DISCOVER_MODELS` | 除非提供了列表，否则开启 | 设为 `1` 尝试支持的 CLI 发现，或设为 `0` 跳过发现。Claude Code 仅使用已配置的选项。 |
 
-在 **Settings** 中，你可以暂停某个提供方或更改共享并发上限（重启后重置）。每日用量按每轮开始日期在 `Asia/Shanghai` 统计 CLI 上报的 token（包含已归档任务；不包含模拟/预导入任务）。
+在 **Settings** 中，你可以暂停某个提供方或更改共享并发上限（重启后重置）。真实模式下，每日用量按每轮开始日期在 `Asia/Shanghai` 统计 CLI 上报的 token（包含已归档任务；不包含模拟/预导入任务）。
 
 </details>
 
@@ -219,7 +239,7 @@ RelayDock 通过 stdin 将提示词发送给 `claude --print --verbose --output-
 
 卡片、详情和 Quotas 偏好 `actualModel`，即 CLI 报告的最新有效模型 ID。它可能与所选别名不同。UI 会回退到 `model`，再回退到 **默认（未指定）**。当 CLI 不提供 ID 时，报告和 brief 会省略 `actualModel`。这些响应中缺失的 `model` 保持为 `null`。
 
-**Quotas** 显示选定执行器和时间窗口内的输入 token 占比。它用总输入除以总输入加输出，仅使用两项计数都存在的任务。分母为零时显示 **暂不可用**。Claude 的轮次结果分别报告新输入、缓存写入和缓存读取。RelayDock 将它们各加一次。较高的占比可能表明重复读取上下文。在得出成本结论前请审查提示词。RelayDock 不估算费用。
+**Quotas** 显示选定执行器和时间窗口内的输入 token 占比。它用总输入除以总输入加输出，仅使用两项计数都存在的任务。分母为零时显示 **暂不可用**。Claude 的轮次结果分别报告新输入、缓存写入和缓存读取。RelayDock 将它们各加一次。较高的占比可能表明重复读取上下文。在得出成本结论前请审查提示词。真实模式不估算费用。Demo 的配额条包含模拟历史用量，会话花费仅汇总可见的模拟会话。
 
 RelayDock 按需查询已启用的 CLI：`opencode models --standalone`、`codex debug models` 或 `agy models`。每次查询超时五秒，并缓存五分钟。总览加载独立进行。[自检](#first-run-doctor)只报告已配置的默认值和模型数量。选择器显示实时发现结果。
 
@@ -534,7 +554,7 @@ flowchart LR
 | `runningTasks`、`queuedTasks`、`suspectedStuckTasks` | 未暂停的 running、streaming 或 building 任务，状态为 queued 的任务，以及带卡住警告的任务数量。 |
 | `lastEventAt` | 最新适配器任务事件的时间戳，或 `null`。主机指标、归档操作和卡住警告不会改变它。 |
 | `lastTerminal` | 最新终止状态，格式为 `{status, at}`，包括审查请求，或 `null`。 |
-| `quota` | 来自 `resources.providerQuotas` 的已保存 `{reported, online, usedTokens}`，或 `null`。解释零值前请检查 `reported`。 |
+| `quota` | 来自 `resources.providerQuotas` 的已保存 `{reported, online, usedTokens}`，或 `null`。Demo 始终返回 `null`。解释零值前请检查 `reported`。 |
 
 在总览中，将鼠标悬停或点按 **Executor health** 下的提供方可查看其最新事件（本地时间）。绿色表示已启用且无卡住警告，琥珀色表示疑似卡住，灰色表示已禁用。
 

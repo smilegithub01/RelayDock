@@ -12,6 +12,23 @@ Dispatch tasks to **Claude Code, Codex, Antigravity and OpenCode**, follow their
 
 [Quick start](#quick-start) · [First task](#first-task) · [Executors](#executors) · [Doctor](#first-run-doctor) · [Architecture](#architecture) · [Contribute](CONTRIBUTING.md) · [API for agents](llms.txt)
 
+**Demo** · [Run locally](#manual-development) · [Build the browser-only demo](#static-demo)
+
+![RelayDock Demo showing six animated task states, a streaming reply and live logs](docs/assets/demo.gif)
+
+Recorded with MockAdapter. Tasks, host readings, usage, quotas and costs are simulated.
+
+<details>
+<summary>View desktop and mobile screenshots</summary>
+
+| View | Desktop (1280px) | Mobile (390px) |
+| --- | --- | --- |
+| Overview | ![Demo dashboard](docs/assets/overview.png) | ![Mobile demo dashboard](docs/assets/overview-mobile.png) |
+| Task detail | ![Demo conversation and patch](docs/assets/detail.png) | ![Mobile demo conversation](docs/assets/detail-mobile.png) |
+| Quotas | ![Simulated provider budgets and usage](docs/assets/quotas.png) | ![Mobile simulated quotas](docs/assets/quotas-mobile.png) |
+
+</details>
+
 ## Quick start
 
 Choose one path in Bash. **Demo simulates tasks.**
@@ -47,10 +64,6 @@ The buttons keep your provider and model, set the task type and clear any role i
 
 > [!WARNING]
 > Use test or practice data only. A token also grants access to supported [local history](#local-history). Read [Security](#security) before enabling a CLI or sharing access.
-
-![RelayDock Demo dashboard with simulated tasks awaiting review, running, queued and completed](assets/relaydock-demo.png)
-
-*Demo dashboard. Tasks and provider activity are simulated. Host resource readings come from the machine running RelayDock.*
 
 ## Features
 
@@ -134,6 +147,12 @@ For configured development, set [server variables](#configuration) in your shell
 
 </details>
 
+### Static demo
+
+After installing dependencies, run `pnpm build:demo` from the repository root. The entire contents of `apps/web/demo/dist/` can be served from a static HTTPS site at the root or a subdirectory. To preview locally, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory apps/web/demo/dist` and open `http://127.0.0.1:8080/`.
+
+MockAdapter runs in the browser and supports dispatch, follow-ups, reviews, logs and Quotas. Hash routes work without rewrites. No API server, CLI or token is required. Refreshing resets simulated tasks. Use practice prompts because the browser can retain drafts.
+
 ## Release from a checkout
 
 On Linux with Bash, `ss`, `flock`, `nohup` and curl, install the locked dependencies first. From a clean repository root, select the branch and commit you intend to run. **Match the ports and data directory of the running instance.** A release interrupts active work.
@@ -186,7 +205,7 @@ The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `
 | `RELAYDOCK_<CLI>_MODELS` | Unset | Comma-separated model IDs without spaces. |
 | `RELAYDOCK_<CLI>_DISCOVER_MODELS` | On unless a list is supplied | Set to `1` to try a supported CLI first or `0` to skip discovery. Claude Code uses configured options only. |
 
-In **Settings** you can pause a provider or change the shared concurrency limit (resets on restart). Daily usage counts CLI-reported tokens by each turn's start date in `Asia/Shanghai` (archived included; simulated/pre-import excluded).
+In **Settings** you can pause a provider or change the shared concurrency limit (resets on restart). In real mode, daily usage counts CLI-reported tokens by each turn's start date in `Asia/Shanghai` (archived included; simulated/pre-import excluded).
 
 </details>
 
@@ -206,7 +225,7 @@ Set a default for new tasks with `RELAYDOCK_CLAUDE_MODEL`, `RELAYDOCK_OPENCODE_M
 
 Cards, details and Quotas prefer `actualModel`, the latest valid model ID reported by the CLI. This can differ from a selected alias. The UI falls back to `model` and then **默认（未指定）**. Reports and briefs omit `actualModel` when the CLI supplies no ID. A missing `model` remains `null` in those responses.
 
-**Quotas** shows the share of input tokens for the selected executor and time window. It divides total input by total input plus output, using only tasks with both counters. A zero denominator shows **暂不可用**. Claude's turn result reports fresh input, cache writes and cache reads separately. RelayDock adds these once. A high share can signal repeated context reads. Review the prompts before drawing conclusions about costs. RelayDock does not estimate charges.
+**Quotas** shows the share of input tokens for the selected executor and time window. It divides total input by total input plus output, using only tasks with both counters. A zero denominator shows **暂不可用**. Claude's turn result reports fresh input, cache writes and cache reads separately. RelayDock adds these once. A high share can signal repeated context reads. Review the prompts before drawing conclusions about costs. Real mode does not estimate charges. In Demo, quota bars include simulated prior activity and session costs cover visible simulated tasks only.
 
 RelayDock queries enabled CLIs on demand with `opencode models --standalone`, `codex debug models`, or `agy models`. Each lookup has a five-second timeout and a five-minute cache. Overview loading is independent. The [doctor](#first-run-doctor) reports only configured defaults and model counts. The picker shows live discovery results.
 
@@ -507,7 +526,7 @@ flowchart LR
 | `runningTasks`, `queuedTasks`, `suspectedStuckTasks` | Unpaused running, streaming or building tasks, tasks with queued status, and tasks with a stall warning, respectively. |
 | `lastEventAt` | Timestamp of the latest adapter task event, or `null`. Host metrics, archive actions and stall warnings leave it unchanged. |
 | `lastTerminal` | Latest terminal state as `{status, at}`, including review requests, or `null`. |
-| `quota` | Stored `{reported, online, usedTokens}` from `resources.providerQuotas`, or `null` if absent. Check `reported` before interpreting a zero. |
+| `quota` | Stored `{reported, online, usedTokens}` from `resources.providerQuotas`, or `null` if absent or in Demo. Check `reported` before interpreting a zero. |
 
 In Overview, hover over or tap a provider under **Executor health** to see its latest event in local time. Green means enabled with no stall warnings, amber indicates a suspected stall, and gray means disabled.
 

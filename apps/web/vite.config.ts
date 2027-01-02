@@ -8,12 +8,15 @@ const logger = createLogger()
 const logError = logger.error
 logger.error = (message, options) => logError(message.replace(/([?&]token=)[^&\s]*/g, '$1[redacted]'), options)
 export default defineConfig(({ mode }) => {
-  const env = mode === 'demo' ? demoEnv : loadConfig().env
+  const standalone = mode === 'static-demo'
+  const env = standalone || mode === 'demo' ? demoEnv : loadConfig().env
   const proxy = { '/api': 'http://127.0.0.1:' + env.RELAYDOCK_PORT }
   return {
+    base: standalone ? './' : '/',
     customLogger: logger,
     plugins: [react(), tailwindcss()],
     build: {
+      outDir: standalone ? 'demo/dist' : 'dist',
       rollupOptions: {
         output: {
           manualChunks(id) {

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Clock3, Info } from 'lucide-react'
 import { Link } from 'react-router'
-import type { ExecutorHealth, Overview, TaskCardState } from '@relaydock/protocol'
+import type { ExecutorHealth, Overview } from '@relaydock/protocol'
 import { modelLabel } from './model'
 import { api } from './feed'
-import { Panel, ProviderIcon, providerNames, statusNames } from './shared'
+import { DemoQuota, Panel, ProviderIcon, providerNames, statusNames } from './shared'
 import {
-  aggregateDailyUsage, compositionBuckets, inputShare, localDateKey, quotaExecutors, rankedQuotaTasks, shortTaskId,
+  aggregateDailyUsage, compositionBuckets, inputShare, localDateKey, quotaExecutors, quotaProvider, rankedQuotaTasks, shortTaskId,
   tasksInWindow, tokenTotal, type CompositionBucket, type DailyUsage, type QuotaExecutorFilter,
   type QuotaMetric, type QuotaTask, type QuotaWindow, unreportedTaskCount
 } from './quotas'
@@ -27,10 +27,6 @@ function formatOptional(value: number | undefined) {
 
 function executorLabel(executor: string) {
   return providerNames[executor as keyof typeof providerNames] ?? executor
-}
-
-function quotaTasks(tasks: TaskCardState[]): QuotaTask[] {
-  return tasks.filter(task => task.executor !== 'mock')
 }
 
 function dateLabel(date: string, now: string) {
@@ -63,6 +59,7 @@ function ExecutorCard({ executor, overview, health, window, tasks }: {
   tasks: QuotaTask[]
 }) {
   const quota = overview.resources.providerQuotas[executor]
+  const demoLimit = overview.resources.mode === 'demo' && quota?.demoLimitTokens
   const windowTasks = tasksInWindow(tasks, window, overview.resources.ts, executor)
   const usage = aggregateDailyUsage(tasks, window, overview.resources.ts, executor)
   const input = usage.reduce((sum, day) => sum + day.input, 0)
@@ -76,15 +73,20 @@ function ExecutorCard({ executor, overview, health, window, tasks }: {
       <span className="row gap-2"><ProviderIcon provider={executor}/><b>{executorLabel(executor)}</b><span className="quota-status">{status}</span></span>
       <span className="quota-slots">槽位 {quota ? `${quota.activeSlots}/${overview.resources.global.maxSlots}` : '暂不可用'}</span>
     </div>
-    <div className="quota-card-value">
-      {quota?.reported ? <><strong title={quota.usedTokens.toLocaleString()}>{formatTokens(quota.usedTokens)}</strong><small>tokens</small><span className="quota-reported-compat">{quota.usedTokens.toLocaleString()} tokens reported</span></> : <strong className="unreported">未上报</strong>}
-    </div>
-    <div className="quota-card-foot">
-      <span>累计已上报（含归档）</span>
-      {quota?.reported ? windowTasks.length ? <span>近{window}天 出 {formatOptional(output)} · 入 {formatOptional(input)}{unreported ? `（${unreported} 条未上报）` : ''}</span> : <span>近{window}天无任务</span>
-        : <span>该执行器暂不上报用量，不代表零消耗</span>}
-    </div>
-    <HealthMeta health={health}/>
+    {demoLimit && quota ? <>
+      <DemoQuota used={quota.usedTokens} limit={demoLimit}/>
+      <div className="quota-card-foot"><span>近{window}天 · {windowTasks.length} 个会话</span><span>出 {formatTokens(output)} · 入 {formatTokens(input)}</span></div>
+    </> : <>
+      <div className="quota-card-value">
+        {quota?.reported ? <><strong title={quota.usedTokens.toLocaleString()}>{formatTokens(quota.usedTokens)}</strong><small>tokens</small><span className="quota-reported-compat">{quota.usedTokens.toLocaleString()} tokens reported</span></> : <strong className="unreported">未上报</strong>}
+      </div>
+      <div className="quota-card-foot">
+        <span>累计已上报（含归档）</span>
+        {quota?.reported ? windowTasks.length ? <span>近{window}天 出 {formatOptional(output)} · 入 {formatOptional(input)}{unreported ? `（${unreported} 条未上报）` : ''}</span> : <span>近{window}天无任务</span>
+          : <span>该执行器暂不上报用量，不代表零消耗</span>}
+      </div>
+      <HealthMeta health={health}/>
+    </>}
   </Panel>
 }
 
@@ -207,7 +209,7 @@ function TopTasks({ tasks, now, executor, window, metric }: { tasks: QuotaTask[]
       const input = task.metrics.input_tokens
       const output = task.metrics.output_tokens
       return <Link key={task.id} to={'/tasks/' + encodeURIComponent(task.id)} className="quota-task-row">
-        <div className="quota-task-primary"><code>{shortTaskId(task.id)}</code><span className="quota-chip">{executorLabel(task.executor)}</span><span className="quota-chip">{task.source || '未记录来源'}</span>{task.parentTaskId && <span className="quota-child">↳ 子任务</span>}<strong>{metric === 'output' ? formatOptional(output) : formatOptional(total)}</strong><ArrowRight size={14}/></div>
+        <div className="quota-task-primary"><code>{shortTaskId(task.id)}</code><span className="quota-chip">{executorLabel(quotaProvider(task))}</span><span className="quota-chip">{task.source || '未记录来源'}</span>{task.parentTaskId && <span className="quota-child">↳ 子任务</span>}<strong>{metric === 'output' ? formatOptional(output) : formatOptional(total)}</strong><ArrowRight size={14}/></div>
         <div className="quota-task-secondary"><span>{modelLabel(task)}</span><span>{statusNames[task.status]}</span><span className={task.observedTurns >= 10 ? 'turn-warning' : ''}>{task.observedTurns} 轮</span><span>{timeLabel(task.createdAt)}</span><span>出 {formatOptional(output)} / 入 {formatOptional(input)}</span></div>
       </Link>
     })}</div>}
@@ -228,22 +230,27 @@ export function Quotas({ overview }: { overview: Overview }) {
   const [executor, setExecutor] = useState<QuotaExecutorFilter>('all')
   const [window, setWindow] = useState<QuotaWindow>(7)
   const [metric, setMetric] = useState<QuotaMetric>('total')
-  const tasks = useMemo(() => quotaTasks(overview.tasks), [overview.tasks])
-  const configured = quotaExecutors.filter(item => overview.resources.providerQuotas[item] || tasks.some(task => task.executor === item))
+  const demo = overview.resources.mode === 'demo'
+  const tasks = useMemo(() => overview.tasks.filter(task => (task.executor === 'mock') === demo), [overview.tasks, demo])
+  const configured = quotaExecutors.filter(item => overview.resources.providerQuotas[item] || tasks.some(task => quotaProvider(task) === item))
   const filterOptions = ['all', ...configured] as QuotaExecutorFilter[]
   const effectiveExecutor = filterOptions.includes(executor) ? executor : 'all'
   const share = inputShare(tasks, window, overview.resources.ts, effectiveExecutor)
   const healthKey = `${overview.resources.ts}:${JSON.stringify(overview.resources.enabled)}:${overview.resources.visibilityRevision ?? ''}`
   useEffect(() => {
+    if (demo) return
     const controller = new AbortController()
     void api.health(controller.signal).then(rows => { if (!controller.signal.aborted) setHealth(rows) }, () => {
       if (!controller.signal.aborted) setHealth([])
     })
     return () => controller.abort()
-  }, [healthKey])
-  return <div className="quotas-page">
+  }, [healthKey, demo])
+  return <div className={demo ? 'quotas-page demo-quotas' : 'quotas-page'}>
     <header className="quota-header">
-      <div><p className="eyebrow">RELAYDOCK / OBSERVABILITY</p><h1>已上报用量与负载</h1><p>仅统计本地已上报用量，不含上游剩余额度、重置时间或费用</p></div>
+      <div><p className="eyebrow">RELAYDOCK / {demo ? 'DEMO' : 'OBSERVABILITY'}</p>
+        {demo ? <><h1>模拟配额与负载</h1><p>Demo · 配额条含模拟历史用量 (tokens)，下方分析仅含当前可见的模拟会话。所有数值均为演示数据。</p></> :
+          <><h1>已上报用量与负载</h1><p>仅统计本地已上报用量，不含上游剩余额度、重置时间或费用</p></>}
+      </div>
       <span className="quota-updated"><Clock3 size={14}/> 数据快照 · {timeLabel(overview.resources.ts)}</span>
     </header>
     <ExecutorCards overview={overview} health={health} window={window} tasks={tasks}/>
@@ -252,18 +259,20 @@ export function Quotas({ overview }: { overview: Overview }) {
       <Info size={16}/>
       <div>
         <strong aria-live="polite">输入占比 {share ? percent.format(share.ratio) : '暂不可用'}</strong>
-        <small>输入 ÷（输入 + 输出） · 仅计两项均已上报的任务</small>
-        <p>输入含重复上下文重读，占比高说明泄漏在重读。请结合任务内容核对，此占比不代表费用。</p>
+        {demo ? <small>模拟会话 · 输入 ÷（输入 + 输出）</small> : <>
+          <small>输入 ÷（输入 + 输出） · 仅计两项均已上报的任务</small>
+          <p>输入含重复上下文重读，占比高说明泄漏在重读。请结合任务内容核对，此占比不代表费用。</p>
+        </>}
       </div>
     </Panel>
     <div className="quota-analysis-grid"><Trend tasks={tasks} now={overview.resources.ts} executor={effectiveExecutor} window={window} metric={metric} setMetric={setMetric}/><Composition share={share} tasks={tasks} now={overview.resources.ts} executor={effectiveExecutor} window={window}/></div>
     <TopTasks tasks={tasks} now={overview.resources.ts} executor={effectiveExecutor} window={window} metric={metric}/>
-    <details className="quota-footnote panel"><summary>口径与数据缺失说明 ›</summary><div>
+    {!demo && <details className="quota-footnote panel"><summary>口径与数据缺失说明 ›</summary><div>
       <p>上游额度与费用：各执行器上游未提供配额上限、剩余量、重置时间及单价接口，本页不做估算或模拟进度条。</p>
       <p>重复上下文说明：reported input 包含多轮对话中重复送入的缓存上下文，数值通常远高于实际计费量。</p>
       <p>{inputLabel}</p>
       <p>{outputLabel}</p>
       <p>总量与明细差异：执行器卡片「累计已上报」包含归档任务；下方趋势、构成与排行仅统计当前接口可查的任务记录。</p>
-    </div></details>
+    </div></details>}
   </div>
 }

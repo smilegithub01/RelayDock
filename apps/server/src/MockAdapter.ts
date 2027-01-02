@@ -1,6 +1,6 @@
-import { awaitingFollowUp } from '@relaydock/protocol'
+import { awaitingFollowUp, providers, reportedTokens } from '@relaydock/protocol'
 import type {
-  HubSettings, ResourceSnapshot,
+  AgentProvider, HubSettings, ResourceSnapshot,
   SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep, TaskType, ToolCallRecord, WorktreeInput
 } from '@relaydock/protocol'
 import type { AdapterDispatch, AgentAdapter } from './adapter.js'
@@ -16,6 +16,12 @@ interface Run {
   steps: TaskStep[]
 }
 
+// Fictional prior activity and budgets make every provider visible before a
+// first dispatch. No provider prices or account readings enter the simulation.
+const budgets: Record<AgentProvider, [previous: number, limit: number]> = {
+  claude: [218_000, 400_000], codex: [94_000, 300_000], opencode: [157_000, 240_000],
+  antigravity: [48_000, 200_000], ollama: [113_000, 240_000], mock: [18_000, 100_000]
+}
 const labels = ['Inspect workspace', 'Apply changes', 'Run checks', 'Request approval', 'Publish artifacts']
 const work: Record<TaskType, TaskStatus> = {
   coding: 'running', streaming_doc: 'streaming', building: 'building',
@@ -29,6 +35,14 @@ const scripts: Record<TaskType, string[]> = {
   audit: ['Collecting dependencies', 'Checking versions', 'Checking licenses', 'Summarizing results'],
   general: ['Inspecting workspace', 'Planning changes', 'Processing files', 'Verifying output']
 }
+const reference = [
+  '**API reference**', ' for `docs/api.md`',
+  '\n\n1. Load the task list', ' with `GET /api/overview`.',
+  ' Keep the snapshot cursor.', '\n2. Subscribe to `/api/events/stream`',
+  ' starting at that cursor.', ' Apply incoming task updates in order.',
+  '\n3. Open `GET /api/tasks/:id`', ' for the full conversation,',
+  ' tool calls and file changes.', '\n\nChecking the examples against the schema…'
+]
 const now = () => new Date().toISOString()
 const active = (run: Run) => ['streaming', 'running', 'building'].includes(run.card.status)
 
@@ -39,7 +53,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   private clock = 0
   private readonly queue: Run[] = []
   constructor(private settings: HubSettings,
-    private dashboard: (ts: string) => Pick<ResourceSnapshot, 'today' | 'host'>) { super() }
+    private dashboard: (ts: string) => Pick<ResourceSnapshot, 'today' | 'visibilityRevision'>) { super() }
 
   seed() {
     // Long-running background jobs keep the dashboard useful while shorter dispatches run.
@@ -52,12 +66,16 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       ['Audit dependencies', 'codex', 'audit', 5, 'src/audit.ts']
     ] as const
     for (const [i, [prompt, provider, taskType, step, file]] of Array.from(seeds.entries()).reverse()) {
-      const run = this.create({ prompt, provider, taskType, taskId: `t_${106 - i}` }, file, 180 + i * 30)
+      const run = this.create({
+        prompt, provider, taskType, taskId: `t_${106 - i}`,
+        source: step === 3 ? 'demo-ci' : step === 2 ? 'demo-docs' : 'demo',
+        model: 'demo-' + taskType.split('_')[0]
+      }, file, 180 + i * 30)
       if (step === 0) run.readyAt = 120
       else {
-        this.move(run, step)
-        this.tool(run, 'ok', 1)
-        if (step >= 2) this.diff(run)
+        this.consume(run, 1600 + step * 1740 + i * 281, step * 412 + i * 83)
+        this.move(run, step, true)
+        if (step > 2) this.diff(run)
         this.reply(run, scripts[taskType][0]!)
         this.log(run, step === 4 ? 'Waiting for review' : step === 5 ? 'All checks passed' : 'Workspace loaded')
       }
@@ -94,7 +112,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         taskType: input.taskType, title: input.title ?? input.prompt,
         turn: { index: 1, prompt: input.prompt, status: 'queued' }, pending: [],
         stepCurrent: 0, stepTotal: labels.length, status: 'queued', createdAt: now(), updatedAt: now(), recentLogs: [],
-        metrics: {}
+        metrics: { input_tokens: 0, output_tokens: 0, demoCostUsd: 0 }
       }
     }
     this.runs.set(id, run)
@@ -126,7 +144,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     } })
   }
 
-  private move(run: Run, index: number) {
+  private move(run: Run, index: number, seeded = false) {
     const card = run.card
     card.stepCurrent = index
     card.stepLabel = labels[index - 1]
@@ -142,6 +160,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       this.emit({ type: 'task.step', taskId: card.id, payload })
       return payload
     })
+    if (seeded) this.tool(run, 'ok', 1)
     this.log(run, labels[index - 1]!)
     if (index <= 3) this.tool(run, 'running', index)
     if (index === 2) this.diff(run)
@@ -165,7 +184,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   private diff(run: Run) {
     const file = run.file
     const [before, after] = file.endsWith('.md') ?
-      ['# API', '# API reference\n+\n+Use GET /api/overview to load active tasks.'] :
+      ['# API', '# API reference\n+\n+Use GET /api/overview for tasks.'] :
       ['export const options = {}', 'export const options = {\n+  cache: true,\n+}']
     this.emit({
       type: 'task.diff', taskId: run.card.id,
@@ -174,6 +193,17 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         patch: `--- a/${file}\n+++ b/${file}\n@@ -1 +1,3 @@\n-${before}\n+${after}\n`
       }
     })
+  }
+
+  private consume({ card }: Run, input: number, output: number) {
+    const input_tokens = (card.metrics.input_tokens ?? 0) + input
+    const output_tokens = (card.metrics.output_tokens ?? 0) + output
+    // One synthetic rate across all providers, independent of real billing.
+    card.metrics = { input_tokens, output_tokens, demoCostUsd: (input_tokens + 4 * output_tokens) / 100_000 }
+    card.turn = { ...card.turn, usage: {
+      input_tokens: (card.turn.usage?.input_tokens ?? 0) + input,
+      output_tokens: (card.turn.usage?.output_tokens ?? 0) + output
+    } }
   }
 
   private slots() { return Array.from(this.runs.values()).filter(active).length }
@@ -200,6 +230,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       const { card } = run
       if (!active(run)) continue
       run.ticks++
+      this.consume(run, run.ticks === 1 ? 320 + run.file.length : 0, 24 + run.ticks % 13)
       if (run.ticks >= run.interval) {
         this.tool(run, 'ok')
         if (card.stepCurrent === 3) this.reply(run, '**Checks passed.** The changes are ready for review.')
@@ -211,6 +242,9 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         } else this.move(run, card.stepCurrent + 1)
       } else {
         const script = scripts[card.taskType]
+        if (card.taskType === 'streaming_doc' && card.stepCurrent === 2 && run.ticks <= reference.length) {
+          this.reply(run, reference.slice(0, run.ticks).join(''))
+        }
         if (card.stepCurrent === 3 && run.ticks <= 3) {
           this.reply(run, ['**Checks', '**Checks passed.**', '**Checks passed.** The changes are ready'][run.ticks - 1]!)
         }
@@ -236,9 +270,27 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       }
     }
     const ts = now()
+    const { enabled, maxSlots } = this.settings
+    const activeSlots = this.slots()
+    const providerQuotas: ResourceSnapshot['providerQuotas'] = {}
+    const taskMetrics: ResourceSnapshot['taskMetrics'] = {}
+    for (const executor of providers) {
+      const [usedTokens, demoLimitTokens] = budgets[executor]
+      providerQuotas[executor] = {
+        executor, usedTokens, demoLimitTokens, activeSlots: 0, online: !!enabled[executor], reported: false
+      }
+    }
+    for (const run of this.runs.values()) {
+      const { id, provider, metrics } = run.card
+      const quota = providerQuotas[provider]!
+      quota.usedTokens += reportedTokens(metrics) ?? 0
+      if (active(run)) quota.activeSlots++
+      taskMetrics[id] = metrics
+    }
     this.emit({ type: 'metrics.snapshot', payload: {
-      mode: 'demo', ts, ...this.dashboard(ts), enabled: this.settings.enabled, providerQuotas: {}, taskMetrics: {},
-      global: { activeSlots: this.slots(), maxSlots: this.settings.maxSlots }
+      mode: 'demo', ts, ...this.dashboard(ts), enabled, providerQuotas, taskMetrics,
+      host: { cpu: Math.min(100, 8 + activeSlots * 9 + this.clock % 7), memory: Math.min(100, 41 + activeSlots * 4), disk: 36 },
+      global: { activeSlots, maxSlots }
     } })
   }
 

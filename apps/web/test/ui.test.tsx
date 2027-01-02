@@ -48,7 +48,10 @@ test('overview and route panels render data from the same adapter, including all
     <Shell overview={overview} connection="Live"><Overview overview={overview}/></Shell>
   </MemoryRouter>))
   assert.equal(container.querySelector('.top .demo')?.textContent, 'Demo')
-  assert.equal(container.querySelectorAll('.metric').length, 4)
+  assert.equal(container.querySelectorAll('.metric').length, 5)
+  assert.match(container.querySelector('.session-cost')!.textContent, /模拟.*\$[\d.]+ USD/)
+  assert.doesNotMatch(container.textContent, /暂无上报|未上报|— tok/)
+  assert.equal(container.querySelectorAll('.demo-budgets .meter').length, Object.keys(overview.resources.enabled).length)
   const bots = Array.from(container.querySelectorAll('svg.bot'), svg => svg.getAttribute('data-bot'))
   assert.equal(new Set(bots).size, 6)
   for (const item of overview.tasks) {
@@ -73,8 +76,12 @@ test('overview and route panels render data from the same adapter, including all
     <Logs logs={store.logSnapshot().logs} tasks={overview.tasks}/>
   </MemoryRouter>))
   assert.equal(container.querySelectorAll('[role=switch]').length, Object.keys(overview.resources.enabled).length)
-  assert.match(container.textContent, /No CLI usage available/)
-  assert.doesNotMatch(container.textContent, /Resets in|cost|budget/i)
+  assert.match(container.textContent, /模拟配额与负载/)
+  assert.equal(container.querySelectorAll('.quota-executor-card .meter').length, Object.keys(overview.resources.enabled).length)
+  assert.equal(container.querySelectorAll('.quota-task-row').length, overview.tasks.length)
+  await act(() => buttonIn('.quota-filters', 'Codex').click())
+  assert.equal(container.querySelectorAll('.quota-task-row').length, overview.tasks.filter(task => task.provider === 'codex').length)
+  assert.doesNotMatch(container.textContent, /No CLI usage available|暂无上报/)
   assert.ok(container.querySelector('.log-row'))
 })
 
@@ -230,8 +237,8 @@ test('cards and task headings show model and source, with job card paths in task
   await act(() => root.render(<MemoryRouter><Overview overview={overview}/></MemoryRouter>))
   for (const task of overview.tasks) {
     const card = container.querySelector('a[href="/tasks/' + task.id + '"] .task-model')
-    assert.equal(card?.textContent, '模型 · ' + (task.id === id ? model : '默认（未指定）'))
-    assert.equal(card?.nextElementSibling?.textContent, '来源 · ' + (task.id === id ? source : 'unknown'))
+    assert.equal(card?.textContent, '模型 · ' + (task.id === id ? model : task.model))
+    assert.equal(card?.nextElementSibling?.textContent, '来源 · ' + (task.id === id ? source : task.source))
   }
   const detail = store.detail(id)!
   await act(() => root.render(<MemoryRouter>
@@ -324,7 +331,7 @@ test('all statuses share four fixed card slots with a reserved two-line summary'
   const overview = createApp(undefined, {}).store.overview()
   const long = '长内容'.repeat(200)
   overview.tasks = (['running', 'completed', 'failed'] as const).map((status, i) => ({
-    ...overview.tasks[i]!, status, title: i ? long : 'Short', cwdLabel: long, recentLogs: i ? ['old', long] : []
+    ...overview.tasks[i]!, metrics: {}, status, title: i ? long : 'Short', cwdLabel: long, recentLogs: i ? ['old', long] : []
   }))
   const container = document.getElementById('root')!
   const root = createRoot(container)
@@ -762,7 +769,7 @@ test('inbox groups review and failure, retries the same turn and stops a running
   assert.equal(store.detail(running.id)?.task.status, 'stopped')
 })
 
-test('title filter composes with provider and status while real KPI scope remains global', async t => {
+test('title filter composes with provider and status while demo KPI scope remains global', async t => {
   const { store } = createApp(undefined, {})
   const container = document.getElementById('root')!
   const root = createRoot(container)
@@ -773,8 +780,8 @@ test('title filter composes with provider and status while real KPI scope remain
   await render('q=API&provider=codex&status=streaming')
   assert.equal(container.querySelectorAll('article').length, 1)
   assert.match(container.querySelector('article')!.textContent, /Generate API reference/)
-  assert.match(container.querySelector('.kpis')!.textContent, /3 \/ 6.*暂无上报.*不可用.*待审1失败0已完成1/)
-  assert.doesNotMatch(container.querySelector('.host')!.textContent, /\d/)
+  assert.match(container.querySelector('.kpis')!.textContent, /3 \/ 6.*tokens.*6 个可见会话.*模拟主机.*待审1失败0已完成1/)
+  assert.match(container.querySelector('.host')!.textContent, /CPU\d+%.*内存\d+%.*磁盘\d+%/)
   await render('q=api&provider=opencode')
   assert.equal(container.querySelectorAll('article').length, 0)
   assert.match(container.textContent, /没有匹配的任务/)
@@ -922,7 +929,7 @@ test('attention cards and detail show measured Codex warnings separately from ex
   assert.equal(container.querySelectorAll('.task-card').length, 3)
   assert.equal(container.querySelectorAll('.inbox .task-card').length, 2)
   assert.equal(container.querySelectorAll('.turn-count[data-warning]').length, 1)
-  assert.match(container.querySelector('.turn-count[data-warning]')!.textContent, /实测 65 轮/)
+  assert.match(container.querySelector('.turn-count[data-warning]')!.textContent, /模拟 65 轮/)
   assert.match(container.querySelector('.inbox')!.textContent, /疑似卡住.*已中断/)
   const detail = { ...store.detail(task.id)!, task }
   await act(() => root.render(<MemoryRouter><Detail now={overview.resources.ts} task={task} detail={detail}/></MemoryRouter>))

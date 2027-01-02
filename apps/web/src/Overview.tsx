@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, GitBranch, SlidersHorizontal, Terminal } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, GitBranch, SlidersHorizontal, Terminal, Wallet } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { attentionReason, awaitingFollowUp, isDispatchTitle, matchesTitle, providers, reportedTokens, roles, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, ExecutorHealth, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType, TaskRole } from '@relaydock/protocol'
-import { api, taskCommands } from './feed'
+import { api, standalone, taskCommands } from './feed'
 import { modelLabel, unspecifiedModel } from './model'
 import { useDispatchModel } from './useDispatchModel'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
@@ -15,13 +15,15 @@ import { WorktreeSummary } from './Worktree'
 import { Bot } from './Bot'
 import { TaskPager, taskPage } from './TaskPager'
 import { InstallPrompt } from './InstallPrompt'
-import { botKey, canControl, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, roleNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
+import { botKey, canControl, DemoQuota, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, roleNames, Select, Status, StepProgress, statusNames, typeNames, useCommand } from './shared'
 
 function Resources({ overview }: { overview: Snapshot }) {
   const { tasks, resources: { global, today, host } } = overview
+  const demo = overview.resources.mode === 'demo'
+  const sessions = demo ? tasks.filter(t => t.executor === 'mock') : tasks
   const total = reportedTokens(today)
-  const count = (status: TaskCardState['status']) => tasks.filter(t => t.status === status).length
-  return <div className="kpis">
+  const count = (status: TaskCardState['status']) => sessions.filter(t => t.status === status).length
+  return <div className={demo ? 'kpis demo-kpis' : 'kpis'}>
     <Panel className="metric">
       <div className="row gap-2 muted"><Boxes size={16} color="var(--green)"/>并发槽位</div>
       <div className="metric-value">{global.activeSlots} / {global.maxSlots}</div>
@@ -34,8 +36,13 @@ function Resources({ overview }: { overview: Snapshot }) {
         <small className="row gap-2 flex-wrap"><MetricSummary metrics={today}/></small>
       </>}
     </Panel>
+    {demo && <Panel className="metric session-cost">
+      <div className="row gap-2 muted"><Wallet size={16} color="var(--violet)"/>会话花费 · 模拟</div>
+      <div className="metric-value">${sessions.reduce((sum, task) => sum + (task.metrics.demoCostUsd ?? 0), 0).toFixed(2)} <span>USD</span></div>
+      <small>{sessions.length} 个可见会话</small>
+    </Panel>}
     <Panel className="metric host">
-      <div className="row gap-2 muted"><Cpu size={16} color="var(--amber)"/>Oracle 主机</div>
+      <div className="row gap-2 muted"><Cpu size={16} color="var(--amber)"/>{demo ? '模拟主机' : 'Oracle 主机'}</div>
       {host ? <div className="readings">
         <span>CPU<b>{host.cpu}%</b></span>
         <span>内存<b>{host.memory}%</b></span>
@@ -79,7 +86,9 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
   const stats = <>
     <span title={usage?.toLocaleString()}>{usage === undefined ? '—' : compact.format(usage)} tok</span>
     <span>{elapsed(task, resources.ts)}</span>
-    <span className="truncate grow" title={task.cwdLabel}>{task.cwdLabel || '—'}</span>
+    {resources.mode === 'demo' && task.executor === 'mock' && metrics.demoCostUsd !== undefined ?
+      <span className="grow" title="Demo · 模拟会话花费">模拟 ${metrics.demoCostUsd.toFixed(2)}</span> :
+      <span className="truncate grow" title={task.cwdLabel}>{task.cwdLabel || '—'}</span>}
   </>
   function control() {
     void run(async () => {
@@ -117,6 +126,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
       {review ? <div className="row card-footer">{stats}</div> :
         <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>}
       <Bot state={botKey(task)}/>
+      {!review && resources.mode === 'demo' && task.executor === 'mock' && <StepProgress task={task}/>}
       {task.worktree && <WorktreeSummary tree={task.worktree}/>}
     </Link>
     {task.parentTaskId && <Link className="parent-link" to={'/tasks/' + task.parentTaskId}
@@ -188,7 +198,20 @@ function Sidebar({ overview, tasks }: { overview: Snapshot; tasks: TaskCardState
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
   return <aside className="summary-rail">
     <Health key={overview.cursor.split(':')[0]} overview={overview}/>
-    {quotas.length > 0 && <Panel>
+    {resources.mode === 'demo' && quotas.length > 0 ? <Panel className="demo-budgets">
+      <div className="row justify-between">
+        <h2>模拟配额</h2>
+        <Link className="icon-link" to="/quotas">Quotas →</Link>
+      </div>
+      <small>Demo · 含历史用量 (tokens)</small>
+      {quotas.map(({ executor, usedTokens, demoLimitTokens, activeSlots, online }) => demoLimitTokens && <div key={executor} className="quota">
+        <div className="row justify-between">
+          <span className="row gap-2"><ProviderIcon provider={executor}/>{providerNames[executor]}</span>
+          <small>{online ? '槽位 ' + activeSlots + '/' + resources.global.maxSlots : '已停用'}</small>
+        </div>
+        <DemoQuota used={usedTokens} limit={demoLimitTokens}/>
+      </div>)}
+    </Panel> : quotas.length > 0 && <Panel>
       <div className="row justify-between">
         <h2>用量摘要</h2>
         <Link className="icon-link" to="/quotas">用量详情 →</Link>
@@ -292,11 +315,11 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
         <Select label="Dispatch model" value={model} options={['', ...models]} onChange={select}>
           {id => id || (loading ? '加载模型…' : defaultModel ? '默认 · ' + defaultModel : unspecifiedModel)}
         </Select>
-        <label className="row gap-2 switch worktree-switch">
+        {!standalone && <label className="row gap-2 switch worktree-switch">
           <input type="checkbox" role="switch" checked={worktree} disabled={busy}
             onChange={event => { setSending(''); setWorktree(event.target.checked) }}/>
           独立 Worktree
-        </label>
+        </label>}
         <button className="primary ml-auto" disabled={busy || restoring || !prompt.trim() || (worktree && !cwd.trim())}>
           Dispatch <kbd>↵</kbd><ArrowUp size={15}/>
         </button>
@@ -358,10 +381,10 @@ export function Overview({ overview }: { overview: Snapshot }) {
     </section>
   }
   return <VisibilityControls>
-    <InstallPrompt/>
+    {!standalone && <InstallPrompt/>}
     <div className="dashboard" ref={dashboard}>
       <Resources overview={overview}/>
-      <div className="overview-body">
+      <div className={overview.resources.mode === 'demo' ? 'overview-body demo-overview' : 'overview-body'}>
         <div className="task-area">
           <div className="toolbar filters">
             <h2>Agent tasks <span className="count">{tasks.length}</span></h2>

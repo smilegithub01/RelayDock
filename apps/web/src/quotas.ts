@@ -1,4 +1,4 @@
-import { cliProviders as quotaExecutors } from '@relaydock/protocol'
+import { providers as quotaExecutors } from '@relaydock/protocol'
 import type { AgentProvider, TaskCardState } from '@relaydock/protocol'
 import { modelLabel } from './model'
 
@@ -61,8 +61,12 @@ export function windowDates(window: QuotaWindow, now: string) {
   return dates
 }
 
+export function quotaProvider(task: QuotaTask) {
+  return task.executor === 'mock' ? task.provider : task.executor
+}
+
 function matchesExecutor(task: QuotaTask, executor: QuotaExecutorFilter) {
-  return executor === 'all' || task.executor === executor
+  return executor === 'all' || quotaProvider(task) === executor
 }
 
 /** Current overview tasks in a local-date window. Undated tasks can be retained for the anonymous ranking. */
@@ -113,12 +117,13 @@ export function aggregateDailyUsage(tasks: readonly QuotaTask[], window: QuotaWi
       if (output !== undefined) { day.output += output; day.outputReported = true }
       if (input === undefined || output === undefined) day.partialCount++
     }
-    const current = day.byExecutor[task.executor] ?? { input: 0, output: 0, tasks: 0, unreported: 0 }
+    const provider = quotaProvider(task)
+    const current = day.byExecutor[provider] ?? { input: 0, output: 0, tasks: 0, unreported: 0 }
     current.tasks++
     if (input !== undefined) current.input += input
     if (output !== undefined) current.output += output
     if (input === undefined && output === undefined) current.unreported++
-    day.byExecutor[task.executor] = current
+    day.byExecutor[provider] = current
   }
   return dates.map(date => byDay.get(date)!)
 }
