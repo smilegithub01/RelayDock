@@ -48,6 +48,14 @@
 .readings b { display: block; color: #f4f4f6; font-size: 20px; }
 .unavailable { color: var(--muted); font-size: 14px; margin-top: 14px; }
 .quota .muted { flex-basis: 100%; }
+.health-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 2px; margin: 6px 0; }
+.health-list button { justify-content: start; border-color: transparent; background: transparent; padding: 6px; }
+.health-list small { margin-left: auto; font-size: 11px; }
+.health-list button[aria-pressed=true] { background: #212128; border-color: var(--line); }
+.health-list .dot { color: var(--green); width: 8px; height: 8px; }
+.health-list [data-health="Suspected stall"] :is(.dot, small) { color: var(--amber); }
+.health-list [data-health="Disabled"] .dot { color: var(--quiet); }
+.health time { white-space: nowrap; }
 
 .list-item, .item-actions { position: relative; }
 .list-item > .item-actions { position: absolute; top: 8px; right: 8px; }
@@ -84,7 +92,8 @@
   .inbox { order: -4; }
   .running { order: -3; }
   .kpis { order: -2; }
-  .summary-rail { order: -1; display: block; }
+  .summary-rail { order: -1; display: grid; }
+  .health-list button { min-height: 44px; }
   .summary-rail:has(> .recent:only-child), .recent { display: none; }
   .summary-rail .panel { padding: 10px 12px; }
   .summary-rail .quota { margin: 6px 0 0; gap: 8px; }

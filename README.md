@@ -164,6 +164,22 @@ The server resolves symlinks and checks that `cwd` is a string pointing to an ex
 
 RelayDock uses the supplied directory without running `git init` or deleting it. Follow-ups reuse the resolved path across server restarts. If the directory disappears, the task reports `workspace_missing`.
 
+To allow a second provider at dispatch, send a distinct `fallbackProvider`.
+
+```json
+{
+  "provider": "codex",
+  "fallbackProvider": "opencode",
+  "taskType": "coding",
+  "prompt": "Run the unit tests.",
+  "idempotencyKey": "tests-42"
+}
+```
+
+An enabled primary always wins. If Codex is disabled and OpenCode is enabled, the task has `provider: "opencode"` and `routedFrom: "codex"`. Both report and brief return `routedFrom: null` for direct dispatches. Omit `model` to use the selected provider's default. An explicit model ID passes through unchanged.
+
+An unknown fallback or one equal to the primary returns HTTP 400. A disabled primary without an enabled fallback returns HTTP 409. Neither error creates a task. [Retries](#retrying-commands) return the accepted task even if switches have changed. Routing is decided once at dispatch. Stalls, rate limits and runtime failures never switch executors.
+
 In a Git working tree, `GET /api/tasks/:id` returns `diffs` with file paths relative to `cwd` and line counts for additions and deletions. RelayDock captures the working files before the first turn and keeps its own Git index and objects under `RELAYDOCK_DATA_DIR/snapshots`. Outside a Git working tree, `diffs` stays empty.
 
 **The CLI edits files in place.** Path validation helps prevent mistakes. It provides no sandbox. Anyone with the server token can already use prompts to run commands with the server account's permissions. Keep the data directory private and outside the project because snapshots can contain file contents.
@@ -199,7 +215,7 @@ curl -fsS "$api/tasks/$id/report" | jq
 
 `GET /api/tasks/:id/wait` returns `id`, `status`, `updatedAt` and `timedOut`. It returns immediately for `completed`, `failed`, `stopped` or `needs_review`. Otherwise it waits for one of those states or the deadline. Supply one integer `timeoutMs` from 1 to 600,000 (default 30,000). Invalid values return HTTP 400. A timeout returns HTTP 200 with the latest state and `timedOut: true`. Call again to keep waiting. Waiting uses no executor slot, and disconnecting leaves the task running.
 
-`GET /api/tasks/:id/report` works in any state. Both reads return HTTP 404 for an unknown task. The report includes `id`, `provider`, `model`, `source`, `jobCardPath`, absolute `cwd`, `status`, `createdAt` and `updatedAt`. Missing model, job card, workspace or creation time is `null`. Treat the report as private because it can include local paths and reply text.
+`GET /api/tasks/:id/report` works in any state. Both reads return HTTP 404 for an unknown task. The report includes `id`, `provider`, `routedFrom`, `model`, `source`, `jobCardPath`, absolute `cwd`, `status`, `createdAt` and `updatedAt`. Missing model, job card, workspace or creation time is `null`. Treat the report as private because it can include local paths and reply text.
 
 | Report field | Interpretation |
 | --- | --- |
@@ -227,7 +243,7 @@ RelayDock derives evidence and checks from the stored task snapshot without runn
 
 ### Handoff brief
 
-Use `GET /api/tasks/:id/brief` before changing executors or continuing a long conversation. It reads the stored snapshot in any state, calls no model and returns HTTP 404 for an unknown task. Treat the response as private. It includes the report's `id`, `provider`, `model`, `status`, `source`, `jobCardPath`, masked `cwd`, `observedTurns` and `usage`, including the same nulls for unavailable values.
+Use `GET /api/tasks/:id/brief` before changing executors or continuing a long conversation. It reads the stored snapshot in any state, calls no model and returns HTTP 404 for an unknown task. Treat the response as private. It includes the report's `id`, `provider`, `routedFrom`, `model`, `status`, `source`, `jobCardPath`, masked `cwd`, `observedTurns` and `usage`, including the same nulls for unavailable values.
 
 | Field | Content | Omission flag |
 | --- | --- | --- |
@@ -239,7 +255,7 @@ Use `GET /api/tasks/:id/brief` before changing executors or continuing a long co
 
 ### Task digest and activity
 
-`GET /api/digest` uses the same access controls and unarchived task set as the overview. `counts` includes every primary status, even when zero. `attention` is an empty array when nothing needs attention. Each entry has `id`, `provider`, `source`, `updatedAt`, `status`, a title capped at 80 Unicode code points and one `reason` from `needs_review`, `failed`, `suspected_stuck` or `interrupted`.
+`GET /api/digest` uses the overview's unarchived task set for `counts` and `attention`. `counts` includes every primary status, even when zero. `attention` is an empty array when nothing needs attention. Each entry has `id`, `provider`, `source`, `updatedAt`, `status`, a title capped at 80 Unicode code points and one `reason` from `needs_review`, `failed`, `suspected_stuck` or `interrupted`. The compact `executors` object maps each configured provider to `{enabled, running, suspectedStuck}` from [executor health](#executor-health).
 
 An unpaused `running`, `streaming` or `building` task gets `suspectedStuck: true` after **more than 12 minutes** without an adapter event for that task. Set `stuckThresholdMs` in the config file or `RELAYDOCK_STUCK_THRESHOLD_MS` in the environment to change the threshold. A state, step, log, reply, tool or diff event clears the warning. Host metrics, archiving and the warning itself leave the clock alone. The flag appears in the overview, detail, report, digest entry and live feed. It leaves the primary status, CLI process and execution timeout unchanged.
 
@@ -283,11 +299,29 @@ flowchart LR
 | [`apps/server`](apps/server) | Node.js and Hono API, access control, adapter registry, CLI processes, history readers, and persistence. |
 | [`packages/protocol`](packages/protocol) | Single source of truth for task types, event and API payloads, and the `resolveBotState` mapping. |
 
+### Executor health
+
+`GET /api/executors/health` returns an array with one entry per configured provider, including disabled switches. It reads only the hub's stored state and never launches a CLI or calls a model. Archived tasks still contribute to executor activity.
+
+| Field | Meaning |
+| --- | --- |
+| `provider`, `enabled` | Provider ID and current dispatch switch. |
+| `runningTasks`, `queuedTasks`, `suspectedStuckTasks` | Unpaused running, streaming or building tasks, tasks with queued status, and tasks with a stall warning, respectively. |
+| `lastEventAt` | Timestamp of the latest adapter task event, or `null`. Host metrics, archive actions and stall warnings leave it unchanged. |
+| `lastTerminal` | Latest terminal state as `{status, at}`, including review requests, or `null`. |
+| `quota` | Stored `{reported, online, usedTokens}` from `resources.providerQuotas`, or `null` if absent. Check `reported` before interpreting a zero. |
+
+In Overview, hover over or tap a provider under **Executor health** to see its latest event in local time. Green means enabled with no stall warnings, amber indicates a suspected stall, and gray means disabled.
+
 ### Live updates and recovery
 
 The browser loads `GET /api/overview`, then subscribes to server-sent events (SSE) at `GET /api/events/stream` with the snapshot cursor. On reconnect, the server uses `Last-Event-ID` to replay missed events from a 2,048-event memory buffer. An expired cursor or server restart triggers a fresh snapshot.
 
-If the SSE connection goes quiet, the dashboard shows **Polling fallback** and refreshes the current overview, detail, or log scope through REST until live events resume.
+If SSE goes quiet, **Polling fallback** requests `GET /api/events?since=<cursor>` and applies the same ordered events to the current view. Start with the overview cursor (`UUID:sequence`). A missing, repeated or malformed `since` returns HTTP 400.
+
+- The response contains `events` strictly after `since`, the latest hub `cursor`, `truncated` and `reset`. A current cursor yields an empty array.
+- Each page holds at most 500 events. When `truncated` is true, `latestCursor` also names the hub head. Continue with **the last returned event's `id`** to avoid skipping events.
+- An expired, future or previous-process cursor yields `reset: true` and no events. On reset or a failed delta request, the browser reloads the overview and the open task or log window. Live events end polling.
 
 RelayDock writes task and session data to a private temporary file, flushes it to disk and atomically replaces the JSON snapshot. It keeps up to two previous copies (`.bak` and `.bak.1`). On startup it repairs a damaged or missing file from the newest usable copy and logs the filename. Recovery can lose changes newer than that copy. If all copies are invalid, startup stops and preserves the files for recovery.
 
@@ -309,7 +343,7 @@ pnpm test
 pnpm build
 ```
 
-All **121 tests** passed on Node.js 26.15.1. The CLI tests use [local fixtures](apps/server/test/fixtures) and require no provider credentials.
+All **138 tests** passed on Node.js 26.15.1. The CLI tests use [local fixtures](apps/server/test/fixtures) and require no provider credentials.
 
 ## Contributing
 

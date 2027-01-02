@@ -82,6 +82,7 @@ export interface TaskCardState {
   id: string;
   title: string;
   provider: AgentProvider;
+  routedFrom?: AgentProvider
   executor: 'mock' | CliProvider;
   model?: string; // Omitted when the CLI chooses an unreported default.
   source: string;
@@ -111,7 +112,19 @@ export function attentionReason(task: TaskCardState): AttentionReason | undefine
   if (task.suspectedStuck) return 'suspected_stuck'
 }
 
+export interface ExecutorHealth {
+  provider: AgentProvider
+  enabled: boolean
+  runningTasks: number
+  queuedTasks: number
+  suspectedStuckTasks: number
+  lastEventAt: string | null
+  lastTerminal: { status: TaskStatus; at: string } | null
+  quota: Pick<NonNullable<ResourceSnapshot['providerQuotas'][CliProvider]>, 'reported' | 'online' | 'usedTokens'> | null
+}
+
 export interface TaskDigest {
+  executors: Partial<Record<AgentProvider, { enabled: boolean; running: number; suspectedStuck: number }>>
   counts: Record<TaskStatus, number>
   attention: (Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'updatedAt' | 'title'> & {
     reason: AttentionReason
@@ -124,6 +137,7 @@ export interface TaskWaitResult extends Pick<TaskCardState, 'id' | 'status' | 'u
 }
 
 interface TaskSummary extends Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'observedTurns'> {
+  routedFrom: AgentProvider | null
   model: string | null
   jobCardPath: string | null
   cwd: string | null
@@ -222,6 +236,19 @@ export const eventNames = [
   'task.state', 'task.step', 'task.log', 'task.reply', 'task.tool', 'task.diff', 'metrics.snapshot'
 ] as const satisfies readonly AgentEvent['type'][]
 
+export interface EventPage {
+  events: AgentEvent[]
+  cursor: string
+  reset: boolean
+  truncated: boolean
+  latestCursor?: string
+}
+
+export function isEventCursor(value: string) {
+  return /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}:(?:0|[1-9]\d*)$/i.test(value) &&
+    Number.isSafeInteger(Number(value.split(':')[1]))
+}
+
 export type BotState = 'coder_typing' | 'courier_beam' | 'engineer_wrench' |
   'analyst_clip' | 'idle_sleep' | 'guardian_ok'
 
@@ -260,6 +287,7 @@ export type TaskCommandResult = TaskCardState & { deduplicated?: true }
 export interface DispatchInput {
   idempotencyKey?: string
   provider: AgentProvider
+  fallbackProvider?: AgentProvider
   model?: string
   source?: string
   jobCardPath?: string

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { eventNames, providers, resolveBotState } from '@relaydock/protocol'
-import type { AgentEvent, HubSettings, TaskBrief, TaskCardState, TaskDetail, TaskReport } from '@relaydock/protocol'
+import type { AgentEvent, EventPage, ExecutorHealth, HubSettings, TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskReport } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
 function setup(capacity?: number) {
@@ -275,7 +275,7 @@ test('brief projects mock metadata, caps Unicode excerpts and net paths, and est
   const brief = await read()
   assert.match(brief.contextEstimate.basis, /ASCII/)
   assert.deepEqual(brief, {
-    ...metadata, id, cwd: null, observedTurns: 1, status: 'running', usage: null,
+    ...metadata, id, routedFrom: null, cwd: null, observedTurns: 1, status: 'running', usage: null,
     firstPromptExcerpt: prompt, firstPromptExcerptTruncated: true,
     lastReplyExcerpt: reply, lastReplyExcerptTruncated: true,
     changedFilePaths: paths.slice(0, 20), changedFilePathsTruncated: true,
@@ -301,6 +301,94 @@ test('brief leaves missing text and estimates null and uses the same 404 as repo
   assert.ok(brief.contextEstimate.basis)
 })
 
+test('executor health tracks task activity across ring eviction, including stalls, queue and empty providers', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const { app, store } = createApp(2, { RELAYDOCK_STUCK_THRESHOLD_MS: '100' })
+  const health = async (): Promise<ExecutorHealth[]> => (await app.request('/api/executors/health')).json()
+  const initial = await health()
+  assert.deepEqual(initial.map(row => row.provider), [...providers])
+  assert.deepEqual(initial.find(row => row.provider === 'mock'), {
+    provider: 'mock', enabled: true, runningTasks: 0, queuedTasks: 0, suspectedStuckTasks: 0,
+    lastEventAt: null, lastTerminal: null, quota: null
+  })
+  assert.equal(initial.find(row => row.provider === 'ollama')?.queuedTasks, 1)
+  assert.equal(initial.find(row => row.provider === 'antigravity')?.lastTerminal?.status, 'needs_review')
+  const start = new Date().toISOString()
+  const { id } = store.tasks().find(task => task.status === 'streaming')!
+  t.mock.timers.tick(101)
+  store.visibilityChanged([id])
+  const stale = await health()
+  assert.deepEqual(stale.filter(row => row.runningTasks === 1 && row.suspectedStuckTasks === 1)
+    .map(row => row.provider), ['claude_code', 'opencode', 'codex'])
+  assert.deepEqual(stale.find(row => row.provider === 'codex'), {
+    provider: 'codex', enabled: true, runningTasks: 1, queuedTasks: 0, suspectedStuckTasks: 1,
+    lastEventAt: start, lastTerminal: { status: 'completed', at: start }, quota: null
+  })
+  const digest: TaskDigest = await (await app.request('/api/digest')).json()
+  assert.deepEqual(digest.executors, Object.fromEntries(stale.map(row => [row.provider, {
+    enabled: row.enabled, running: row.runningTasks, suspectedStuck: row.suspectedStuckTasks
+  }])))
+  const ts = new Date().toISOString()
+  store.append({ type: 'task.log', ts, taskId: id, turnIndex: 1, line: 'progress', stream: 'stdout' })
+  const active = (await health()).find(row => row.provider === 'codex')!
+  assert.equal(active.lastEventAt, ts)
+  assert.equal(active.suspectedStuckTasks, 0)
+  assert.deepEqual(active.lastTerminal, { status: 'completed', at: start })
+})
+
+test('disabled dispatch selects the requested fallback once and exposes the original provider from the first event', async () => {
+  const { store, request, tick } = setup()
+  const enabled = { ...store.overview().resources.enabled, codex: false }
+  await request('settings', { enabled, maxSlots: 6 })
+  const input = { provider: 'codex', fallbackProvider: 'opencode', taskType: 'coding', prompt: 'Test', idempotencyKey: 'route' }
+  const count = store.tasks().length
+  const start = store.cursor
+  const result = await request('tasks/dispatch', input)
+  assert.equal(result.status, 201)
+  const task: TaskCardState = await result.json()
+  const first = store.next(start)
+  assert.ok(first?.type === 'task.state')
+  assert.equal(first.payload.routedFrom, 'codex')
+  assert.equal(task.provider, 'opencode')
+  assert.equal(task.routedFrom, 'codex')
+  tick()
+  for (const kind of ['report', 'brief']) {
+    const summary = await (await request('tasks/' + task.id + '/' + kind)).json()
+    assert.equal(summary.provider, 'opencode')
+    assert.equal(summary.routedFrom, 'codex')
+  }
+  await request('settings', { enabled: { ...enabled, codex: true, opencode: false }, maxSlots: 6 })
+  const retry = await request('tasks/dispatch', input)
+  assert.equal(retry.status, 200)
+  assert.deepEqual(await retry.json(), { ...store.detail(task.id)!.task, deduplicated: true })
+  assert.equal(store.tasks().length, count + 1)
+  const direct = await (await request('tasks/dispatch', { ...input, idempotencyKey: 'direct' })).json()
+  assert.equal(direct.provider, 'codex')
+  assert.equal(direct.routedFrom, undefined)
+  for (const kind of ['report', 'brief'])
+    assert.equal((await (await request('tasks/' + direct.id + '/' + kind)).json()).routedFrom, null)
+})
+
+test('invalid or disabled fallback returns a specific error without publishing or reserving a key', async () => {
+  const { store, request } = setup()
+  const enabled = { ...store.overview().resources.enabled, codex: false, opencode: false }
+  await request('settings', { enabled, maxSlots: 6 })
+  const count = store.tasks().length
+  const start = store.cursor
+  const send = (fallbackProvider: unknown) => request('tasks/dispatch', {
+    provider: 'codex', fallbackProvider, taskType: 'general', prompt: 'Test', idempotencyKey: 'retry'
+  })
+  for (const fallback of ['codex', 'missing', 1, null, 'opencode']) {
+    const response = await send(fallback)
+    assert.equal(response.status, fallback === 'opencode' ? 409 : 400)
+    assert.match((await response.json()).error, /fallbackProvider/)
+  }
+  assert.equal(store.cursor, start)
+  assert.equal(store.tasks().length, count)
+  assert.equal((await send('antigravity')).status, 201)
+  assert.equal(store.tasks().length, count + 1)
+})
+
 test('validation, stop, reject and slot and adapter switches', async () => {
   const { store, tick, request, dispatch } = setup()
   const review = store.overview().tasks.find(t => t.status === 'needs_review')!
@@ -320,6 +408,48 @@ test('validation, stop, reject and slot and adapter switches', async () => {
   assert.equal((await request('settings', { ...config, maxSlots: 0 })).status, 400)
   assert.equal((await request('tasks/dispatch', {})).status, 400)
   assert.equal((await request('tasks/unknown')).status, 404)
+})
+
+test('event pages replay only the exclusive suffix, reject malformed cursors and reset on overflow or epoch change', async () => {
+  const { store, request, tick } = setup(32)
+  const since = async (cursor: string): Promise<EventPage> =>
+    (await request('events?since=' + encodeURIComponent(cursor))).json()
+  const start = store.cursor
+  const epoch = start.split(':')[0]
+  for (const query of ['', '?since=', '?since=bad', '?since=bad:1', '?since=' + start + '&since=' + start,
+    ...['-1', '01', '3.5', '1e3', '9007199254740992', '1:2'].map(s => '?since=' + epoch + ':' + s)]) {
+    assert.equal((await request('events' + query)).status, 400)
+  }
+  tick()
+  const mid = store.next(start)!.id
+  const events = []
+  for (let event = store.next(mid); event; event = store.next(event.id)) events.push(event)
+  assert.ok(events.length)
+  assert.deepEqual(await since(mid), { events, cursor: store.cursor, reset: false, truncated: false })
+  assert.deepEqual(await since(store.cursor), { events: [], cursor: store.cursor, reset: false, truncated: false })
+  for (let i = 0; i < 8; i++) tick()
+  for (const stale of [mid, setup().store.cursor, epoch + ':999999']) {
+    assert.deepEqual(await since(stale), { events: [], cursor: store.cursor, reset: true, truncated: false })
+  }
+})
+
+test('event pages cap at 500, advertise the head and resume from the last delivered ID without loss', async () => {
+  const { store, request } = setup()
+  const start = store.cursor
+  const payload = store.overview().resources
+  const emit = () => store.append({ type: 'metrics.snapshot', ts: payload.ts, payload })
+  const read = async (since: string): Promise<EventPage> => (await request('events?since=' + since)).json()
+  for (let i = 0; i < 500; i++) emit()
+  const boundary = store.cursor
+  assert.equal((await read(start)).truncated, false)
+  emit()
+  const page = await read(start)
+  assert.equal(page.truncated, true)
+  assert.equal(page.events.length, 500)
+  assert.equal(page.cursor, store.cursor)
+  assert.equal(page.latestCursor, store.cursor)
+  assert.equal(page.events.at(-1)?.id, boundary)
+  assert.deepEqual((await read(boundary)).events.map(event => event.id), [store.cursor])
 })
 
 test('SSE header wins over query, replay is exclusive, overflow and restarts signal reset', async () => {
@@ -347,7 +477,7 @@ test('token gate covers reads, writes and SSE before body validation; query is S
   const token = randomUUID()
   const { app } = createApp(undefined, { RELAYDOCK_TOKEN: token })
   for (const path of ['overview', 'digest', 'logs', 'tasks', 'tasks/t_106', 'tasks/t_106/wait', 'tasks/t_106/report',
-    'tasks/t_106/brief', 'events/stream', 'unknown']) {
+    'tasks/t_106/brief', 'executors/health', 'events', 'events/stream', 'unknown']) {
     const response = await app.request('/api/' + path)
     assert.equal(response.status, 401)
     assert.ok(!(await response.text()).includes(token))

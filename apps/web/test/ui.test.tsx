@@ -75,6 +75,34 @@ test('overview and route panels render data from the same adapter, including all
   assert.ok(container.querySelector('.log-row'))
 })
 
+test('executor dots ignore dashboard filters and show the last task event or an explicit empty state on tap', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const { app, store } = createApp(undefined, { RELAYDOCK_STUCK_THRESHOLD_MS: '100' })
+  const enabled = { ...store.overview().resources.enabled, opencode: false }
+  await app.request('/api/settings', { method: 'POST', body: JSON.stringify({ enabled, maxSlots: 6 }) })
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const render = () => act(() => root.render(<MemoryRouter initialEntries={['/?provider=ollama']}>
+    <Overview overview={store.overview()}/>
+  </MemoryRouter>))
+  const dot = (label: string) => container.querySelector<HTMLButtonElement>(`.health [aria-label^="${label} ·"]`)!
+  await render()
+  assert.equal(dot('Codex').dataset.health, 'Enabled')
+  const start = new Date().toISOString()
+  t.mock.timers.tick(101)
+  store.checkActivity()
+  await render()
+  assert.equal(dot('Codex').dataset.health, 'Suspected stall')
+  assert.equal(dot('OpenCode').dataset.health, 'Disabled')
+  assert.equal(dot('Mock').dataset.health, 'Enabled')
+  await act(() => dot('Codex').click())
+  assert.equal(container.querySelector('.health time')?.getAttribute('datetime'), start)
+  await act(() => dot('Mock').click())
+  assert.match(container.querySelector('.health')!.textContent, /暂无记录/)
+})
+
 test('Dispatch restores only current per-provider choices and clears a selection on default', async t => {
   const { app, store } = createApp(undefined, {
     RELAYDOCK_CODEX_MODELS: 'one,two', RELAYDOCK_OPENCODE_MODELS: 'vendor/small,vendor/large'
@@ -364,7 +392,7 @@ test('CLI overview, filters and detail show only reported usage, including turns
   const workspace = await mkdtemp(join(tmpdir(), 'relaydock-ui-'))
   const { app, store, shutdown } = createApp(undefined, {
     PATH: fixtures + ':' + process.env.PATH, RELAYDOCK_WORKSPACE_ROOT: workspace,
-    RELAYDOCK_OPENCODE: '1', RELAYDOCK_OPENCODE_MODEL: 'fixture/model'
+    RELAYDOCK_OPENCODE: '1', RELAYDOCK_OPENCODE_MODEL: 'fixture/model', RELAYDOCK_OPENCODE_DISCOVER_MODELS: '0'
   })
   t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
   const container = document.getElementById('root')!

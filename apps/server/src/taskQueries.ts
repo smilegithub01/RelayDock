@@ -1,8 +1,11 @@
 import { attentionReason, cumulativeDiffs, isRunningTask, isTerminalStatus, reportedTokens, statuses } from '@relaydock/protocol'
-import type { TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskEvidence, TaskReport, TaskWaitResult } from '@relaydock/protocol'
+import type { ExecutorHealth, TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskEvidence, TaskReport, TaskWaitResult } from '@relaydock/protocol'
 import type { EventStore } from './store.js'
 
-export function taskDigest(tasks: TaskCardState[]): TaskDigest {
+export function taskDigest(tasks: TaskCardState[], health: ExecutorHealth[]): TaskDigest {
+  const executors: TaskDigest['executors'] = {}
+  for (const { provider, enabled, runningTasks, suspectedStuckTasks } of health)
+    executors[provider] = { enabled, running: runningTasks, suspectedStuck: suspectedStuckTasks }
   const counts = Object.fromEntries(statuses.map(status => [status, 0])) as TaskDigest['counts']
   const attention: TaskDigest['attention'] = []
   for (const task of tasks) {
@@ -15,14 +18,15 @@ export function taskDigest(tasks: TaskCardState[]): TaskDigest {
     attention.push({ id, status, provider, source, updatedAt, title, reason,
       ...(task.suspectedStuck && { suspectedStuck: true }) })
   }
-  return { counts, attention }
+  return { counts, attention, executors }
 }
 
 function taskSummary(task: TaskCardState, cwd: string | null) {
   const { id, provider, source, status, observedTurns, model, jobCardPath, metrics } = task
   const { input_tokens, output_tokens } = metrics
   return {
-    id, provider, source, status, observedTurns, model: model ?? null, jobCardPath: jobCardPath ?? null, cwd,
+    id, provider, routedFrom: task.routedFrom ?? null, source, status, observedTurns,
+    model: model ?? null, jobCardPath: jobCardPath ?? null, cwd,
     usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens }
   }
 }

@@ -2,8 +2,8 @@ import { defaultStuckThresholdMs } from './config.js'
 import { Visibility } from './visibility.js'
 import { hostSampler, todayUsage } from './dashboard.js'
 import { randomUUID } from 'node:crypto'
-import { isRunningTask, logLimit, projectTurns, updateDetail } from '@relaydock/protocol'
-import type { AgentEvent, LogEntry, Overview, ResourceSnapshot, TaskDetail, TaskCardState } from '@relaydock/protocol'
+import { cliProviders, isRunningTask, isTerminalStatus, logLimit, projectTurns, providers, updateDetail } from '@relaydock/protocol'
+import type { AgentEvent, AgentProvider, EventPage, ExecutorHealth, LogEntry, Overview, ResourceSnapshot, TaskDetail, TaskCardState } from '@relaydock/protocol'
 
 type Incoming<T> = T extends AgentEvent ? Omit<T, 'id'> : never
 
@@ -14,6 +14,8 @@ export class EventStore {
   private readonly listeners = new Set<(event: AgentEvent) => void>()
   private readonly details = new Map<string, TaskDetail>()
   private readonly lastActivity = new Map<string, number>()
+  private readonly lastEventAt = new Map<AgentProvider, string>()
+  private readonly lastTerminal = new Map<AgentProvider, NonNullable<ExecutorHealth['lastTerminal']>>()
   private readonly sampleHost = hostSampler()
   private resources?: ResourceSnapshot
   private logs: LogEntry[] = []
@@ -47,21 +49,53 @@ export class EventStore {
 
   get cursor() { return `${this.epoch}:${this.sequence}` }
 
+  executorHealth(): ExecutorHealth[] {
+    const { enabled, providerQuotas } = this.resources!
+    const rows = new Map<AgentProvider, ExecutorHealth>()
+    for (const provider of providers) {
+      if (enabled[provider] === undefined) continue
+      const cli = cliProviders.find(key => key === provider)
+      const quota = cli && providerQuotas[cli]
+      rows.set(provider, {
+        provider, enabled: enabled[provider], runningTasks: 0, queuedTasks: 0, suspectedStuckTasks: 0,
+        lastEventAt: this.lastEventAt.get(provider) ?? null, lastTerminal: this.lastTerminal.get(provider) ?? null,
+        quota: quota ? { reported: quota.reported, online: quota.online, usedTokens: quota.usedTokens } : null
+      })
+    }
+    // Hiding a card does not free a slot or stop the executor.
+    for (const { task } of this.details.values()) {
+      const row = rows.get(task.provider)
+      if (!row) continue
+      if (isRunningTask(task)) row.runningTasks++
+      if (task.status === 'queued') row.queuedTasks++
+      if (task.suspectedStuck) row.suspectedStuckTasks++
+    }
+    return [...rows.values()]
+  }
+
+  private recordActivity(provider: AgentProvider, ts: string, status?: TaskCardState['status']) {
+    if (ts > (this.lastEventAt.get(provider) ?? '')) this.lastEventAt.set(provider, ts)
+    if (status && isTerminalStatus(status) && ts >= (this.lastTerminal.get(provider)?.at ?? ''))
+      this.lastTerminal.set(provider, { status, at: ts })
+  }
+
   // Only adapter events count as activity. Derived state, archive changes and
   // host metrics must never reset the clock or change the task's updatedAt.
   append(incoming: Incoming<AgentEvent>) {
     if (incoming.type === 'metrics.snapshot') return this.publish(incoming)
     if (incoming.type === 'task.state') {
       const task = incoming.payload
+      this.recordActivity(task.provider, incoming.ts, task.status)
       if (isRunningTask(task))
         this.lastActivity.set(task.id, Date.now())
       else this.lastActivity.delete(task.id)
       return this.publish({ ...incoming, payload: { ...task, suspectedStuck: false } })
     }
     const id = incoming.taskId
+    const task = this.details.get(id)?.task
+    if (task) this.recordActivity(task.provider, incoming.ts)
     if (this.lastActivity.has(id)) this.lastActivity.set(id, Date.now())
     this.publish(incoming)
-    const task = this.details.get(id)?.task
     if (task?.suspectedStuck)
       this.publish({ type: 'task.state', ts: incoming.ts, payload: { ...task, suspectedStuck: false } })
   }
@@ -106,6 +140,13 @@ export class EventStore {
   }
 
   restore(detail: TaskDetail) {
+    const { task } = detail
+    this.recordActivity(task.provider, task.updatedAt, task.status)
+    for (const turn of detail.turns) {
+      if (turn.finishedAt) this.recordActivity(task.provider, turn.finishedAt, turn.status)
+    }
+    const lastLog = detail.logs.at(-1)
+    if (lastLog) this.recordActivity(task.provider, lastLog.ts)
     this.lastActivity.delete(detail.task.id)
     this.details.set(detail.task.id, structuredClone({ ...detail, task: this.card(detail.task) }))
     this.logs = this.logs.filter(log => log.taskId !== detail.task.id).concat(detail.logs)
@@ -124,6 +165,18 @@ export class EventStore {
     if (epoch !== this.epoch || !Number.isSafeInteger(n) || cursor !== `${epoch}:${n}` ||
         n < Math.max(0, this.sequence - this.capacity) || n > this.sequence) return null
     return n === this.sequence ? undefined : this.ring[n % this.capacity]
+  }
+
+  eventsSince(since: string): EventPage {
+    const cursor = this.cursor
+    const events: AgentEvent[] = []
+    let next = this.next(since)
+    if (next === null) return { events, cursor, reset: true, truncated: false }
+    while (next && events.length < 500) {
+      events.push(next)
+      next = this.next(next.id)
+    }
+    return { events, cursor, reset: false, truncated: !!next, ...(next && { latestCursor: cursor }) }
   }
 
   detail(id: string) {

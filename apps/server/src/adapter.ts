@@ -17,10 +17,15 @@ export class AdapterEvents {
   }
 }
 
+export type AdapterDispatch = Omit<DispatchInput, 'fallbackProvider' | 'idempotencyKey'> & {
+  taskId: string
+  routedFrom?: AgentProvider
+}
+
 export interface AgentAdapter {
   id: string
   provider: AgentProvider
-  dispatch(input: DispatchInput & { taskId: string }): Promise<void>
+  dispatch(input: AdapterDispatch): Promise<void>
   pause(taskId: string): Promise<void>
   resume(taskId: string): Promise<void>
   stop(taskId: string): Promise<void>

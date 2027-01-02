@@ -6,7 +6,7 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
-import { actions, cliProviders, availableActions, providers, statuses, taskTypes } from '@relaydock/protocol'
+import { actions, cliProviders, availableActions, isEventCursor, providers, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, HubSettings, TaskCardState, VisibilityInput } from '@relaydock/protocol'
 import { FollowUpUnavailable } from './CliAdapter.js'
 import { createHub } from './hub.js'
@@ -172,7 +172,11 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     await next()
   })
   app.get('/api/overview', c => c.json(store.overview()))
-  app.get('/api/digest', c => c.json(taskDigest(store.overview().tasks)))
+  app.get('/api/executors/health', c => {
+    c.header('Cache-Control', 'no-store')
+    return c.json(store.executorHealth())
+  })
+  app.get('/api/digest', c => c.json(taskDigest(store.overview().tasks, store.executorHealth())))
   app.get('/api/models', async c => {
     const provider = c.req.query('provider')
     if (!choice(providers, provider)) invalid('Invalid provider')
@@ -229,8 +233,10 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   })
   app.post('/api/tasks/dispatch', async c => {
     const input = await body(c)
-    const { provider, taskType, prompt, cwd, model, jobCardPath } = input
+    const { provider, fallbackProvider, taskType, prompt, cwd, model, jobCardPath } = input
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
+    if (fallbackProvider !== undefined && (!choice(providers, fallbackProvider) || fallbackProvider === provider))
+      invalid('fallbackProvider must be a different known provider')
     if (model !== undefined && !isModelId(model, redact)) invalid('Invalid model identifier')
     const source = identifier(input.source, 'source')
     // The job card may be on the dispatcher's machine. Never resolve or open it here.
@@ -239,12 +245,16 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       invalid('jobCardPath must be an absolute path of at most 4096 characters')
     return once(c, input.idempotencyKey, 'dispatch', async taskId => {
       const directory = await workingDirectory(cwd)
-      const adapter = registry.resolve(provider)
-      if (!adapter || !store.overview().resources.enabled[provider])
-        throw new HTTPException(409, { message: 'Provider is disabled' })
-      const selected = model ?? (adapter.provider === 'mock' ? (await catalog(provider)).defaultModel : undefined)
+      const { enabled } = store.overview().resources
+      const target = enabled[provider] ? provider : fallbackProvider
+      const adapter = target && enabled[target] && registry.resolve(target)
+      if (!target || !adapter) throw new HTTPException(409, {
+        message: fallbackProvider ? 'Provider and fallbackProvider are disabled' : 'Provider is disabled'
+      })
+      const selected = model ?? (adapter.provider === 'mock' ? (await catalog(target)).defaultModel : undefined)
       await adapter.dispatch({
-        provider, taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory, source, jobCardPath
+        provider: target, routedFrom: target === provider ? undefined : provider,
+        taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory, source, jobCardPath
       })
     })
   })
@@ -284,6 +294,14 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     const config = settings(await body(c), configured)
     configure(config)
     return c.json(store.overview())
+  })
+
+  app.get('/api/events', c => {
+    const values = c.req.queries('since')
+    const since = values?.[0]
+    if (!since || values.length !== 1 || !isEventCursor(since)) invalid('Expected one since cursor (UUID:sequence)')
+    c.header('Cache-Control', 'no-store')
+    return c.json(store.eventsSince(since))
   })
 
   app.get('/api/events/stream', c => {

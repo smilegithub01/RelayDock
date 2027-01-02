@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { cliProviders, cumulativeDiffs, providers } from '@relaydock/protocol'
-import type { CliProvider, TaskBrief, TaskCardState, TaskReport, TaskType } from '@relaydock/protocol'
+import type { CliProvider, ExecutorHealth, TaskBrief, TaskCardState, TaskReport, TaskType } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
 function git(cwd: string, ...args: string[]) {
@@ -68,6 +68,35 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
   const resources = () => server.store.overview().resources
   return { root, post, get, dispatch, action, detail, until, tick: () => server.tick(), restart, resources, secret: env.FIXTURE_API_KEY! }
 }
+
+test('CLI fallback selects the target default, projects quotas and preserves routing across restart', async t => {
+  const { get, post, restart, until } = await setup(t, ['codex', 'opencode'], true)
+  const health = async (): Promise<ExecutorHealth[]> => (await get('executors/health')).json()
+  assert.equal((await post('settings', { enabled: { codex: false, opencode: true }, maxSlots: 1 })).status, 200)
+  const empty = await health()
+  assert.equal(empty.length, 2)
+  assert.deepEqual(empty.find(row => row.provider === 'codex'), {
+    provider: 'codex', enabled: false, runningTasks: 0, queuedTasks: 0, suspectedStuckTasks: 0,
+    lastEventAt: null, lastTerminal: null, quota: null
+  })
+  assert.deepEqual(empty.find(row => row.provider === 'opencode')?.quota, { online: true, reported: false, usedTokens: 0 })
+  const input = { provider: 'codex', fallbackProvider: 'opencode', idempotencyKey: 'route', taskType: 'coding', prompt: 'first' }
+  const task: TaskCardState = await (await post('tasks/dispatch', input)).json()
+  assert.equal(task.executor, 'opencode')
+  assert.equal(task.model, 'fixture/model')
+  await until(task.id, detail => detail.task.status === 'completed')
+  const target = (await health()).find(row => row.provider === 'opencode')!
+  assert.deepEqual(target.quota, { online: true, reported: true, usedTokens: 35 })
+  assert.equal(target.lastTerminal?.status, 'completed')
+  restart()
+  const retry = await post('tasks/dispatch', input)
+  assert.equal(retry.status, 200)
+  const result = await retry.json()
+  assert.equal(result.id, task.id)
+  assert.equal(result.routedFrom, 'codex')
+  assert.equal((await (await get('tasks/' + task.id + '/brief')).json()).routedFrom, 'codex')
+  assert.equal((await health()).find(row => row.provider === 'opencode')?.lastTerminal?.status, 'completed')
+})
 
 for (const provider of cliProviders) {
   test(provider + ' pins explicit, configured and native models across follow-ups and restarts', async t => {
@@ -268,7 +297,7 @@ test('CLI report matches the waited task, accumulated counters and net file chan
   const first = await report()
   const { evidence, checks, ...original } = first
   assert.deepEqual(original, {
-    ...input, id, observedTurns: 1, suspectedStuck: false, model: 'fixture/model', status: 'completed', createdAt, updatedAt,
+    ...input, id, routedFrom: null, observedTurns: 1, suspectedStuck: false, model: 'fixture/model', status: 'completed', createdAt, updatedAt,
     durationMs: Date.parse(updatedAt) - Date.parse(createdAt!), usage: { input_tokens: 30, output_tokens: 5 },
     changedFiles: 1, finalReply: 'OK', finalReplyLimit: 2000, finalReplyTruncated: false
   })
