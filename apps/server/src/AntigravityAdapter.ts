@@ -5,8 +5,9 @@ import type { CliDriver, CliUpdate } from './cliProcess.js'
 
 const antigravity: CliDriver = {
   provider: 'antigravity', name: 'Antigravity', command: commands.antigravity,
-  turn(prompt, session, model) {
-    const args = ['--print', prompt, '--output-format', 'stream-json', '--dangerously-skip-permissions', '--no-server']
+  turn(prompt, session, model, readOnly) {
+    const permissions = readOnly ? ['--mode', 'plan', '--sandbox', '--disable-slash-commands'] : ['--dangerously-skip-permissions']
+    const args = ['--print', prompt, '--output-format', 'stream-json', ...permissions, '--no-server']
     if (model) args.push('--model', model)
     if (session) args.push('--conversation', session)
     const responses = new Map<number, string>()

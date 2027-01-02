@@ -34,11 +34,14 @@ function read(event: Record<string, unknown>): CliUpdate | undefined {
 
 export const codexDriver: CliDriver = {
   provider: 'codex', command: commands.codex, name: 'Codex',
-  turn(prompt, session, model) {
-    const flags = ['--json', '--dangerously-bypass-approvals-and-sandbox']
-    if (model) flags.push('--model', model)
-    flags.push('--')
-    const args = session ? ['exec', 'resume', ...flags, session, '-'] : ['exec', ...flags, '-']
+  turn(prompt, session, model, readOnly) {
+    const args = ['exec']
+    if (readOnly) args.push('--sandbox', 'read-only', '-c', 'approval_policy="never"')
+    if (session) args.push('resume')
+    args.push('--json')
+    if (!readOnly) args.push('--dangerously-bypass-approvals-and-sandbox')
+    if (model) args.push('--model', model)
+    args.push('--', ...(session ? [session] : []), '-')
     return { args, stdin: prompt, read }
   }
 }

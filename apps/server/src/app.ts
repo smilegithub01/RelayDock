@@ -13,6 +13,7 @@ import { childEnvironment } from './cliWorkspace.js'
 import { FollowUpUnavailable } from './CliAdapter.js'
 import { applyRoleTemplate, withoutRoleTemplate } from './roleTemplates.js'
 import { createHub } from './hub.js'
+import { validateEvidence } from './verification.js'
 import { dashboardConfig } from './config.js'
 import { createModelCatalog } from './modelCatalog.js'
 import { isModelId } from './modelId.js'
@@ -78,7 +79,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   const visibility = new Visibility(env.RELAYDOCK_DATA_DIR)
   const store = new EventStore(capacity, visibility,
     env.RELAYDOCK_STUCK_THRESHOLD_MS ? Number(env.RELAYDOCK_STUCK_THRESHOLD_MS) : undefined, dashboardConfig(env))
-  const { registry, cliFor, cwdFor, configured, configure, tick, shutdown, track, flush, submit } = createHub(env, store)
+  const { registry, cliFor, cwdFor, configured, configure, tick, shutdown, track, flush, submit, recordVerification } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN
   const redact = redactor(env)
@@ -299,6 +300,16 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     const snapshot = detail(c.req.param('id'))
     return c.json(taskReport(snapshot, workspace(snapshot.task)))
   })
+  app.post('/api/tasks/:id/evidence', async c => {
+    const input: unknown = await c.req.json().catch(() => null)
+    const { task, diffs } = detail(c.req.param('id'))
+    if (task.role === 'verifier' || !isTerminalStatus(task.status))
+      throw new HTTPException(409, { message: 'Submit evidence on a finished worker task' })
+    const result = validateEvidence(input, diffs.map(diff => diff.filePath), redact)
+    recordVerification(task.id, result)
+    flush()
+    return c.json(result.validation, result.validation.passed ? 200 : 422)
+  })
   app.get('/api/tasks/:id/brief', c => {
     const snapshot = detail(c.req.param('id'))
     return c.json(taskBrief(snapshot, workspace(snapshot.task)))
@@ -356,6 +367,9 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       invalid('fallbackProvider must be a different known provider')
     if (parentTaskId !== undefined && (typeof parentTaskId !== 'string' || !store.detail(parentTaskId)))
       invalid('parentTaskId must identify an existing task')
+    const worker = taskRole === 'verifier' && parentTaskId ? detail(parentTaskId).task : undefined
+    if (worker?.provider === provider) invalid('Verifier must use a different provider from its parent')
+    if (taskRole === 'verifier' && worktree) invalid('A read-only verifier cannot create a worktree')
     if (model !== undefined && !isModelId(model, redact)) invalid('Invalid model identifier')
     const source = identifier(input.source, 'source')
     // The job card may be on the dispatcher's machine. Never resolve or open it here.
@@ -367,6 +381,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       const directory = await workingDirectory(cwd)
       const { enabled } = store.overview().resources
       const target = enabled[provider] ? provider : fallbackProvider
+      if (worker && target === worker.provider) invalid('Verifier must use a different provider from its parent')
       const adapter = target && enabled[target] && registry.resolve(target)
       if (!target || !adapter) throw new HTTPException(409, {
         message: fallbackProvider ? 'Provider and fallbackProvider are disabled' : 'Provider is disabled'
@@ -386,6 +401,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
         provider: target, routedFrom: target === provider ? undefined : provider,
         taskType, model: selected, title: title ?? deriveTitle(text, taskRole), explicitTitle: title ? true : undefined,
         prompt: applyRoleTemplate(text, taskRole),
+        evidencePackage: worker && detail(worker.id).verification?.evidencePackage,
         taskId, parentTaskId, cwd: directory, source, jobCardPath,
         role: taskRole ?? null, worktree: tree
       })

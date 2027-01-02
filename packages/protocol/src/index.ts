@@ -5,7 +5,7 @@ export const providers = [...cliProviders, 'ollama', 'mock'] as const
 export const statuses = ['queued', 'running', 'streaming', 'building', 'needs_review', 'completed', 'failed', 'stopped'] as const
 export const taskTypes = ['coding', 'streaming_doc', 'building', 'review', 'audit', 'general'] as const
 export const actions = ['pause', 'resume', 'stop', 'approve', 'reject'] as const
-export const roles = ['research', 'formalizer', 'executor', 'perf', 'lander'] as const
+export const roles = ['research', 'formalizer', 'executor', 'perf', 'lander', 'verifier'] as const
 
 export type HistoryProvider = typeof historyProviders[number]
 export type CliProvider = typeof cliProviders[number]
@@ -196,6 +196,36 @@ export interface TaskCheck {
   passed: boolean | null
 }
 
+export interface EvidencePackage {
+  commit: string
+  tests: { command: string; passed: number; total: number }
+  changedFiles: string[]
+  screenshots: string[]
+  tunnelCheck?: { status: number; checkedAt: string }
+  skipReason?: string
+}
+
+export type EvidenceField = 'commit' | 'tests.command' | 'tests.passed' | 'tests.total' |
+  'changedFiles' | 'screenshots' | 'tunnelCheck' | 'tunnelCheck.status' | 'tunnelCheck.checkedAt' | 'skipReason'
+
+export interface EvidenceValidation {
+  passed: boolean
+  checks: { field: EvidenceField; passed: boolean; reason: string }[]
+}
+
+export interface VerifierVerdict {
+  verdict: 'pass' | 'fail'
+  checks: { check: string; result: 'pass' | 'fail'; evidence: string; missing?: string }[]
+  issue?: 'invalidVerdict' | 'incompleteEvidence'
+}
+
+export interface TaskVerification {
+  validation?: EvidenceValidation
+  evidencePackage?: EvidencePackage
+  verifierTaskId?: string
+  verdict?: VerifierVerdict
+}
+
 export interface TaskReport extends TaskSummary, Pick<TaskCardState, 'worktree' | 'updatedAt' | 'interrupted' | 'suspectedStuck'> {
   handoffSuggested: boolean
   createdAt: string | null
@@ -205,6 +235,7 @@ export interface TaskReport extends TaskSummary, Pick<TaskCardState, 'worktree' 
   finalReplyLimit: number
   finalReplyTruncated: boolean
   evidence: TaskEvidence
+  verification?: TaskVerification
   checks: TaskCheck[]
 }
 
@@ -279,10 +310,11 @@ export type AgentEvent =
   | { id: string; type: 'task.reply'; ts: string; taskId: string; payload: ReplyBlock }
   | { id: string; type: 'task.tool'; ts: string; taskId: string; payload: ToolCallRecord }
   | { id: string; type: 'task.diff'; ts: string; taskId: string; payload: DiffHunk }
+  | { id: string; type: 'task.verification'; ts: string; taskId: string; payload: TaskVerification }
   | { id: string; type: 'metrics.snapshot'; ts: string; payload: ResourceSnapshot };
 
 export const eventNames = [
-  'task.state', 'task.step', 'task.log', 'task.reply', 'task.tool', 'task.diff', 'metrics.snapshot'
+  'task.state', 'task.step', 'task.log', 'task.reply', 'task.tool', 'task.diff', 'task.verification', 'metrics.snapshot'
 ] as const satisfies readonly AgentEvent['type'][]
 
 export interface EventPage {
@@ -463,6 +495,7 @@ export interface SearchResponse {
 }
 
 export interface TaskDetail extends LogSnapshot {
+  verification?: TaskVerification
   imported?: boolean
   importedTurnCount?: number
   task: TaskCardState
@@ -508,6 +541,7 @@ export function updateDetail(detail: TaskDetail, event: AgentEvent): TaskDetail 
   const id = detail.task.id
   if ('taskId' in event && event.taskId !== id) return detail
   switch (event.type) {
+    case 'task.verification': return { ...detail, verification: event.payload }
     case 'task.state': {
       const task = event.payload
       if (task.id !== id) return detail
@@ -517,6 +551,7 @@ export function updateDetail(detail: TaskDetail, event: AgentEvent): TaskDetail 
         previous.input_tokens !== metrics.input_tokens || previous.output_tokens !== metrics.output_tokens)
       return {
         ...detail, task, turns: projectTurns(detail.turns, task),
+        ...(task.turn.index !== detail.task.turn.index && task.role !== 'verifier' && { verification: undefined }),
         history: sample ? [...detail.history, { ...metrics, ts: event.ts }].slice(-historyLimit) : detail.history
       }
     }

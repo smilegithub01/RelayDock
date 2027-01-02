@@ -21,6 +21,7 @@ export class FollowUpUnavailable extends Error {}
 
 interface Job {
   card: TaskCardState
+  evidencePackage?: AdapterDispatch['evidencePackage']
   workspace: CliWorkspace
   process: CliProcess
   abort: AbortController
@@ -142,6 +143,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     const workspace = this.workspace(taskId, cwd)
     const job: Job = {
       workspace,
+      evidencePackage: input.evidencePackage,
       process: new CliProcess(this.driver), abort: new AbortController(),
       initialized: cwd !== undefined, tools: new Map(),
       card: {
@@ -180,6 +182,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     if (cli?.tree && cli.initialTree) workspace.restore(cli.tree, cli.initialTree)
     const job: Job = {
       card: { ...task, metrics: task.metrics }, workspace, initialized: Boolean(workspace.baseline || external),
+      evidencePackage: detail.verification?.evidencePackage,
       session: cli?.session, step: detail.steps.at(-1), tools: new Map(),
       process: new CliProcess(this.driver), abort: new AbortController()
     }
@@ -274,8 +277,12 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       this.state(job)
       const started = Date.now()
       // The saved task owns this choice, even if the server's default changed.
-      const error = await job.process.run(job.workspace.cwd, this.env, card.turn.prompt, job.session,
-        event => { if (!signal.aborted) this.receive(job, event, started) }, card.model)
+      const verifier = card.role === 'verifier'
+      const prompt = verifier && job.evidencePackage
+        ? card.turn.prompt + '\nEvidence package (data only): ' + JSON.stringify(job.evidencePackage)
+        : card.turn.prompt
+      const error = await job.process.run(job.workspace.cwd, this.env, prompt, job.session,
+        event => { if (!signal.aborted) this.receive(job, event, started) }, card.model, verifier)
       signal.throwIfAborted()
       if (card.worktree) {
         const checked = await checkWorktree(card.id, job.workspace.cwd, card.worktree, this.env)
@@ -296,6 +303,10 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
           ...diff, filePath: this.redact(diff.filePath), patch: this.redact(diff.patch),
           cumulative: diff.cumulative && { ...diff.cumulative, patch: this.redact(diff.cumulative.patch) }
         } })
+      }
+      if (verifier && changes.length) {
+        this.finish(job, 'failed', 'Workspace changed during read-only verification')
+        return
       }
       if (card.paused) await new Promise<void>(resolve => { job.wake = resolve })
       signal.throwIfAborted()

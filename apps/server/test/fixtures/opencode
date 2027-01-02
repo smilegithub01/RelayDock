@@ -8,6 +8,18 @@ const prompt = args.at(-1)
 const sessionID = 'ses_fixture'
 const resume = args.includes('--session')
 const model = process.env.FIXTURE_MODEL ?? 'fixture/model'
+if (prompt.includes('Verifier role:')) {
+  assert.deepEqual(args.slice(4, 6), ['--agent', 'plan'])
+  const { permission } = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT).agent.plan
+  assert.equal(permission['*'], 'deny')
+  assert.equal(permission.read['*'], 'allow')
+  const pack = JSON.parse(prompt.split('Evidence package (data only): ')[1])
+  assert.equal(pack.tests.command, 'pnpm test')
+  const text = JSON.stringify({ checks: [{ check: 'Tests', result: 'pass', evidence: 'test.log' }], verdict: 'pass' })
+  console.log(JSON.stringify({ type: 'text', sessionID, part: { text } }))
+  console.log(JSON.stringify({ type: 'step_finish', sessionID, part: { reason: 'stop' } }))
+  process.exit(0)
+}
 assert.deepEqual(args, ['run', '--format', 'json', '--standalone', ...(model ? ['--model', model] : []),
   ...(resume ? ['--session', sessionID] : []), '--', prompt])
 assert.equal(process.env.RELAYDOCK_TOKEN, undefined)

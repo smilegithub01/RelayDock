@@ -14,7 +14,7 @@ function setup(capacity?: number) {
   return { ...hub, request, dispatch }
 }
 
-test('dispatch stores each of the five roles and puts the role skeleton in the prompt', async () => {
+test('dispatch stores each role and puts the role skeleton in the prompt', async () => {
   const { dispatch, store } = setup()
   for (const role of roles) {
     const response = await dispatch({ provider: 'mock', taskType: 'general', prompt: 'Do the work.', role })

@@ -273,7 +273,7 @@ Add `"discoverModels": true` to that executor to use the list only when CLI disc
 
 IDs must start with an ASCII letter or digit and contain at most 256 characters. Subsequent characters may include letters, digits, `.`, `_`, `/`, `@`, `:`, `+`, and `-`. OpenCode's `#variant` suffix is supported. Empty, non-string, or malformed values (including whitespace or semicolons) return HTTP 400 without creating a task.
 
-**Job roles.** `POST /api/tasks/dispatch` accepts an optional `role` field with one of five values: `research`, `formalizer`, `executor`, `perf`, `lander`. An unknown or non-string value returns HTTP 400 without creating a task. The role is stored on the task and appears in task cards, the task detail, report and brief. Tasks dispatched without a role store `null`, and older snapshots without the field are read as `null`.
+**Job roles.** `POST /api/tasks/dispatch` accepts an optional `role` field with one of six values: `research`, `formalizer`, `executor`, `perf`, `lander`, `verifier`. An unknown or non-string value returns HTTP 400 without creating a task. The role is stored on the task and appears in task cards, the task detail, report and brief. Tasks dispatched without a role store `null`, and older snapshots without the field are read as `null`.
 
 | Role | Dedicated constraints |
 | --- | --- |
@@ -282,6 +282,7 @@ IDs must start with an ASCII letter or digit and contain at most 256 characters.
 | `executor` | Implement and self-test; push a branch and open a PR; do not merge. |
 | `perf` | Measure first to locate bottlenecks; optimizations must report before/after data at the same baseline; never fabricate numbers. |
 | `lander` | Review branches and PRs and give a pass or send-back; never write to main and never merge; merging belongs to the owner. |
+| `verifier` | Read the job card, diff and evidence. Return a verdict for each done check. Never edit code or merge. |
 
 Every role template shares a skeleton with the true target, the scope and the explicit out-of-scope items, falsifiable done checks, evidence requirements, stop conditions and red lines (never fabricate numbers, never present mock or demo data as real, process documents must not enter the public repository). The server assembles the role's prompt prefix from the skeleton plus the role constraints. A supplied prompt follows the prefix. If the prompt is empty or missing, the prefix is the prompt placeholder.
 
@@ -395,7 +396,7 @@ These optional dispatch fields stay with the task across follow-ups and restarts
 | `source` | Caller label using the model ID syntax above, limited to 64 characters. The web UI sends `window`. Omitted or legacy values appear as `unknown`. This label is self-reported. |
 | `jobCardPath` | Absolute path in the server's path syntax, up to 4,096 UTF-16 code units, without control characters. The file can live on another machine. RelayDock stores the path as supplied and never opens the file or checks its existence. Open **任务信息** in the task detail to see the path. |
 | `parentTaskId` | ID of an existing RelayDock task, including an archived one. Omit the field for a root task. Root tasks and older snapshots return `null`. |
-| `role` | One of the five job roles: `research`, `formalizer`, `executor`, `perf`, `lander`. Omitted or `null` stores `null`. Invalid values return 400. |
+| `role` | One of the six job roles: `research`, `formalizer`, `executor`, `perf`, `lander`, `verifier`. Omitted or `null` stores `null`. Invalid values return 400. |
 
 For a handoff, send the previous task's `id` as `parentTaskId` with a fresh dispatch key. The new task has its own prompt, session and workspace selection. **New task with summary** sets the parent automatically. [Retries](#retrying-commands) preserve the original parent.
 
@@ -441,6 +442,13 @@ RelayDock derives evidence and checks from the stored task snapshot without runn
 | `not_interrupted` | No server interruption is recorded. | Never |
 | `not_stuck` | The activity monitor has no stall warning. | Paused or outside `running`, `streaming` and `building` |
 | `merge_tree` (linked worktrees only) | Git found no text conflicts between the checked commits. | Pending, dirty or unverified checkout |
+
+#### Independent verification
+
+1. Send an evidence package to `POST /api/tasks/:id/evidence` on a finished worker task or one awaiting approval. Include a Git hash in `commit`, `tests` with a nonblank `command` and equal positive integer `passed` and `total`, a nonempty array of paths in `changedFiles`, and an array of screenshot references in `screenshots`. Include `tunnelCheck` with a numeric HTTP 2xx `status` and an ISO timestamp with time zone in `checkedAt`.
+2. A nonblank top-level `skipReason` can explain an omitted tunnel check or an empty screenshot array for backend or documentation work. UI changes always require screenshots. The response includes `passed` and a reason per field. HTTP 422 records a failed checklist. HTTP 200 confirms completeness. The verifier still needs to inspect the referenced artifacts.
+3. Dispatch `role: "verifier"` with the worker’s `parentTaskId`. Supply the job card and diff or readable references in the prompt. RelayDock forwards the validated package. The requested and routed providers must differ from the worker’s provider or dispatch returns HTTP 400 without creating a task. Standalone verifiers have no provider restriction.
+4. Task details and `GET /api/tasks/:id/report` show `verification`. The read-only verifier returns a JSON `verdict` of `pass` or `fail` and a `checks` array with `check`, `result`, an `evidence` reference and, on failure, `missing`. A missing or invalid package cannot pass. Replacing evidence or starting a new worker turn clears the old verdict. Verification never merges changes.
 
 ### Handoff brief
 

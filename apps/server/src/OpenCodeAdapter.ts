@@ -5,8 +5,9 @@ import type { CliDriver, CliUpdate } from './cliProcess.js'
 
 const openCode: CliDriver = {
   provider: 'opencode', name: 'OpenCode', command: commands.opencode,
-  turn(prompt, session, model) {
+  turn(prompt, session, model, readOnly) {
     const args = ['run', '--format', 'json', '--standalone']
+    if (readOnly) args.push('--agent', 'plan')
     if (model) args.push('--model', model)
     if (session) args.push('--session', session)
     args.push('--', prompt)
@@ -55,7 +56,10 @@ const openCode: CliDriver = {
         input: preview(state.input), output: preview(state.output ?? state.error)
       } }
     }
-    return { args, read }
+    // Override the plan agent's default shell access and plan-file write exception.
+    const permission = { '*': 'deny', read: { '*': 'allow', '*.env': 'deny', '*.env.*': 'deny' }, glob: 'allow', grep: 'allow', list: 'allow' }
+    const env = readOnly ? { OPENCODE_CONFIG_CONTENT: JSON.stringify({ agent: { plan: { permission } } }) } : undefined
+    return { args, read, env }
   }
 }
 

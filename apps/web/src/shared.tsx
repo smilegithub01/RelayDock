@@ -27,7 +27,7 @@ export const statusNames: Record<TaskStatus, MessageKey> = {
   building: 'building', needs_review: 'reviewNeeded', failed: 'failed', stopped: 'stopped'
 }
 export const roleNames: Record<TaskRole, MessageKey> = {
-  research: 'research', formalizer: 'formalize', executor: 'execute', perf: 'performance', lander: 'acceptance'
+  research: 'research', formalizer: 'formalize', executor: 'execute', perf: 'performance', lander: 'acceptance', verifier: 'verifier'
 }
 
 export const actionNames: Record<TaskAction, MessageKey> = {

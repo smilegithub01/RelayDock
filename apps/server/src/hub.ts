@@ -1,5 +1,6 @@
 import { providers } from '@relaydock/protocol'
-import type { AgentEvent, HubSettings, ResourceSnapshot, TaskCardState } from '@relaydock/protocol'
+import type { AgentEvent, HubSettings, ResourceSnapshot, TaskCardState, TaskVerification } from '@relaydock/protocol'
+import { parseVerdict } from './verification.js'
 import { AdapterRegistry } from './adapter.js'
 import type { CliAdapter } from './CliAdapter.js'
 import { AntigravityAdapter } from './AntigravityAdapter.js'
@@ -54,9 +55,37 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
     dirty.delete(id)
   }
 
+  function recordVerification(taskId: string, payload: TaskVerification) {
+    store.append({ type: 'task.verification', taskId, ts: new Date().toISOString(), payload })
+    untouchedSeeds.delete(taskId)
+    if (files) dirty.add(taskId)
+  }
+
+  function updateVerifier({ id, parentTaskId, status, turn }: TaskCardState) {
+    const detail = store.detail(id)!
+    const parent = parentTaskId ? store.detail(parentTaskId) : undefined
+    const current = detail.verification
+    const { validation, evidencePackage } = current ?? parent?.verification ?? {}
+    const next: TaskVerification = { validation, evidencePackage, verifierTaskId: id }
+    if (status === 'completed' || status === 'needs_review') {
+      if (current?.verdict) return
+      const block = detail.blocks?.findLast(b => b.kind === 'reply' && b.turnIndex === turn.index)
+      next.verdict = parseVerdict(block?.kind === 'reply' ? block.text : '', !!validation?.passed)
+    } else if (current && !current.verdict) return
+    recordVerification(id, next)
+    // Replacing evidence, starting a new worker turn or dispatching a newer
+    // verifier revokes this review's right to publish on the worker.
+    if (parent && (!current || parent.verification?.verifierTaskId === id)) {
+      recordVerification(parent.task.id, next)
+      if (files && !requests.submitting(parent.task.id)) save(parent.task.id)
+    }
+  }
+
   function append(event: AgentEvent) {
     store.append(event)
-    if (!files || restoring || event.type !== 'task.state') return
+    if (restoring || event.type !== 'task.state') return
+    if (event.payload.role === 'verifier') updateVerifier(event.payload)
+    if (!files) return
     const { id, status } = event.payload
     if (untouchedSeeds.has(id)) return
     // Coalesce high-frequency streaming writes. Commands and terminal states
@@ -94,7 +123,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   refresh()
   restoring = false
   return {
-    registry, configured, cliFor,
+    registry, configured, cliFor, recordVerification,
     submit(key: string, id: string, operation: (id: string) => Promise<void>) {
       return requests.run(key, id, operation, save)
     },
