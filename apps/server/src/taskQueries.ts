@@ -1,4 +1,4 @@
-import { attentionReason, cumulativeDiffs, isRunningTask, isTerminalStatus, reportedTokens, statuses } from '@relaydock/protocol'
+import { attentionReason, cumulativeDiffs, handoffSuggested, isRunningTask, isTerminalStatus, reportedTokens, statuses } from '@relaydock/protocol'
 import type { ExecutorHealth, TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskEvidence, TaskReport, TaskWaitResult } from '@relaydock/protocol'
 import type { EventStore } from './store.js'
 
@@ -57,6 +57,7 @@ export function taskBrief({ task, turns, blocks, diffs }: TaskDetail, cwd: strin
   const files = cumulativeDiffs(diffs)
   return {
     ...taskSummary(task, cwd),
+    handoffSuggested: handoffSuggested(task),
     changedFilePaths: files.slice(0, changedFileLimit).map(file => file.filePath),
     changedFilePathsTruncated: files.length > changedFileLimit,
     firstPromptExcerpt: prompt.text, firstPromptExcerptTruncated: prompt.truncated,
@@ -101,7 +102,7 @@ export function taskReport(detail: TaskDetail, cwd: string | null): TaskReport {
   const text = reply && reply.kind === 'reply' ? reply.text : ''
   const result = excerpt(text, finalReplyLimit)
   return {
-    ...metadata, suspectedStuck: task.suspectedStuck, interrupted: task.interrupted,
+    ...metadata, handoffSuggested: handoffSuggested(task), suspectedStuck: task.suspectedStuck, interrupted: task.interrupted,
     createdAt: createdAt ?? null, updatedAt, durationMs: duration >= 0 ? duration : null,
     changedFiles: evidence.totals.files,
     finalReply: result.text, finalReplyLimit, finalReplyTruncated: result.truncated,

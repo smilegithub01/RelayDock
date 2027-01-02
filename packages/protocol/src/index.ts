@@ -146,6 +146,7 @@ interface TaskSummary extends Pick<TaskCardState, 'id' | 'parentTaskId' | 'provi
 }
 
 export interface TaskBrief extends TaskSummary {
+  handoffSuggested: boolean
   changedFilePaths: string[]
   changedFilePathsTruncated: boolean
   firstPromptExcerpt: string | null
@@ -174,6 +175,7 @@ export interface TaskCheck {
 }
 
 export interface TaskReport extends TaskSummary, Pick<TaskCardState, 'updatedAt' | 'interrupted' | 'suspectedStuck'> {
+  handoffSuggested: boolean
   createdAt: string | null
   durationMs: number | null
   changedFiles: number
@@ -182,6 +184,11 @@ export interface TaskReport extends TaskSummary, Pick<TaskCardState, 'updatedAt'
   finalReplyTruncated: boolean
   evidence: TaskEvidence
   checks: TaskCheck[]
+}
+
+/** Whether the stored turn count has reached the deterministic Codex handoff reminder. */
+export function handoffSuggested(task: Pick<TaskCardState, 'provider' | 'observedTurns'>) {
+  return task.provider === 'codex' && task.observedTurns >= 65
 }
 
 export function isTerminalStatus(status: TaskStatus) {
@@ -296,6 +303,12 @@ export interface DispatchInput {
   prompt: string
   taskType: TaskType
   cwd?: string
+}
+export interface HandoffInput {
+  provider?: AgentProvider
+  fallbackProvider?: AgentProvider
+  prompt?: string
+  idempotencyKey?: string
 }
 export type SteerInput = ({ instruction: string } | { cancel: string[] }) & { idempotencyKey?: string }
 export interface ActionInput { action: TaskAction }

@@ -1,6 +1,6 @@
 import { eventNames, isEventCursor, logLimit, updateDetail } from '@relaydock/protocol'
 import type {
-  ActionInput, AgentEvent, AgentProvider, DispatchInput, EventPage, ExecutorHealth, HubSettings, LogSnapshot, ModelCatalog, Overview,
+  ActionInput, AgentEvent, AgentProvider, DispatchInput, EventPage, ExecutorHealth, HandoffInput, HubSettings, LogSnapshot, ModelCatalog, Overview,
   SteerInput, TaskBrief, TaskCommandResult, TaskCardState, TaskDetail, TaskReport, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult
 } from '@relaydock/protocol'
 
@@ -41,7 +41,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json()
 }
 
-function post<T>(path: string, data: DispatchInput | ActionInput | SteerInput | HubSettings | ResumeInput | VisibilityInput) {
+function post<T>(path: string, data: DispatchInput | ActionInput | HandoffInput | SteerInput | HubSettings | ResumeInput | VisibilityInput) {
   return request<T>(path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
   })
@@ -51,7 +51,7 @@ function post<T>(path: string, data: DispatchInput | ActionInput | SteerInput | 
 // never reuse it for a changed draft or an independent control.
 export function taskCommands() {
   let last: { body: string; key: string; until: number } | undefined
-  async function send(path: string, input: DispatchInput | SteerInput | ResumeInput) {
+  async function send(path: string, input: DispatchInput | HandoffInput | SteerInput | ResumeInput) {
     const body = JSON.stringify([path, input])
     if (!last || last.body !== body || Date.now() >= last.until) {
       // getRandomValues is also available on LAN origins without HTTPS.
@@ -68,6 +68,7 @@ export function taskCommands() {
   return {
     resume: (id: string, input: ResumeInput) => send('history/' + encodeURIComponent(id) + '/resume', input),
     dispatch: (input: DispatchInput) => send('tasks/dispatch', { ...input, source: 'window' }),
+    handoff: (id: string, input: HandoffInput) => send(`tasks/${encodeURIComponent(id)}/handoff`, input),
     steer: (id: string, input: SteerInput) => send(`tasks/${id}/steer`, input)
   }
 }

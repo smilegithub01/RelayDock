@@ -277,6 +277,7 @@ test('brief projects mock metadata, caps Unicode excerpts and net paths, and est
   assert.match(brief.contextEstimate.basis, /ASCII/)
   assert.deepEqual(brief, {
     ...metadata, id, parentTaskId: null, routedFrom: null, cwd: null, observedTurns: 1, status: 'running', usage: null,
+    handoffSuggested: false,
     firstPromptExcerpt: prompt, firstPromptExcerptTruncated: true,
     lastReplyExcerpt: reply, lastReplyExcerptTruncated: true,
     changedFilePaths: paths.slice(0, 20), changedFilePathsTruncated: true,

@@ -258,6 +258,16 @@ Use `GET /api/tasks/:id/brief` before changing executors or continuing a long co
 
 `contextEstimate` contains `estimated: true`, a readable `basis` and `estimatedTokens`. It counts all stored turn prompts and reply blocks before excerpt limits, excluding tools, logs and patches. Each ASCII code point contributes ¼ token and each other code point (including Chinese) contributes one. Round the sum up once. With no text the estimate is `null`. This rough estimate cannot determine billing or remaining context. Only `usage` contains CLI-reported counts.
 
+### Handoff continuation
+
+`POST /api/tasks/:id/handoff` creates a fresh child task from the stored handoff brief. The endpoint never starts a handoff on its own. A person or another explicitly authorized client must request it after reviewing the brief. The parent must exist or the endpoint returns 404.
+
+The optional JSON fields are `provider`, `fallbackProvider`, `prompt` and `idempotencyKey`. The provider defaults to the parent provider. Provider selection follows the dispatch rules, so a disabled provider can be routed once to an enabled fallback. If neither is enabled the endpoint returns 409 and creates no task. The child uses `source: "handoff"`, `parentTaskId` set to the parent ID and the parent's workspace when one is available. It receives its own task ID and session.
+
+The child prompt is assembled on the server from a bounded, deterministic excerpt containing the parent title, status, observed turns, changed file names, latest reply excerpt and any optional appended instruction. Absolute workspace paths are omitted from this prompt and token-like values are redacted. Long excerpts are marked as truncated. The response is 201 with the child task. Reusing an accepted idempotency key returns the same child with 200 and `deduplicated: true` without creating another task.
+
+Task reports and briefs expose `handoffSuggested`. It is true only when the task provider is Codex and `observedTurns` is at least 65. The Web detail page shows **交接续跑** for that reminder and for terminal tasks. It first opens a brief preview and optional instruction field. A second **确认交接续跑** click is required before the POST, and a successful response navigates to the child detail page. The 65-turn warning uses the same manual confirmation entry. There is no automatic handoff.
+
 ### Task digest and activity
 
 `GET /api/digest` uses the overview's unarchived task set for `counts` and `attention`. `counts` includes every primary status, even when zero. `attention` is an empty array when nothing needs attention. Each entry has `id`, `provider`, `source`, `updatedAt`, `status`, a title capped at 80 Unicode code points and one `reason` from `needs_review`, `failed`, `suspected_stuck` or `interrupted`. The compact `executors` object maps each configured provider to `{enabled, running, suspectedStuck}` from [executor health](#executor-health).

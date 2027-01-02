@@ -1,14 +1,14 @@
 import { lazy, Suspense, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
 import { ArrowLeft, ArrowUpRight, Activity, Download, FileCode2, PanelRight, X } from 'lucide-react'
-import { availableActions, cumulativeDiffs, isTerminalStatus, turnIndex } from '@relaydock/protocol'
+import { availableActions, cumulativeDiffs, handoffSuggested, isTerminalStatus, turnIndex } from '@relaydock/protocol'
 import type { DiffHunk, HistoryDetail, TaskCardState, TaskDetail } from '@relaydock/protocol'
 import { api, connectionLabel } from './feed'
 import type { Connection } from './feed'
 import { Steer } from './Steer'
 import { ApprovalCard } from './ApprovalCard'
-import { EvidencePanel, TurnWarning } from './TaskEvidence'
+import { EvidencePanel, HandoffConfirm, TurnWarning } from './TaskEvidence'
 import { Conversation } from './Conversation'
 import type { Delivery } from './Conversation'
 import { LogList } from './Logs'
@@ -52,8 +52,9 @@ function Outputs({ detail, tab, select, turn, clear, close }: {
   </aside>
 }
 
-function Heading({ task, detail, now, readOnly, open }: {
+function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailable }: {
   task: TaskCardState; detail?: TaskDetail; now: string; readOnly?: boolean; open: () => void
+  onHandoff: () => void; handoffAvailable: boolean
 }) {
   const { run, busy, message } = useCommand()
   const [show, toggle] = useState(false)
@@ -78,6 +79,7 @@ function Heading({ task, detail, now, readOnly, open }: {
       </div>
     </div>
     <Status task={task}/>
+    {handoffAvailable && <button type="button" className="primary handoff-heading" onClick={onHandoff}>交接续跑</button>}
     <button aria-label="任务信息" aria-expanded={show} onClick={() => toggle(!show)}><Activity size={16}/></button>
     <button className="drawer-toggle" aria-label="查看产物" onClick={open}><PanelRight size={16}/></button>
     {show && <button className="dismiss" aria-label="关闭任务信息" onClick={() => toggle(false)}/>}
@@ -135,15 +137,19 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
   const [drawer, open] = useState(tab === '原始日志' || params.get('tab') === 'diff')
   const [turn, filter] = useState<number>()
   const [delivery, deliver] = useState<Delivery>()
+  const [handoffOpen, setHandoffOpen] = useState(false)
+  const navigate = useNavigate()
   const composer = useRef<{ send: (text: string) => void }>(null)
   const terminal = isTerminalStatus(task.status)
+  const handoffAvailable = !archive && (terminal || handoffSuggested(task))
   function inspect(index?: number) {
     filter(index)
     select('Diff')
     open(true)
   }
   return <main className="detail-page" onKeyDown={e => { if (e.key === 'Escape') open(false) }}>
-    <Heading task={task} detail={detail} now={now} readOnly={readOnly} open={() => open(true)}/>
+    <Heading task={task} detail={detail} now={now} readOnly={readOnly} open={() => open(true)}
+      onHandoff={() => setHandoffOpen(true)} handoffAvailable={handoffAvailable}/>
     {detail ? <div className={'detail-grid' + (drawer ? ' drawer-open' : '')}>
       <nav className="task-switcher">
         <Link to="/">RelayDock</Link>
@@ -156,7 +162,10 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
       </nav>
       <section className="conversation">
         {!archive && <Lineage task={task} tasks={tasks}/>}
-        {!archive && !terminal && warnAboutTurns(task) && <TurnWarning key={task.turn.index} id={task.id}/>}
+        {handoffOpen && handoffAvailable && <HandoffConfirm id={task.id} title={task.title}
+          onCancel={() => setHandoffOpen(false)} onComplete={childId => navigate('/tasks/' + childId)}/>}
+        {!archive && !terminal && warnAboutTurns(task) && <TurnWarning key={task.turn.index} id={task.id}
+          onHandoff={() => setHandoffOpen(true)}/>}
         <Conversation detail={detail} delivery={delivery} disabled={!!readOnly || !!task.sessionIssue}
           resend={text => composer.current?.send(text)} inspect={inspect}>
           {!archive && terminal && <EvidencePanel key={task.status + task.turn.index} id={task.id}/>}
