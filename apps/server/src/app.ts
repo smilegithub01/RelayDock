@@ -20,6 +20,8 @@ import { historyIndex, exists } from './history/index.js'
 import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
 import { searchTasks, taskBrief, taskDigest, taskReport, waitForTask } from './taskQueries.js'
+import { pushService } from './push.js'
+import { pushEndpoint, registration } from './webPush.js'
 import { buildHandoffPrompt } from './handoff.js'
 
 function invalid(message: string): never {
@@ -127,6 +129,41 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     if (cwd && Array.from(reserved).some(path => cwd === path || cwd.startsWith(path + '/')))
       throw new WorktreeError('Worktree operation in progress')
   }
+
+  const openPush = pushService(store, env)
+  app.use('/api/push/*', async (c, next) => {
+    c.header('Cache-Control', 'no-store')
+    if (!token) return c.json({ error: 'Push requires token authentication' }, 403)
+    await next()
+  })
+  function push() {
+    const service = openPush?.()
+    if (!service) throw new HTTPException(503, { message: 'Push storage unavailable' })
+    return service
+  }
+  app.get('/api/push/config', c => c.json({ publicKey: push().publicKey }))
+  app.post('/api/push/subscribe', async c => {
+    const device = registration(await body(c))
+    if (!device) invalid('Invalid push subscription')
+    push().set(device)
+    return c.json({ subscribed: true })
+  })
+  async function deviceEndpoint(c: Context) {
+    const { endpoint } = await body(c)
+    if (!pushEndpoint(endpoint)) invalid('Invalid push endpoint')
+    return endpoint
+  }
+  app.post('/api/push/status', async c => c.json({ subscribed: push().has(await deviceEndpoint(c)) }))
+  app.post('/api/push/unsubscribe', async c => {
+    push().remove(await deviceEndpoint(c))
+    return c.json({ subscribed: false })
+  })
+  app.post('/api/push/test', async c => {
+    const result = push().test(await deviceEndpoint(c))
+    if (!result) return c.json({ error: 'Subscription not found' }, 404)
+    if (!await result) return c.json({ error: 'Push service did not accept the test' }, 502)
+    return c.json({ subscribed: true })
+  })
 
   const history = token ? historyIndex(env, visibility) : undefined
   app.post('/api/visibility', async c => {
@@ -360,15 +397,28 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     }
   })
   app.post('/api/tasks/:id/action', async c => {
-    const { action } = await body(c)
+    const { action, reviewTurn } = await body(c)
     if (!choice(actions, action)) invalid('Unknown action')
-    const { task } = detail(c.req.param('id'))
-    if (!availableActions(task).includes(action))
-      throw new HTTPException(409, { message: 'Action unavailable in this state' })
-    assertWorkspaceAvailable(task.worktree?.path ?? cwdFor(task))
-    await executor(task.id)[action](task.id)
+    const id = c.req.param('id')
+    if (reviewTurn !== undefined && ((action !== 'approve' && action !== 'reject') ||
+        typeof reviewTurn !== 'number' || !Number.isSafeInteger(reviewTurn) || reviewTurn < 1))
+      invalid('Invalid review turn')
+    const perform = async () => {
+      const { task } = detail(id)
+      if ((reviewTurn !== undefined && task.turn.index !== reviewTurn) || !availableActions(task).includes(action))
+        throw new HTTPException(409, { message: 'Action unavailable in this state' })
+      assertWorkspaceAvailable(task.worktree?.path ?? cwdFor(task))
+      await executor(id)[action](id)
+    }
+    if (reviewTurn === undefined) await perform()
+    else {
+      if (detail(id).task.turn.index !== reviewTurn)
+        throw new HTTPException(409, { message: 'Review has changed' })
+      const result = await submit(`review:${id}|${reviewTurn}:${action}`, id, perform)
+      if (result.deduplicated) return c.json({ ...detail(id).task, deduplicated: true })
+    }
     flush()
-    return c.json(detail(task.id).task)
+    return c.json(detail(id).task)
   })
   app.post('/api/tasks/:id/steer', async c => {
     const input = await body(c)

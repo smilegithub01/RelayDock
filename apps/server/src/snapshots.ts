@@ -31,8 +31,8 @@ function replace(path: string, text: string, rotate: boolean) {
   }
 }
 
-export function saveSnapshot(path: string, value: unknown) {
-  replace(path, JSON.stringify(value), true)
+export function saveSnapshot(path: string, value: unknown, rotate = true) {
+  replace(path, JSON.stringify(value), rotate)
 }
 
 export function readSnapshot<T>(path: string, decode: (value: unknown) => T): T {

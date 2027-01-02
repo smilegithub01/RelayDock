@@ -45,3 +45,62 @@ test('service worker keeps API and token responses out of caches, caches static 
   const responseCache = source.indexOf('cache.put(request, response.clone())')
   assert.ok(apiGuard >= 0 && apiGuard < responseCache)
 })
+
+test('worker shows generic notifications, restricts actions to reviews and routes clicks without making requests', async () => {
+  const { runInNewContext } = await import('node:vm')
+  const source = await readFile(new URL('../public/sw.js', import.meta.url), 'utf8')
+  interface Notice {
+    title: string
+    options: { body: string; tag: string; data: unknown; actions?: { action: string; title: string }[] }
+  }
+  const listeners = new Map<string, (event: object) => void>()
+  const notifications: Notice[] = []
+  const opened: string[] = []
+  let closed = 0
+  const self = {
+    addEventListener(name: string, listener: (event: object) => void) { listeners.set(name, listener) },
+    Notification: { maxActions: 2 },
+    registration: {
+      async showNotification(title: string, options: Notice['options']) { notifications.push({ title, options }) }
+    },
+    clients: { async openWindow(path: string) { opened.push(path) } }
+  }
+  runInNewContext(source, { self })
+  function dispatch(name: string, fields: object) {
+    let pending: Promise<void> | undefined
+    listeners.get(name)!({ ...fields, waitUntil(result: Promise<void>) { pending = result } })
+    return pending
+  }
+  const push = (kind: string, id = 't_review-1') => dispatch('push', {
+    data: { json: () => ({ kind, taskId: id, body: 'private', url: 'https://example.org', token: 'private' }) }
+  })
+  const click = (action = '') => dispatch('notificationclick', {
+    action, notification: { data: notifications.at(-1)!.options.data, close() { closed++ } }
+  })
+  await push('unknown')
+  await push('needs_review', '../other')
+  assert.equal(notifications.length, 0)
+  await push('demo:needs_review')
+  const notice = notifications[0]!
+  assert.match(notice.title, /Demo/)
+  assert.equal(notice.options.actions?.map(action => action.title).join('/'), 'Approve/Deny')
+  assert.doesNotMatch(JSON.stringify(notice), /private|example.org|token/)
+  await click('approve')
+  await click('deny')
+  await click()
+  await click('invalid')
+  assert.deepEqual(opened, ['/tasks/t_review-1?review=approve', '/tasks/t_review-1?review=deny',
+    '/tasks/t_review-1', '/tasks/t_review-1'])
+  assert.equal(closed, 4)
+  self.Notification.maxActions = 0
+  await push('needs_review')
+  assert.equal(notifications.at(-1)!.options.tag, notice.options.tag)
+  assert.equal(notifications.at(-1)!.options.actions, undefined)
+  self.Notification.maxActions = 2
+  for (const kind of ['failed', 'suspected_stuck', 'handoff', 'test']) {
+    await push(kind)
+    assert.equal(notifications.at(-1)!.options.actions, undefined)
+    await click('approve')
+    assert.equal(opened.at(-1), kind === 'test' ? '/inbox' : '/tasks/t_review-1')
+  }
+})

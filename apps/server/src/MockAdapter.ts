@@ -286,7 +286,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   async approve(id: string) {
     const run = this.runs.get(id)!
     this.move(run, 5)
-    this.log(run, 'Approved · artifacts ready')
+    this.log(run, 'Approved by operator')
     this.snapshot()
   }
 

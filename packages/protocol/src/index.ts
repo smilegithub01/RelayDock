@@ -209,6 +209,19 @@ export function handoffSuggested(task: Pick<TaskCardState, 'provider' | 'observe
   return task.provider === 'codex' && task.observedTurns >= 65
 }
 
+export type InboxKind = 'needs_review' | 'failed' | 'suspected_stuck' | 'handoff'
+
+/**
+ * A task gets one row. The order keeps an approval request actionable when a
+ * task also carries a stale failure, stall, or handoff signal.
+ */
+export function inboxKind(task: TaskCardState): InboxKind | undefined {
+  if (task.status === 'needs_review') return 'needs_review'
+  if (task.status === 'failed') return 'failed'
+  if (task.suspectedStuck) return 'suspected_stuck'
+  if (handoffSuggested(task)) return 'handoff'
+}
+
 export function isTerminalStatus(status: TaskStatus) {
   return ['completed', 'failed', 'stopped', 'needs_review'].includes(status)
 }
@@ -332,7 +345,22 @@ export interface HandoffInput {
   idempotencyKey?: string
 }
 export type SteerInput = ({ instruction: string } | { cancel: string[] }) & { idempotencyKey?: string }
-export interface ActionInput { action: TaskAction }
+export interface ActionInput {
+  action: TaskAction
+  /** Bind an approval or rejection to the reviewed turn, including retries. */
+  reviewTurn?: number
+}
+
+export interface PushDevice { endpoint: string }
+export interface PushRegistration extends PushDevice {
+  keys: { p256dh: string; auth: string }
+}
+export interface PushConfig { publicKey: string }
+export interface PushStatus { subscribed: boolean }
+
+// Only a routing ID and a closed set of generic message keys cross the push service.
+export type PushPayload = { taskId: string; kind: InboxKind | `demo:${InboxKind}` } | { kind: 'test' }
+
 export interface HubSettings {
   enabled: Partial<Record<AgentProvider, boolean>>
   maxSlots: number

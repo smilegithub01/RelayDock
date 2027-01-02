@@ -134,6 +134,7 @@ test('steer queues CLI resume on the same thread; review supports revision, appr
   assert.equal((await steer(id, 'newer')).status, 200)
   await until(() => detail(id).task.status === 'needs_review')
   assert.equal((await action(id, 'approve')).status, 200)
+  assert.equal(detail(id).logs.filter(entry => entry.line === 'Approved by operator').length, 1)
   assert.equal(detail(id).task.status, 'completed')
   const rejected = await dispatch('review', 'review')
   await until(() => detail(rejected).task.status === 'needs_review')

@@ -801,7 +801,7 @@ test('inbox approval posts once and locks all controls through the live update',
   const approve = buttonIn('.inbox .approval-card', '接受')
   await act(() => { approve.click(); approve.click() })
   assert.equal(container.querySelectorAll('.approval-card button:disabled').length, 3)
-  assert.deepEqual(sent, ['POST /api/tasks/' + review.id + '/action {"action":"approve"}'])
+  assert.deepEqual(sent, ['POST /api/tasks/' + review.id + '/action {"action":"approve","reviewTurn":1}'])
   await act(async () => { release() })
   assert.equal(store.detail(review.id)?.task.status, 'completed')
   assert.equal(approve.disabled, true)
@@ -869,7 +869,7 @@ test('detail has one approval entry, cancellation sends nothing and confirmed re
   await click('拒绝')
   assert.equal(actions.length, 0)
   await click('确认拒绝')
-  assert.deepEqual(actions, ['POST /api/tasks/' + review.id + '/action {"action":"reject"}'])
+  assert.deepEqual(actions, ['POST /api/tasks/' + review.id + '/action {"action":"reject","reviewTurn":1}'])
   assert.equal(store.detail(review.id)?.task.status, 'stopped')
   await render()
   assert.equal(container.querySelector('.approval-card'), null)
@@ -987,4 +987,29 @@ test('handoff confirmation waits for a second click, carries the brief and navig
   const child = store.tasks().find(task => task.parentTaskId === parent.id && task.source === 'handoff')!
   assert.equal(container.querySelector('[data-testid="location"]')?.textContent, '/tasks/' + child.id)
   t.diagnostic('390px simulated viewport: handoff confirmation rendered without horizontal overflow')
+})
+
+test('notification intents only preselect a decision, require confirmation and use the current turn action endpoint', async t => {
+  const { app, store } = createApp(undefined, {})
+  const review = store.tasks().find(task => task.status === 'needs_review')!
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => {
+    if (path.endsWith('/action')) calls.push([init.method, path, init.body].join(' '))
+    return app.request(path, init)
+  })
+  const root = createRoot(document.getElementById('root')!)
+  t.after(() => act(() => root.unmount()))
+  const render = (intent: string) => act(() => root.render(
+    <MemoryRouter key={intent} initialEntries={['/tasks/' + review.id + '?review=' + intent]}>
+      <Detail task={review} detail={store.detail(review.id)} now={review.updatedAt}/>
+    </MemoryRouter>))
+  await render('deny')
+  assert.ok(buttonIn('.approval-card', '确认拒绝'))
+  await act(() => buttonIn('.approval-card', '取消').click())
+  await render('approve')
+  assert.equal(calls.length, 0)
+  assert.equal(store.detail(review.id)!.task.status, 'needs_review')
+  await act(() => buttonIn('.approval-card', '确认接受').click())
+  assert.deepEqual(calls, ['POST /api/tasks/' + review.id + '/action {"action":"approve","reviewTurn":1}'])
+  assert.equal(store.detail(review.id)!.task.status, 'completed')
 })
