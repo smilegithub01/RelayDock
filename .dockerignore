@@ -1,0 +1,23 @@
+# Send only build inputs, even when building from a configured checkout.
+**
+!LICENSE
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!apps/server/package.json
+!apps/server/tsconfig.json
+!apps/server/src/**/*.ts
+!apps/web/package.json
+!apps/web/index.html
+!apps/web/vite.config.ts
+!apps/web/src/**/*.ts
+!apps/web/src/**/*.tsx
+!apps/web/src/**/*.css
+!apps/web/public/manifest.webmanifest
+!apps/web/public/relaydock-icon*.png
+!apps/web/public/relaydock-icon.svg
+!apps/web/public/sw.js
+!packages/protocol/package.json
+!packages/protocol/tsconfig.json
+!packages/protocol/src/**/*.ts

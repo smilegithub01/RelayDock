@@ -2,6 +2,16 @@
 
 > JSON over HTTP. Send Authorization: Bearer <token> on REST requests when RELAYDOCK_TOKEN is set. Missing or invalid credentials return 401. Use HTTPS for remote access. Keep task text and paths private. [Security](README.md#security)
 
+## Installation
+
+Start from the [checkout](README.md#quick-start). Tasks are simulated in Demo mode until an executor is enabled. Install Git and the desired CLI, sign in as the server user and configure the [executor](README.md#configuration) separately.
+
+- [Docker](README.md#docker) — supply a private RELAYDOCK_TOKEN at runtime and run `docker compose up --build -d --wait`. Open http://127.0.0.1:8787. The named volume persists /data. Host CLIs and logins are unavailable in the container.
+- [One-click installer](README.md#one-click-installer) — with Node.js 22.13+ on 22.x or Node.js 24+ and pnpm 12.31.0, run `scripts/install.sh` (optional `--dry-run`). Use the printed start command and URL. The token stays in ~/.config/relaydock/.env across installs. Check [local history](README.md#local-history) before sharing access.
+- [Manual development](README.md#manual-development) — use the same Node.js and pnpm versions. Run `pnpm install --frozen-lockfile`, then `pnpm dev:demo` for a local, unauthenticated simulation at http://127.0.0.1:5173. For configured development run `pnpm run doctor` and `pnpm dev`. Never expose the unauthenticated demo through a tunnel.
+
+## API reference
+
 - [Dispatch](README.md#dispatch-api) POST /api/tasks/dispatch with provider, taskType, prompt and optional fallbackProvider, parentTaskId, model, cwd (existing absolute directory), source, jobCardPath (absolute), role (one of research, formalizer, executor, perf, lander), idempotencyKey. Returns 201 with the task including id and status. An invalid role returns 400 without creating a task. A set role makes the server assemble the role's prompt prefix from the shared skeleton plus role constraints; an empty prompt uses the prefix as the placeholder.
   - parentTaskId must match an existing RelayDock task ID. Invalid values return 400 without creating a task. Omit it for a root. GET /api/overview cards, report and brief expose parentTaskId (null for roots and legacy snapshots). Retries preserve the original parent. The link does not copy the session.
   - fallbackProvider must be known and different from provider (400 otherwise). Only a disabled primary can route to an enabled fallback. If neither provider is enabled, dispatch returns 409. A routed task records the selected provider and the original routedFrom. Retries keep the accepted route. No runtime switching.
