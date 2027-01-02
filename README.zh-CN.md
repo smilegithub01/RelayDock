@@ -12,7 +12,7 @@
 
 [快速开始](#quick-start) · [第一个任务](#first-task) · [执行器](#executors) · [自检](#first-run-doctor) · [架构](#architecture) · [参与贡献](CONTRIBUTING.md) · [供 Agent 使用的 API](llms.txt)
 
-**Demo · 演示数据**　[本地运行](#manual-development) · [构建纯前端演示站](#static-demo)
+**演示数据**　[本地运行](#manual-development) · [构建纯前端演示站](#static-demo)
 
 ![RelayDock 演示：六种机器人状态、流式回复与实时日志](docs/assets/demo.gif)
 
@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | 总览 | ![演示总览](docs/assets/overview.png) | ![手机演示总览](docs/assets/overview-mobile.png) |
 | 任务详情 | ![演示对话与文件变更](docs/assets/detail.png) | ![手机演示对话](docs/assets/detail-mobile.png) |
-| Quotas | ![模拟配额与负载](docs/assets/quotas.png) | ![手机模拟配额](docs/assets/quotas-mobile.png) |
+| 用量 | ![模拟配额与负载](docs/assets/quotas.png) | ![手机模拟配额](docs/assets/quotas-mobile.png) |
 
 </details>
 
@@ -59,10 +59,10 @@ scripts/install.sh
 ## 第一个任务
 
 1. 输入你的 Docker 令牌，或在可信设备上复制安装脚本令牌（位于 `~/.config/relaydock/.env`）。
-2. 在 **Dispatch → 示例任务** 中，选择 **只读检查** 查看 Git 状态，或选择 **新建文件** 在 `hi.txt` 不存在时创建它。两者都能在全新的 Git 工作区中运行。发送前可以编辑提示词。
-3. 检查模式和提供方，然后按 **Dispatch**。在 **Demo · 演示数据** 中，MockAdapter 模拟对话和差异。使用[真实执行器](#executors)时，所选 CLI 会接收提示词并可以运行本地命令。
+2. 在 **派发任务 → 示例任务** 中，选择 **只读检查** 查看 Git 状态，或选择 **新建文件** 在 `hi.txt` 不存在时创建它。两者都能在全新的 Git 工作区中运行。发送前可以编辑提示词。
+3. 检查模式和执行器，然后按 **派发**。在 **演示数据** 中，MockAdapter 模拟对话和差异。使用[真实执行器](#executors)时，所选 CLI 会接收提示词并可以运行本地命令。
 
-这些按钮会保留你的提供方和模型，设置任务类型并清空角色指令。选择示例前请清除自定义草稿。只读提示词只是对 Agent 的请求，并不会限制文件权限。
+这些按钮会保留你的执行器和模型，设置任务类型并清空角色指令。选择示例前请清除自定义草稿。只读提示词只是对 Agent 的请求，并不会限制文件权限。
 
 > [!WARNING]
 > 仅使用测试或练习数据。令牌同时授予访问支持的[本地历史](#local-history)的权限。启用 CLI 或共享访问前请阅读[安全](#security)。
@@ -72,10 +72,10 @@ scripts/install.sh
 
 | 当你想要… | RelayDock 提供 |
 | --- | --- |
-| 并行运行任务 | 在 Dispatch 中选择执行器和[模型](#model-selection)。每个 CLI 任务默认从独立的 Git 工作区开始。选择[独立 Worktree](#linked-git-worktrees)可从现有仓库开始。 |
+| 并行运行任务 | 在**派发任务**中选择执行器和[模型](#model-selection)。每个 CLI 任务默认从独立的 Git 工作区开始。选择[独立工作树](#linked-git-worktrees)可从现有仓库开始。 |
 | 跟进长任务 | 观看回复和工具调用实时流式输出。在同一会话中排队后续指令，或[恢复本地历史](#local-history)。 |
-| 审查改动 | 打开收件箱查看待审查、失败和卡住的任务。检查单个轮次的补丁或累计差异，并下载单个补丁文件。 |
-| 查找过去的工作 | 按 **Ctrl/⌘ + K** [搜索](#global-task-search)标题、回复、路径和元数据。在 Settings 中恢复已归档任务。 |
+| 审查改动 | 打开**待处理**查看待审批、失败和卡住的任务。检查单个轮次的补丁或累计差异，并下载单个补丁文件。 |
+| 查找过去的工作 | 按 **Ctrl/⌘ + K** [搜索](#global-task-search)标题、回复、路径和元数据。在**设置**中恢复已归档任务。 |
 | 查看用量 | 检查并发数、已上报的 token 和可用的主机指标。[执行器健康](#executor-health)显示近期活动和疑似卡住。 |
 
 <a name="executors"></a>
@@ -89,7 +89,7 @@ scripts/install.sh
 | Codex | `@codex` | `RELAYDOCK_CODEX=1` | 通过 `codex exec` 调用真实 CLI。 |
 | Antigravity | `@antigravity` | `RELAYDOCK_ANTIGRAVITY=1` | 通过 `agy` 调用真实 CLI。 |
 | OpenCode | `@opencode` | `RELAYDOCK_OPENCODE=1` | 通过 `opencode run` 调用真实 CLI。 |
-| Local Ollama | `@ollama` | 无 | 仅 Demo 模拟。 |
+| Local Ollama | `@ollama` | 无 | **仅模拟（Mock-only）**，真实 Ollama 执行器已列入计划。 |
 
 当任一开关开启时，新任务只会运行在已启用的 CLI 上。失败不会切换到模拟模式。两种安装方式都不会安装或登录任何提供方。
 
@@ -140,7 +140,7 @@ pnpm install --frozen-lockfile
 pnpm dev:demo
 ```
 
-打开 `http://127.0.0.1:5173`，在页头中查找 **Demo**。此命令忽略执行器设置和令牌，状态保存在内存中，API 端口为 8790。按 **Ctrl+C** 停止两个进程。
+打开 `http://127.0.0.1:5173`，在页头中查找**演示**。此命令忽略执行器设置和令牌，状态保存在内存中，API 端口为 8790。按 **Ctrl+C** 停止两个进程。
 
 要进行带配置的开发，请在 shell 中设置[服务端变量](#configuration)，运行 `pnpm run doctor` 并解决所有失败项。运行 `pnpm dev` 可在 `http://localhost:5173` 获得热重载，或运行 `pnpm start` 在 `http://127.0.0.1:4173` 构建并预览。两者默认都代理到 8787 端口的本地 API。
 
@@ -150,9 +150,9 @@ pnpm dev:demo
 <details>
 <summary>在 Demo 模式中尝试一次审查</summary>
 
-1. 在 **Dispatch** 中输入 `@codex Add a cache option` 并按 **Enter**。任务会在对话视图中打开。
-2. 当出现 **Needs review** 时，在收件箱或任务详情中选择 **查看变更**，检查对 `src/options.ts` 的模拟改动。任务详情还会显示 **验收证据**，其中包含检查、净变更、工具调用和步骤。
-3. 在 **Steer agent** 下，使用 **Follow up** 发送 `Check the cache setting.`。观察同一对话中的 **Turn 2**，然后选择 **接受** 一键批准。要拒绝，选择 **拒绝**，然后选择 **确认拒绝**。拒绝会将任务设为 `stopped` 并保留工作区中的改动。
+1. 在**派发任务**中输入 `@codex Add a cache option` 并按 **Enter**。任务会在对话视图中打开。
+2. 当出现 **待审批** 时，在**待处理**或任务详情中选择 **查看变更**，检查对 `src/options.ts` 的模拟改动。任务详情还会显示 **验收证据**，其中包含检查、净变更、工具调用和步骤。
+3. 在 **追加指令** 下，使用 **追问** 发送 `Check the cache setting.`。观察同一对话中的 **第 2 轮**，然后选择 **接受** 一键批准。要拒绝，选择 **拒绝**，然后选择 **确认拒绝**。拒绝会将任务设为 `stopped` 并保留工作区中的改动。
 
 </details>
 
@@ -161,7 +161,7 @@ pnpm dev:demo
 
 安装依赖后，在仓库根目录运行 `pnpm build:demo`。将 `apps/web/demo/dist/` 下的全部文件放在静态 HTTPS 站点的根目录或子目录即可。也可在本地运行 `python3 -m http.server 8080 --bind 127.0.0.1 --directory apps/web/demo/dist`，打开 `http://127.0.0.1:8080/`。
 
-浏览器中的 MockAdapter 驱动总览、任务派发、追问、审批、日志和 Quotas。页面使用哈希路由，无需 API 服务、CLI、令牌或路由重写。刷新会重置模拟任务。请使用练习内容，草稿可能保存在浏览器中。
+浏览器中的 MockAdapter 驱动总览、任务派发、追问、审批、日志和用量。页面使用哈希路由，无需 API 服务、CLI、令牌或路由重写。刷新会重置模拟任务。请使用练习内容，草稿可能保存在浏览器中。
 
 <a name="release-from-a-checkout"></a>
 ## 从检出目录发布
@@ -192,7 +192,7 @@ scripts/release.sh
 
 [Adapter Hub](apps/server/src/hub.ts) 在启动时选择其[执行模式](#executors)。真实任务需要配置 CLI 自身的认证，并让 `RELAYDOCK_TOKEN` 远离 Vite（不要使用 `VITE_*`）。
 
-仓库根目录中可选的 `relaydock.config.json` 接受 `workspaceRoot`、`dataDir`、`port`、`webPort`、`stuckThresholdMs` 和 `executors`。每个执行器（`claude`、`codex`、`antigravity`、`opencode`）接受 `enabled`、`bin`（绝对路径）、`defaultModel`、`models` 和 `discoverModels`。环境变量优先于单个配置字段。所有字段都是可选的。
+仓库根目录中可选的 `relaydock.config.json` 接受 `workspaceRoot`、`dataDir`、`port`、`webPort`、`timeZone`、`hostLabel`、`stuckThresholdMs` 和 `executors`。每个执行器（`claude`、`codex`、`antigravity`、`opencode`）接受 `enabled`、`bin`（绝对路径）、`defaultModel`、`models` 和 `discoverModels`。环境变量优先于单个配置字段。所有字段都是可选的。
 
 <details>
 <summary>环境变量</summary>
@@ -211,20 +211,24 @@ scripts/release.sh
 | `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | 隔离 CLI 工作区的父目录。 |
 | `RELAYDOCK_<CLI>_MAX` | `2` | 每个执行器的并发任务数（`<CLI>` = `CLAUDE`/`CODEX`/`ANTIGRAVITY`/`OPENCODE`）。 |
 | `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | 每轮超时毫秒数。 |
+| `RELAYDOCK_TIME_ZONE` | `Asia/Shanghai` | 总览中**今日用量**的统计时区，例如 `America/New_York` 或 `UTC`。 |
+| `RELAYDOCK_HOST_LABEL` | 真实模式下为服务端主机名 | 主机指标旁的公开名称。可以使用不含敏感信息的别名隐藏系统主机名。 |
 | `RELAYDOCK_STUCK_THRESHOLD_MS` | `720000` | 任务事件静默 12 分钟后发出警告。接受正整数的毫秒值。 |
 | `RELAYDOCK_<CLI>_BIN` | PATH 上的 CLI 命令 | 可执行文件的绝对路径。 |
 | `RELAYDOCK_<CLI>_MODEL` | CLI 默认值 | 新任务的默认模型。 |
 | `RELAYDOCK_<CLI>_MODELS` | 未设置 | 逗号分隔的模型 ID 列表，不含空格。 |
 | `RELAYDOCK_<CLI>_DISCOVER_MODELS` | 除非提供了列表，否则开启 | 设为 `1` 尝试支持的 CLI 发现，或设为 `0` 跳过发现。Claude Code 仅使用已配置的选项。 |
 
-在 **Settings** 中，你可以暂停某个提供方或更改共享并发上限（重启后重置）。真实模式下，每日用量按每轮开始日期在 `Asia/Shanghai` 统计 CLI 上报的 token（包含已归档任务；不包含模拟/预导入任务）。
+修改 `relaydock.config.json` 中的 `timeZone`、`hostLabel` 或对应环境变量后，重启服务即可生效。例如，`{"timeZone":"UTC","hostLabel":"构建机"}` 会更新总览标签，并按 UTC 零点划分每日用量。演示模式会标记模拟主机指标，默认隐藏系统主机名。`pnpm dev:demo` 只读取上述两个环境变量，纯前端演示站使用默认值。
+
+在**设置**中可以停用执行器或更改共享并发上限，重启后重置。真实模式下，**今日用量**按所选时区的每轮开始日期统计 CLI 上报的 Token，包含已归档任务，排除模拟任务和导入前的轮次。**用量**页的趋势按浏览器本地时间和可见任务的创建日期汇总。
 
 </details>
 
 <a name="claude-code"></a>
 ### Claude Code
 
-安装 `claude` 并以服务用户身份登录。设置 `RELAYDOCK_CLAUDE=1`，或在配置中启用 `executors.claude`。如果命令不在 PATH 中，请使用 `RELAYDOCK_CLAUDE_BIN`。运行 `pnpm run doctor` 检查可执行文件。在 Dispatch 中选择 **Claude Code CLI**，或输入 `@claude`。API 客户端可将 `claude` 用作 `provider` 或 `fallbackProvider`。
+安装 `claude` 并以服务用户身份登录。设置 `RELAYDOCK_CLAUDE=1`，或在配置中启用 `executors.claude`。如果命令不在 PATH 中，请使用 `RELAYDOCK_CLAUDE_BIN`。运行 `pnpm run doctor` 检查可执行文件。在**派发任务**中选择 **Claude Code CLI**，或输入 `@claude`。API 客户端可将 `claude` 用作 `provider` 或 `fallbackProvider`。
 
 RelayDock 通过 stdin 将提示词发送给 `claude --print --verbose --output-format stream-json`，并保留 Claude 的权限检查。为非交互使用配置允许的工具。后续指令会传入 `--resume` 以及为该任务保存的私有会话 ID。本地历史导入仅覆盖[列出的来源](#local-history)。旧的 `claude_code` Demo 任务仍为模拟任务。
 
@@ -233,13 +237,13 @@ RelayDock 通过 stdin 将提示词发送给 `claude --print --verbose --output-
 <a name="model-selection"></a>
 ### 模型选择
 
-在 **Dispatch** 中，选择一个执行器，然后选择模型。诸如 `@codex` 的提示词前缀也会切换选择器。浏览器会在本地存储中记住每个执行器上次的选择。选择第一项可清除选择并使用执行器默认值。选择器显示已配置的默认值或 **默认（未指定）**。已保存但不在列表中的选择会回退到该选项。
+在**派发任务**中，选择一个执行器，然后选择模型。诸如 `@codex` 的提示词前缀也会切换选择器。浏览器会在本地存储中记住每个执行器上次的选择。选择第一项可清除选择并使用执行器默认值。选择器显示已配置的默认值或 **默认（未指定）**。已保存但不在列表中的选择会回退到该选项。
 
 使用 `RELAYDOCK_CLAUDE_MODEL`、`RELAYDOCK_OPENCODE_MODEL`、`RELAYDOCK_CODEX_MODEL` 或 `RELAYDOCK_ANTIGRAVITY_MODEL` 为新任务设置默认值。任务的 `model` 保留显式 ID、已配置的默认值，或者当两者都不存在时，保留 CLI 报告的第一个模型 ID。后续指令会在重启后保留该选择和会话。
 
-卡片、详情和 Quotas 偏好 `actualModel`，即 CLI 报告的最新有效模型 ID。它可能与所选别名不同。UI 会回退到 `model`，再回退到 **默认（未指定）**。当 CLI 不提供 ID 时，报告和 brief 会省略 `actualModel`。这些响应中缺失的 `model` 保持为 `null`。
+卡片、详情和用量页 偏好 `actualModel`，即 CLI 报告的最新有效模型 ID。它可能与所选别名不同。UI 会回退到 `model`，再回退到 **默认（未指定）**。当 CLI 不提供 ID 时，报告和 brief 会省略 `actualModel`。这些响应中缺失的 `model` 保持为 `null`。
 
-**Quotas** 显示选定执行器和时间窗口内的输入 token 占比。它用总输入除以总输入加输出，仅使用两项计数都存在的任务。分母为零时显示 **暂不可用**。Claude 的轮次结果分别报告新输入、缓存写入和缓存读取。RelayDock 将它们各加一次。较高的占比可能表明重复读取上下文。在得出成本结论前请审查提示词。真实模式不估算费用。Demo 的配额条包含模拟历史用量，会话花费仅汇总可见的模拟会话。
+**用量** 显示选定执行器和时间窗口内的输入 token 占比。它用总输入除以总输入加输出，仅使用两项计数都存在的任务。分母为零时显示 **暂不可用**。Claude 的轮次结果分别报告新输入、缓存写入和缓存读取。RelayDock 将它们各加一次。较高的占比可能表明重复读取上下文。在得出成本结论前请审查提示词。真实模式不估算费用。Demo 的配额条包含模拟历史用量，会话花费仅汇总可见的模拟会话。
 
 RelayDock 按需查询已启用的 CLI：`opencode models --standalone`、`codex debug models` 或 `agy models`。每次查询超时五秒，并缓存五分钟。总览加载独立进行。[自检](#first-run-doctor)只报告已配置的默认值和模型数量。选择器显示实时发现结果。
 
@@ -323,7 +327,7 @@ Web 派发表单有角色选择器（可选，默认无角色）。有角色的�
 <a name="linked-git-worktrees"></a>
 ### 关联 Git Worktree
 
-在 Dispatch 中打开 **独立 Worktree**，并输入仓库在服务器上的绝对路径。等价于向 `POST /api/tasks/dispatch` 发送：
+在**派发任务**中打开 **独立工作树**，并输入仓库在服务器上的绝对路径。等价于向 `POST /api/tasks/dispatch` 发送：
 
 ```json
 {
@@ -509,9 +513,9 @@ RelayDock 包含可安装的 PWA 外壳和位于 `/inbox` 的待处理收件箱�
 
 Web Push 按浏览器选择启用。使用可信的 HTTPS 源（开发时为 localhost），设置 `RELAYDOCK_TOKEN` 并登录。未认证的 `dev:demo` 模式无法订阅。在 iOS 或 iPadOS 16.4+ 上，请先在 Safari 中选择 **Share → Add to Home Screen**，再从该图标打开 RelayDock。
 
-1. 在 **Settings → 手机审批推送** 中，选择 **开启推送** 并允许通知。如果被阻止，请在浏览器或系统设置中允许此站点或已安装应用的通知并重新加载。
+1. 在 **设置 → 手机审批推送** 中，选择 **开启推送** 并允许通知。如果被阻止，请在浏览器或系统设置中允许此站点或已安装应用的通知并重新加载。
 2. 选择 **测试推送**。成功表示推送服务接受了请求。请在设备上检查实际送达。选择 **关闭推送** 可取消该浏览器订阅。
-3. 点击通知可打开任务。在支持的平台上，**Approve** 和 **Deny** 会在已认证的任务视图中打开对应确认。检查当前轮次并选择 **确认接受** 或 **确认拒绝**。拒绝会停止任务并保留工作区改动。链接、忽略、超时或投递失败绝不会批准任何任务。没有通知时 `/inbox` 收件箱仍可用。
+3. 点击通知可打开任务。在支持的平台上，**接受** 和 **拒绝** 会在已认证的任务视图中打开对应确认。检查当前轮次并选择 **确认接受** 或 **确认拒绝**。拒绝会停止任务并保留工作区改动。链接、忽略、超时或投递失败绝不会批准任何任务。没有通知时 `/inbox` 收件箱仍可用。
 
 Hub 对每个任务、轮次和原因发送一次待审查、失败或疑似卡住提醒。Codex 交接提醒在任务达到阈值时触发一次。原因重叠时按收件箱优先级处理。归档改动、恢复待审查任务、日志和指标不会触发重复提醒。只有任务 ID 和固定消息键进入加密载荷。Demo 提醒会带有标记。测试消息只携带测试键。投递尽力而为，推送服务 TTL 为五分钟。
 

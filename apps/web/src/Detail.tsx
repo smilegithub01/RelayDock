@@ -14,11 +14,11 @@ import { EvidencePanel, HandoffConfirm, TurnWarning } from './TaskEvidence'
 import { Conversation } from './Conversation'
 import type { Delivery } from './Conversation'
 import { modelLabel } from './model'
-import { botKey, MetricSummary, ObservedTurns, ProviderIcon, providerNames, Status, elapsed, StepProgress, useCommand, warnAboutTurns } from './shared'
+import { actionNames, botKey, roleNames, MetricSummary, ObservedTurns, ProviderIcon, providerNames, Status, elapsed, StepProgress, useCommand, warnAboutTurns } from './shared'
 
 const LogList = lazy(() => import('./Logs').then(module => ({ default: module.LogList })))
 const Chart = lazy(() => import('./Chart'))
-const tabs = ['Diff', 'Artifacts', '原始日志'] as const
+const tabs = ['变更', '补丁文件', '原始日志'] as const
 type Tab = typeof tabs[number]
 
 function Diff({ hunk }: { hunk: DiffHunk }) {
@@ -43,12 +43,12 @@ function Outputs({ detail, tab, select, turn, clear, close }: {
       {tabs.map(name => <button key={name} aria-pressed={tab === name} onClick={() => select(name)}>{name}</button>)}
       <button className="drawer-toggle" aria-label="收起面板" onClick={close}><X size={16}/></button>
     </div>
-    {tab === '原始日志' ? <Suspense fallback={<p className="empty">Loading logs…</p>}>
+    {tab === '原始日志' ? <Suspense fallback={<p className="empty">正在加载日志…</p>}>
       <LogList logs={detail.logs}/>
     </Suspense> : <>
-      {turn && <div className="row justify-between"><small>Turn {turn}</small><button onClick={clear}>全部变更</button></div>}
+      {turn && <div className="row justify-between"><small>第 {turn} 轮</small><button onClick={clear}>全部变更</button></div>}
       {diffs.length === 0 ? <p className="empty">暂无变更</p> :
-        diffs.map(hunk => tab === 'Diff' ? <Diff key={hunk.filePath} hunk={hunk}/> :
+        diffs.map(hunk => tab === '变更' ? <Diff key={hunk.filePath} hunk={hunk}/> :
           <a key={hunk.filePath} href={'data:text/plain;charset=utf-8,' + encodeURIComponent(hunk.patch)}
             download={hunk.filePath.split('/').at(-1) + '.patch'} className="artifact row gap-3">
             <Download size={16}/>{hunk.filePath}.patch
@@ -70,12 +70,12 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
         <button key={action} disabled={busy} className={action === 'stop' ? 'stop' : ''} onClick={() => void run(async () => {
           await api.act(task.id, { action })
           return ''
-        })}>{action[0]!.toUpperCase() + action.slice(1)}</button>)}
+        })}>{actionNames[action]}</button>)}
       {message && <span role="status" className="feedback">{message}</span>}
     </div>
   return <motion.header layoutId={task.id} data-bot={botKey(task)} className="detail-heading">
     <div className="detail-bar">
-      <Link to="/" aria-label="Overview" className="detail-back"><ArrowLeft size={17}/></Link>
+      <Link to="/" aria-label="总览" className="detail-back"><ArrowLeft size={17}/></Link>
       <span className="detail-executor row gap-2" title={providerNames[task.provider]}><ProviderIcon provider={task.provider}/><span className="provider-name">{providerNames[task.provider]}</span></span>
       <Status task={task}/>
       <div className="detail-bar-actions">
@@ -88,13 +88,13 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
     <div className="task-heading">
       <h1 className="detail-title truncate">{task.title}</h1>
       <div className="task-meta">
-        {task.executor === 'mock' && <small className="demo">Demo · 演示数据</small>}
+        {task.executor === 'mock' && <small className="demo">演示数据</small>}
         {task.executor === 'mock' && metrics.demoCostUsd !== undefined &&
           <small>模拟花费 · ${metrics.demoCostUsd.toFixed(2)}</small>}
         <small className="task-model" title={model}>模型 · {model}</small>
         <small className="task-source" title={task.source}>来源 · {task.source}</small>
         <ObservedTurns task={task}/>
-        {task.role && <small className="task-role">角色 · {task.role}</small>}
+        {task.role && <small className="task-role">角色 · {roleNames[task.role]}</small>}
       </div>
     </div>
     {show && <button className="dismiss" aria-label="关闭任务信息" onClick={() => toggle(false)}/>}
@@ -103,18 +103,18 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
       {task.suspectedStuck && <p className="session-warning">长时间没有任务事件。任务仍在运行，请检查日志。</p>}
       {task.status === 'stopped' && task.interrupted && <p className="session-warning">
         {task.interrupted.reason === 'server_shutdown' ? '服务关闭时中断' : '服务重启时检测到中断'}
-        {' · '}<time dateTime={task.interrupted.at}>{new Date(task.interrupted.at).toLocaleString()}</time>
+        {' · '}<time dateTime={task.interrupted.at}>{new Date(task.interrupted.at).toLocaleString('zh-CN')}</time>
       </p>}
       {task.jobCardPath && <p className="job-card-path"><small>任务书路径</small><br/>{task.jobCardPath}</p>}
-      {task.archived && <p>已归档，可在 Settings 恢复</p>}
-      <div className="row flex-wrap gap-2"><small>Turn {turnIndex(task)}</small>
-        {task.createdAt && <small>Elapsed {elapsed(task, now)}</small>}<MetricSummary metrics={metrics}/>
+      {task.archived && <p>已归档，可在设置中恢复</p>}
+      <div className="row flex-wrap gap-2"><small>第 {turnIndex(task)} 轮</small>
+        {task.createdAt && <small>耗时 {elapsed(task, now)}</small>}<MetricSummary metrics={metrics}/>
       </div>
       {task.stepTotal > 0 && <StepProgress task={task}/>}
       {(metrics.tok_per_sec !== undefined || metrics.input_tokens !== undefined || metrics.output_tokens !== undefined) && <>
-        <h2>Resource usage</h2>
-        {metrics.input_tokens !== undefined && <div className="row justify-between"><small>Input tokens</small>{metrics.input_tokens.toLocaleString()}</div>}
-        {metrics.output_tokens !== undefined && <div className="row justify-between"><small>Output tokens</small>{metrics.output_tokens.toLocaleString()}</div>}
+        <h2>资源用量</h2>
+        {metrics.input_tokens !== undefined && <div className="row justify-between"><small>输入 Token</small>{metrics.input_tokens.toLocaleString()}</div>}
+        {metrics.output_tokens !== undefined && <div className="row justify-between"><small>输出 Token</small>{metrics.output_tokens.toLocaleString()}</div>}
         {show && detail && detail.history.length > 1 && <Suspense fallback={null}><Chart history={detail.history}/></Suspense>}
       </>}
       {actions}
@@ -148,7 +148,7 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
 }) {
   const [params] = useSearchParams()
   const review = params.get('review')
-  const [tab, select] = useState<Tab>(params.get('tab') === 'logs' ? '原始日志' : 'Diff')
+  const [tab, select] = useState<Tab>(params.get('tab') === 'logs' ? '原始日志' : '变更')
   const [drawer, open] = useState(tab === '原始日志' || params.get('tab') === 'diff')
   const [switcherPage, setSwitcherPage] = useState<number>()
   const currentPage = Math.floor(tasks.findIndex(item => item.id === task.id) / taskPageSize) + 1
@@ -162,7 +162,7 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
   const handoffAvailable = !archive && task.worktree?.cleanup !== 'removed' && (terminal || handoffSuggested(task))
   function inspect(index?: number) {
     filter(index)
-    select('Diff')
+    select('变更')
     open(true)
   }
   return <main className="detail-page" onKeyDown={e => { if (e.key === 'Escape') open(false) }}>
@@ -171,7 +171,7 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
     {detail ? <div className={'detail-grid' + (drawer ? ' drawer-open' : '')}>
       <nav className="task-switcher">
         <Link to="/">RelayDock</Link>
-        <h2>Agent tasks</h2>
+        <h2>任务列表</h2>
         <TaskPager range={range} onChange={setSwitcherPage}/>
         {tasks.slice(range.start, range.end).map(t => <Link key={t.id} to={'/tasks/' + t.id} aria-current={t.id === task.id ? 'page' : undefined}>
           <ProviderIcon provider={t.provider}/><span>{t.title}</span>
@@ -181,9 +181,9 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
       </nav>
       <section className="conversation">
         {!archive && <Lineage task={task} tasks={tasks}/>}
-        {handoffOpen && handoffAvailable && <HandoffConfirm id={task.id} title={task.title}
+        {handoffOpen && handoffAvailable && <HandoffConfirm id={task.id} title={task.title} demo={task.executor === 'mock'}
           onCancel={() => setHandoffOpen(false)} onComplete={childId => navigate('/tasks/' + childId)}/>}
-        {!archive && !terminal && warnAboutTurns(task) && <TurnWarning key={task.turn.index} id={task.id}
+        {!archive && !terminal && warnAboutTurns(task) && <TurnWarning key={task.turn.index} id={task.id} demo={task.executor === 'mock'}
           onHandoff={() => setHandoffOpen(true)}/>}
         <Conversation detail={detail} delivery={delivery} disabled={!!readOnly || !!task.sessionIssue}
           resend={text => composer.current?.send(text)} inspect={inspect}>
@@ -193,11 +193,11 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
             <ApprovalCard key={task.turn.index} task={task} inspect={() => inspect()}
               intent={review === 'approve' ? 'approve' : review === 'deny' ? 'reject' : undefined}/>}
         </Conversation>
-        {readOnly ? <p className="muted read-only">CLI disabled · Read only</p> :
+        {readOnly ? <p className="muted read-only">CLI 已停用 · 只读</p> :
           <Steer ref={composer} detail={detail} archive={archive} deliver={deliver}/>}
       </section>
       <Outputs detail={detail} tab={tab} select={select} turn={turn} clear={() => filter(undefined)} close={() => open(false)}/>
-    </div> : <p className="empty">Loading task…</p>}
+    </div> : <p className="empty">正在加载任务…</p>}
     {drawer && <button className="dismiss drawer-toggle" aria-label="关闭产物" onClick={() => open(false)}/>}
   </main>
 }

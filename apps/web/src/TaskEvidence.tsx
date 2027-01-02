@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { TaskWorktree } from '@relaydock/protocol'
 import { ClipboardCheck, TriangleAlert } from 'lucide-react'
+import { statusNames } from './shared'
 import { api } from './feed'
 
 function Snapshot<T>({ id, name, load, children }: {
@@ -66,24 +67,24 @@ export function EvidencePanel({ id, worktree }: { id: string; worktree?: TaskWor
   </section>
 }
 
-export function TurnWarning({ id, onHandoff }: { id: string; onHandoff?: () => void }) {
+export function TurnWarning({ id, demo, onHandoff }: { id: string; demo: boolean; onHandoff?: () => void }) {
   const [expanded, toggle] = useState(false)
   return <section className="turn-warning">
     <div className="row justify-between flex-wrap gap-2">
       <div>
         <b className="row gap-2"><TriangleAlert size={16}/>接近会话轮数上限</b>
-        <small>基于实测轮数提醒，CLI 上限未知。</small>
+        <small>{demo ? '演示数据，按模拟轮数提醒。' : '基于实测轮数提醒，CLI 上限未知。'}</small>
       </div>
       <div className="row gap-2 flex-wrap">
         {onHandoff && <button type="button" className="primary" onClick={onHandoff}>交接续跑</button>}
-        <button type="button" onClick={() => toggle(!expanded)} aria-expanded={expanded}>{expanded ? '收起' : '查看交接 brief'}</button>
+        <button type="button" onClick={() => toggle(!expanded)} aria-expanded={expanded}>{expanded ? '收起' : '查看交接摘要'}</button>
       </div>
     </div>
     {expanded && <div className="brief">
-      <Snapshot id={id} name="交接 brief" load={api.brief}>{brief => {
+      <Snapshot id={id} name="交接摘要" load={api.brief}>{brief => {
         const { estimatedTokens, basis } = brief.contextEstimate
         return <>
-          <b title={basis}>上下文估算 · {estimatedTokens === null ? '暂无估算' : estimatedTokens.toLocaleString() + ' tokens'}</b>
+          <b title={basis}>上下文估算 · {estimatedTokens === null ? '暂无估算' : estimatedTokens.toLocaleString() + ' Token'}</b>
           <small>依据已保存的提示和回复估算，仅供交接参考。</small>
           <h3>首次提示{brief.firstPromptExcerptTruncated && '（已截断）'}</h3>
           <p>{brief.firstPromptExcerpt ?? '暂无提示'}</p>
@@ -95,8 +96,8 @@ export function TurnWarning({ id, onHandoff }: { id: string; onHandoff?: () => v
   </section>
 }
 
-export function HandoffConfirm({ id, title, onComplete, onCancel }: {
-  id: string; title?: string; onComplete: (childId: string) => void; onCancel: () => void
+export function HandoffConfirm({ id, title, demo, onComplete, onCancel }: {
+  id: string; title?: string; demo: boolean; onComplete: (childId: string) => void; onCancel: () => void
 }) {
   const [brief, setBrief] = useState<Awaited<ReturnType<typeof api.brief>>>()
   const [instruction, setInstruction] = useState('')
@@ -109,7 +110,7 @@ export function HandoffConfirm({ id, title, onComplete, onCancel }: {
     void api.brief(id, controller.signal).then(value => {
       if (!controller.signal.aborted) setBrief(value)
     }, reason => {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '无法加载交接 brief')
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '无法加载交接摘要')
     })
     return () => controller.abort()
   }, [id])
@@ -134,11 +135,11 @@ export function HandoffConfirm({ id, title, onComplete, onCancel }: {
       <button type="button" onClick={onCancel} disabled={busy}>取消</button>
     </div>
     {error && <p role="alert" className="failed">{error}</p>}
-    {!brief && !error && <small role="status">正在加载交接 brief…</small>}
+    {!brief && !error && <small role="status">正在加载交接摘要…</small>}
     {brief && <>
       <div className="handoff-preview">
         {title && <p><b>标题</b> {title}</p>}
-        <p><b>状态</b> {brief.status} · <b>实测轮数</b> {brief.observedTurns}</p>
+        <p><b>状态</b> {statusNames[brief.status]} · <b>{demo ? '模拟轮数' : '实测轮数'}</b> {brief.observedTurns}</p>
         <p><b>改动文件</b> {brief.changedFilePaths.length ? brief.changedFilePaths.join(', ') : '暂无记录'}
           {brief.changedFilePathsTruncated && ' …（已截断）'}</p>
         <h3>最后回复摘录{brief.lastReplyExcerptTruncated && '（已截断）'}</h3>

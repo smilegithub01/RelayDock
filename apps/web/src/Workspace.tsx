@@ -19,29 +19,29 @@ export function Settings({ resources }: { resources: ResourceSnapshot }) {
       void run(async () => {
         await api.configure(config)
         setDraft(undefined)
-        return 'Hub settings saved for this session'
+        return '已保存本次会话的设置'
       })
     }}>
       <Panel>
-        <h2>Adapters</h2>
+        <h2>执行器</h2>
         <p className="muted mt-2 mb-5">{resources.mode === 'real'
-          ? 'CLI adapters can run local commands with the server account’s permissions.'
-          : 'Demo mode simulates every provider.'} Switch a provider off to block new work. Running tasks can finish.</p>
+          ? 'CLI 执行器可使用服务端账户的权限运行本地命令。'
+          : '演示模式会模拟所有执行器。'}停用执行器会阻止新任务，已在运行的任务可继续执行。</p>
         {providers.filter(key => Object.hasOwn(resources.enabled, key)).map(key => <label key={key} className="row gap-3 switch">
           <ProviderIcon provider={key}/>{providerNames[key]}
-          <small>{resources.mode === 'real' ? 'CLI' : 'Demo'}</small>
+          <small>{resources.mode === 'real' ? 'CLI' : '演示'}</small>
           <input type="checkbox" role="switch" className="ml-auto" checked={config.enabled[key]}
             onChange={e => setDraft({ ...config, enabled: { ...config.enabled, [key]: e.target.checked } })}/>
         </label>)}
       </Panel>
       <Panel>
-        <h2>Session limits</h2>
-        <label>Concurrent slots
+        <h2>并发限制</h2>
+        <label>并发槽位
           <input className="field" type="number" min={1} max={32} required value={config.maxSlots || ''}
             onChange={e => setDraft({ ...config, maxSlots: Number(e.target.value) })}/>
         </label>
-        <p className="muted my-4">Limits and switches reset when the hub restarts.</p>
-        <button className="primary" disabled={busy || !draft}>Save changes</button>
+        <p className="muted my-4">重启服务后，并发限制和执行器开关会重置。</p>
+        <button className="primary" disabled={busy || !draft}>保存更改</button>
         {message && <p className="feedback mt-3" role="status">{message}</p>}
       </Panel>
     </form>

@@ -8,7 +8,7 @@ import { AdapterRegistry } from '../../server/src/adapter'
 import { buildHandoffPrompt } from '../../server/src/handoff'
 import { applyRoleTemplate, withoutRoleTemplate } from '../../server/src/roleTemplates'
 import { searchTasks, taskBrief, taskReport } from '../../server/src/taskQueries'
-import { todayUsage } from '../../server/src/usage'
+import { defaultTimeZone, todayUsage } from '../../server/src/usage'
 import type { Feed } from './feed'
 
 // One in-memory hub per tab. Only the static build imports this module.
@@ -16,7 +16,9 @@ export function createStaticDemo() {
   const epoch = crypto.randomUUID()
   const details = new Map<string, TaskDetail>()
   const settings = { enabled: Object.fromEntries(providers.map(key => [key, true])), maxSlots: 6 }
-  const adapter = new MockAdapter(settings, ts => ({ today: todayUsage(details.values(), ts, 'demo') }))
+  const adapter = new MockAdapter(settings, ts => ({
+    timeZone: defaultTimeZone, today: todayUsage(details.values(), ts, 'demo')
+  }))
   const registry = new AdapterRegistry()
   let resources: ResourceSnapshot
   let cursor = ''
@@ -42,7 +44,7 @@ export function createStaticDemo() {
   }
   function detail(id: string) {
     const item = details.get(id)
-    if (!item) throw new Error('Task not found')
+    if (!item) throw new Error('找不到任务')
     return { ...item, cursor }
   }
   function connect(scope: string, publish: (feed: Feed) => void, batchMs: number) {
@@ -65,7 +67,7 @@ export function createStaticDemo() {
 
   async function dispatch(input: DispatchInput) {
     const target = registry.resolve(input.provider)
-    if (!target || !resources.enabled[input.provider]) throw new Error('Provider is disabled')
+    if (!target || !resources.enabled[input.provider]) throw new Error('执行器已停用')
     const taskId = 't_' + crypto.randomUUID()
     const text = withoutRoleTemplate(input.prompt, input.role ?? undefined)
     await target.dispatch({
@@ -105,7 +107,7 @@ export function createStaticDemo() {
       async act(id: string, { action, reviewTurn }: ActionInput) {
         const { task } = detail(id)
         if (!availableActions(task).includes(action) || (reviewTurn !== undefined && reviewTurn !== task.turn.index))
-          throw new Error('Action no longer available')
+          throw new Error('当前状态下无法执行此操作')
         await adapter[action](id)
         return detail(id).task
       },

@@ -51,7 +51,7 @@ export function HistoryList({ query = '', revision, hidden = false }: {
       !page.total ? <small>{query ? '没有匹配的历史会话' : '没有找到会话'}</small> : page.items.map(item => {
         const summary = <>
           <span className="row gap-2"><ProviderIcon provider={item.provider}/>{providerNames[item.provider]}</span>
-          <b>{item.title}</b><time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleString()}</time>
+          <b>{item.title}</b><time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleString('zh-CN')}</time>
         </>
         return hidden ? <div className="restore-row" key={item.id}>
           <div className="archive-row">{summary}</div><Restore scope="history" id={item.id}/>

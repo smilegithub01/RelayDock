@@ -1,4 +1,4 @@
-import { defaultStuckThresholdMs } from './config.js'
+import { dashboardConfig, defaultStuckThresholdMs } from './config.js'
 import { Visibility } from './visibility.js'
 import { hostSampler, todayUsage } from './dashboard.js'
 import { randomUUID } from 'node:crypto'
@@ -21,7 +21,7 @@ export class EventStore {
   private logs: LogEntry[] = []
 
   constructor(private readonly capacity = 2048, readonly visibility = new Visibility(),
-    private readonly stuckThresholdMs = defaultStuckThresholdMs) {}
+    private readonly stuckThresholdMs = defaultStuckThresholdMs, private readonly dashboardSettings = dashboardConfig({})) {}
 
   private card(task: TaskCardState) {
     if (this.visibility.hidden(task.id)) return { ...task, archived: true }
@@ -41,9 +41,12 @@ export class EventStore {
 
   dashboard(ts: string, mode: ResourceSnapshot['mode'] = 'real') {
     const host = mode === 'real' && this.sampleHost()
+    const { day, timeZone, hostLabel, hostname } = this.dashboardSettings
+    const label = hostLabel ?? (mode === 'real' ? hostname : undefined)
     return {
+      timeZone, ...(label && { hostLabel: label }),
       ...(this.visibility.revision && { visibilityRevision: this.visibility.revision }),
-      today: todayUsage(this.details.values(), ts, mode), ...(host && { host })
+      today: todayUsage(this.details.values(), ts, mode, day), ...(host && { host })
     }
   }
 

@@ -209,7 +209,7 @@ test('delivery timeout and no response beyond push TTL never approve or re-notif
   store.append({ type: 'task.state', ts: task.updatedAt, payload: restored.task })
   assert.equal(restored.task.status, 'needs_review')
   assert.equal(restored.task.turn.finishedAt, undefined)
-  assert.ok(!restored.logs.some(entry => entry.line.includes('Approved')))
+  assert.ok(!restored.logs.some(entry => entry.line.includes('用户已接受')))
   assert.equal(f.sends.filter(send => JSON.stringify(client.decrypt(send.body)).includes(task.id)).length, 1)
 })
 
@@ -228,7 +228,7 @@ test('review action is idempotent under concurrent retries and restart, rejects 
   assert.equal((await (await action('approve')).json()).deduplicated, true)
   assert.equal((await action('reject')).status, 409)
   assert.equal(f.hub.store.cursor, cursor)
-  assert.equal(f.hub.store.detail(id)!.logs.filter(entry => entry.line === 'Approved by operator').length, 1)
+  assert.equal(f.hub.store.detail(id)!.logs.filter(entry => entry.line === '用户已接受').length, 1)
   await f.request('tasks/' + id + '/steer', { instruction: 'new turn' })
   for (let i = 0; i < 12; i++) f.hub.tick()
   assert.equal((await action('approve')).status, 409)
@@ -236,7 +236,7 @@ test('review action is idempotent under concurrent retries and restart, rejects 
   assert.equal((await action('reject', 2)).status, 200)
   assert.equal((await (await action('reject', 2)).json()).deduplicated, true)
   assert.equal(f.hub.store.detail(id)!.task.status, 'stopped')
-  assert.equal(f.hub.store.detail(id)!.logs.filter(entry => entry.line === 'Review rejected').length, 1)
+  assert.equal(f.hub.store.detail(id)!.logs.filter(entry => entry.line === '审批已拒绝').length, 1)
 })
 
 test('tests target the requesting subscription, preserve transient failures and prune expired endpoints', async t => {

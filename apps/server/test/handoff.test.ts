@@ -24,7 +24,7 @@ test('handoff creates one child from a bounded brief and retries idempotently', 
   assert.equal(child.source, 'handoff')
   assert.equal(child.provider, parent.provider)
   assert.match(child.title, /父任务 brief 摘录/)
-  assert.match(child.title, /Generate API reference/)
+  assert.match(child.title, /生成 API 参考文档/)
   assert.match(child.title, /docs\/api\.md/)
   assert.match(child.title, /追加指令：先运行剩余检查/)
   assert.match(child.title, /已截断/)

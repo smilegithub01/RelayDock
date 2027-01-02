@@ -82,8 +82,8 @@ test('worker shows generic notifications, restricts actions to reviews and route
   assert.equal(notifications.length, 0)
   await push('demo:needs_review')
   const notice = notifications[0]!
-  assert.match(notice.title, /Demo/)
-  assert.equal(notice.options.actions?.map(action => action.title).join('/'), 'Approve/Deny')
+  assert.match(notice.title, /演示/)
+  assert.equal(notice.options.actions?.map(action => action.title).join('/'), '接受/拒绝')
   assert.doesNotMatch(JSON.stringify(notice), /private|example.org|token/)
   await click('approve')
   await click('deny')

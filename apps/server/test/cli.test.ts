@@ -633,7 +633,7 @@ for (const [provider, tokens, session, filename] of [
     assert.equal((await post('tasks/' + id + '/steer', { instruction: 'after' })).status, 200)
     const after = await until(id, data => data.task.status === 'completed')
     assert.deepEqual(after.turns.map(turn => turn.prompt), ['before', 'after'])
-    assert.ok(after.steps.some(step => step.turnIndex === 2 && step.label.startsWith('Resume')))
+    assert.ok(after.steps.some(step => step.turnIndex === 2 && step.label.startsWith('继续运行 ')))
     assert.ok(after.logs.some(log => log.turnIndex === 2 && ['Revised', 'Resuming'].includes(log.line)))
     assert.equal(await readFile(join(root, id, filename), 'utf8'), 'after\n')
     assert.equal(after.diffs[0]?.deletions, 1)
@@ -834,7 +834,7 @@ test('a damaged CLI checkpoint recovers its session, interrupted turn and steer 
   assert.equal((await post(path, { instruction: 'finish', idempotencyKey: 'turn-3' })).status, 200)
   const final = await until(id, d => d.task.status === 'completed')
   assert.equal(final.task.observedTurns, 3)
-  assert.ok(final.steps.some(step => step.turnIndex === 3 && step.label.startsWith('Resume')))
+  assert.ok(final.steps.some(step => step.turnIndex === 3 && step.label.startsWith('继续运行 ')))
 })
 
 test('Claude stream-json fixture routes fallback, records actual model and accounts for one result per turn', async t => {

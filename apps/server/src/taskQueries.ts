@@ -71,7 +71,7 @@ export function taskBrief({ task, turns, blocks, diffs }: TaskDetail, cwd: strin
     lastReplyExcerpt: reply.text, lastReplyExcerptTruncated: reply.truncated,
     contextEstimate: {
       estimatedTokens: units ? Math.ceil(units / 4) : null,
-      basis: 'Stored prompts and replies: ceil(ASCII code points / 4 + non-ASCII code points). Not billing usage.',
+      basis: '按已保存的提示和回复估算，每 4 个 ASCII 字符或 1 个非 ASCII 字符计为 1 个 Token，合计向上取整。仅供参考，不用于计费。',
       estimated: true
     }
   }

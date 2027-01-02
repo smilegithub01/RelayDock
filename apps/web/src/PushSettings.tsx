@@ -33,7 +33,7 @@ async function enable(device: Device) {
   if (device.subscription && !matchesKey(device)) await device.subscription.unsubscribe()
   const subscription = await device.manager.subscribe({ userVisibleOnly: true, applicationServerKey: device.publicKey })
   const { p256dh, auth } = subscription.toJSON().keys ?? {}
-  if (!p256dh || !auth) throw new Error('Missing subscription keys')
+  if (!p256dh || !auth) throw new Error('缺少订阅密钥')
   await api.subscribe({ endpoint: subscription.endpoint, keys: { p256dh, auth } })
 }
 
@@ -112,7 +112,7 @@ export function PushSettings() {
         : <button className={active ? '' : 'primary'} disabled={busy || (!active && status !== 'off')}
             onClick={() => void change(active ? 'disable' : 'enable')}>{active ? '关闭推送' : '开启推送'}</button>}
       <button disabled={busy || !active} onClick={() => void change('test')}><Send size={14}/>测试推送</button>
-      <Link to="/inbox">查看收件箱</Link>
+      <Link to="/inbox">查看待处理任务</Link>
     </div>
     <p className="muted">iOS 16.4 及以上需先在 Safari 中选择「分享 → 添加到主屏幕」，再从主屏幕打开并授权。</p>
     {status === 'denied' && <p role="alert">请在浏览器的站点设置或系统通知设置中允许 RelayDock 发送通知，然后刷新页面。</p>}

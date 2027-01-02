@@ -3,9 +3,9 @@ import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { cliProviders } from '@relaydock/protocol'
 import { createApp } from './app.js'
-import { demoEnv, startupEnv } from './config.js'
+import { startupEnv } from './config.js'
 
-const env = process.argv.includes('--demo') ? demoEnv : startupEnv()
+const env = startupEnv(process.argv.includes('--demo'))
 const container = process.argv.includes('--container')
 const serveWeb = container || process.argv.includes('--serve-web')
 if (serveWeb && !env.RELAYDOCK_TOKEN) throw new Error('Set RELAYDOCK_TOKEN before serving the built dashboard.')

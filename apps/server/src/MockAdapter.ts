@@ -22,26 +22,26 @@ const budgets: Record<AgentProvider, [previous: number, limit: number]> = {
   claude: [218_000, 400_000], codex: [94_000, 300_000], opencode: [157_000, 240_000],
   antigravity: [48_000, 200_000], ollama: [113_000, 240_000], mock: [18_000, 100_000]
 }
-const labels = ['Inspect workspace', 'Apply changes', 'Run checks', 'Request approval', 'Publish artifacts']
+const labels = ['检查工作区', '应用变更', '运行检查', '申请审批', '发布产物']
 const work: Record<TaskType, TaskStatus> = {
   coding: 'running', streaming_doc: 'streaming', building: 'building',
   review: 'running', audit: 'running', general: 'running'
 }
 const scripts: Record<TaskType, string[]> = {
-  coding: ['Resolving imports', 'Updating implementation', 'Checking types', 'Running unit tests'],
-  streaming_doc: ['Reading API schema', 'Writing examples', 'Rendering reference', 'Checking links'],
-  building: ['Compiling modules', 'Bundling assets', 'Optimizing chunks', 'Checking bundle size'],
-  review: ['Reading changes', 'Reviewing boundaries', 'Checking coverage', 'Preparing report'],
-  audit: ['Collecting dependencies', 'Checking versions', 'Checking licenses', 'Summarizing results'],
-  general: ['Inspecting workspace', 'Planning changes', 'Processing files', 'Verifying output']
+  coding: ['解析导入项', '更新实现', '检查类型', '运行单元测试'],
+  streaming_doc: ['读取 API 定义', '编写示例', '生成参考文档', '检查链接'],
+  building: ['编译模块', '打包资源', '优化分块', '检查构建产物大小'],
+  review: ['读取变更', '审查边界条件', '检查覆盖率', '准备报告'],
+  audit: ['收集依赖', '检查版本', '检查许可证', '汇总结果'],
+  general: ['检查工作区', '规划变更', '处理文件', '验证输出']
 }
 const reference = [
-  '**API reference**', ' for `docs/api.md`',
-  '\n\n1. Load the task list', ' with `GET /api/overview`.',
-  ' Keep the snapshot cursor.', '\n2. Subscribe to `/api/events/stream`',
-  ' starting at that cursor.', ' Apply incoming task updates in order.',
-  '\n3. Open `GET /api/tasks/:id`', ' for the full conversation,',
-  ' tool calls and file changes.', '\n\nChecking the examples against the schema…'
+  '**API 参考文档**', '（`docs/api.md`）',
+  '\n\n1. 使用 `GET /api/overview`', ' 获取任务列表，',
+  '保留快照游标。', '\n2. 从该游标开始',
+  '订阅 `/api/events/stream`，', '依次应用任务更新。',
+  '\n3. 使用 `GET /api/tasks/:id`', ' 查看完整对话、',
+  '工具调用和文件变更。', '\n\n正在根据接口定义检查示例…'
 ]
 const now = () => new Date().toISOString()
 const active = (run: Run) => ['streaming', 'running', 'building'].includes(run.card.status)
@@ -53,17 +53,17 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   private clock = 0
   private readonly queue: Run[] = []
   constructor(private settings: HubSettings,
-    private dashboard: (ts: string) => Pick<ResourceSnapshot, 'today' | 'visibilityRevision'>) { super() }
+    private dashboard: (ts: string) => Pick<ResourceSnapshot, 'today' | 'timeZone' | 'hostLabel' | 'visibilityRevision'>) { super() }
 
   seed() {
     // Long-running background jobs keep the dashboard useful while shorter dispatches run.
     const seeds = [
-      ['Refactor auth middleware', 'claude', 'coding', 3, 'src/auth/session.ts'],
-      ['Generate API reference', 'codex', 'streaming_doc', 2, 'docs/api.md'],
-      ['Build production bundle', 'opencode', 'building', 3, 'vite.config.ts'],
-      ['Review payment flow', 'antigravity', 'review', 4, 'src/billing/checkout.ts'],
-      ['Index workspace files', 'ollama', 'general', 0, 'src/workspace/index.ts'],
-      ['Audit dependencies', 'codex', 'audit', 5, 'src/audit.ts']
+      ['重构认证中间件', 'claude', 'coding', 3, 'src/auth/session.ts'],
+      ['生成 API 参考文档', 'codex', 'streaming_doc', 2, 'docs/api.md'],
+      ['构建生产版本', 'opencode', 'building', 3, 'vite.config.ts'],
+      ['审查支付流程', 'antigravity', 'review', 4, 'src/billing/checkout.ts'],
+      ['索引工作区文件', 'ollama', 'general', 0, 'src/workspace/index.ts'],
+      ['审计项目依赖', 'codex', 'audit', 5, 'src/audit.ts']
     ] as const
     for (const [i, [prompt, provider, taskType, step, file]] of Array.from(seeds.entries()).reverse()) {
       const run = this.create({
@@ -77,7 +77,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         this.move(run, step, true)
         if (step > 2) this.diff(run)
         this.reply(run, scripts[taskType][0]!)
-        this.log(run, step === 4 ? 'Waiting for review' : step === 5 ? 'All checks passed' : 'Workspace loaded')
+        this.log(run, step === 4 ? '等待审批' : step === 5 ? '所有检查均已通过' : '工作区已加载')
       }
     }
     this.snapshot()
@@ -119,7 +119,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     this.queue.push(run)
     this.state(run)
     for (const payload of run.steps) this.emit({ type: 'task.step', taskId: id, payload })
-    this.log(run, `Queued · ${file}`)
+    this.log(run, `排队中 · ${file}`)
     return run
   }
 
@@ -174,7 +174,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         turnIndex: run.card.turn.index, id: `${run.card.id}-${run.card.turn.index}-${step}`, name, status, startedAt: run.steps[step - 1]?.startedAt,
         inputPreview: step === 3 ? 'pnpm test' : run.file,
         ...(status !== 'running' && {
-          outputPreview: status === 'error' ? 'Cancelled' : step === 3 ? 'Checks passed' : 'Processed 1 file',
+          outputPreview: status === 'error' ? '已取消' : step === 3 ? '检查通过' : '已处理 1 个文件',
           durationMs: 120 * step + run.ticks * 10
         })
       }
@@ -184,7 +184,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   private diff(run: Run) {
     const file = run.file
     const [before, after] = file.endsWith('.md') ?
-      ['# API', '# API reference\n+\n+Use GET /api/overview for tasks.'] :
+      ['# API', '# API 参考文档\n+\n+使用 GET /api/overview 获取任务列表。'] :
       ['export const options = {}', 'export const options = {\n+  cache: true,\n+}']
     this.emit({
       type: 'task.diff', taskId: run.card.id,
@@ -223,7 +223,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       if (!card.stepCurrent) this.move(run, 1)
       else {
         setStatus(card, work[card.taskType])
-        this.log(run, 'Resumed')
+        this.log(run, '已继续')
       }
     }
     for (const run of this.runs.values()) {
@@ -233,7 +233,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       this.consume(run, run.ticks === 1 ? 320 + run.file.length : 0, 24 + run.ticks % 13)
       if (run.ticks >= run.interval) {
         this.tool(run, 'ok')
-        if (card.stepCurrent === 3) this.reply(run, '**Checks passed.** The changes are ready for review.')
+        if (card.stepCurrent === 3) this.reply(run, '**检查通过。** 变更已就绪，等待审批。')
         if (card.stepCurrent === 3 && card.pending.length) {
           this.move(run, 5)
           card.status = 'queued'
@@ -246,7 +246,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
           this.reply(run, reference.slice(0, run.ticks).join(''))
         }
         if (card.stepCurrent === 3 && run.ticks <= 3) {
-          this.reply(run, ['**Checks', '**Checks passed.**', '**Checks passed.** The changes are ready'][run.ticks - 1]!)
+          this.reply(run, ['**检查', '**检查通过。**', '**检查通过。** 变更已就绪'][run.ticks - 1]!)
         }
         this.log(run, `${script[run.ticks % script.length]} · ${run.ticks}/${run.interval}`)
       }
@@ -320,7 +320,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       setStatus(run.card, 'queued')
       this.queue.push(run)
     }
-    this.log(run, 'Paused')
+    this.log(run, '已暂停')
     this.snapshot()
   }
 
@@ -331,19 +331,19 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     if (!awaitingFollowUp(run.card) && run.card.stepCurrent && this.hasSlot() && this.settings.enabled[run.card.provider]) {
       setStatus(run.card, work[run.card.taskType])
     }
-    this.log(run, active(run) ? 'Resumed' : 'Queued to resume')
+    this.log(run, active(run) ? '已继续' : '已排队等待继续')
     this.snapshot()
   }
 
   async approve(id: string) {
     const run = this.runs.get(id)!
     this.move(run, 5)
-    this.log(run, 'Approved by operator')
+    this.log(run, '用户已接受')
     this.snapshot()
   }
 
-  async stop(id: string) { await this.finish(id, 'Stopped by operator') }
-  async reject(id: string) { await this.finish(id, 'Review rejected') }
+  async stop(id: string) { await this.finish(id, '用户已停止任务') }
+  async reject(id: string) { await this.finish(id, '审批已拒绝') }
 
   private async finish(id: string, reason: string) {
     const run = this.runs.get(id)!
@@ -371,7 +371,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       run.interval = 4
       this.queue.push(run)
     }
-    this.log(run, 'instruction' in input ? `Steer · ${input.instruction}` : 'Follow-up cancelled')
+    this.log(run, 'instruction' in input ? `追加指令 · ${input.instruction}` : '已取消追问')
     this.snapshot()
   }
 }

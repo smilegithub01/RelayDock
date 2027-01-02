@@ -20,14 +20,14 @@ export function LogList({ logs, tasks }: { logs: LogEntry[]; tasks?: TaskCardSta
   const names = new Map(tasks?.map(task => [task.id, task.title]))
   return <>
     <div className="row justify-between mb-3 gap-2">
-      <small>{logs.length.toLocaleString()} log entries</small>
+      <small>{logs.length.toLocaleString()} 条日志</small>
       <button aria-pressed={follow} onClick={() => setFollow(!follow)}>
-        <ArrowDownToLine size={14}/>{follow ? 'Following' : 'Follow tail'}
+        <ArrowDownToLine size={14}/>{follow ? '跟随中' : '跟随最新日志'}
       </button>
     </div>
     <div className="log-viewport" ref={parent} onWheel={e => { if (e.deltaY < 0) setFollow(false) }}
-      onTouchMove={() => setFollow(false)} tabIndex={0} aria-label="Live logs">
-      {!logs.length && <p className="empty">No matching log entries.</p>}
+      onTouchMove={() => setFollow(false)} tabIndex={0} aria-label="实时日志">
+      {!logs.length && <p className="empty">暂无匹配的日志。</p>}
       <div style={{ height: rows.getTotalSize(), position: 'relative' }}>
         {rows.getVirtualItems().map(row => {
           const log = logs[row.index]!
@@ -52,13 +52,13 @@ export function Logs({ logs, tasks }: { logs: LogEntry[]; tasks: TaskCardState[]
     (stream === 'all' || log.stream === stream) && log.line.toLowerCase().includes(search))
   return <Panel className="global-logs">
     <div className="toolbar">
-      <label className="field row gap-2 grow"><Search size={15}/><input type="search" placeholder="Search logs" aria-label="Search logs"
+      <label className="field row gap-2 grow"><Search size={15}/><input type="search" placeholder="搜索日志" aria-label="搜索日志"
         value={query} onChange={e => setQuery(e.target.value)}/></label>
-      <Select label="Filter by task" value={task} options={['', ...tasks.map(t => t.id)]} onChange={setTask}>
-        {key => tasks.find(t => t.id === key)?.title ?? 'All tasks'}
+      <Select label="按任务筛选" value={task} options={['', ...tasks.map(t => t.id)]} onChange={setTask}>
+        {key => tasks.find(t => t.id === key)?.title ?? '全部任务'}
       </Select>
-      <Select label="Output stream" value={stream} options={['all', 'stdout', 'stderr']} onChange={setStream}>
-        {key => key === 'all' ? 'All streams' : key}
+      <Select label="输出流" value={stream} options={['all', 'stdout', 'stderr']} onChange={setStream}>
+        {key => key === 'all' ? '全部输出流' : key === 'stdout' ? '标准输出' : '标准错误'}
       </Select>
     </div>
     <LogList logs={filtered} tasks={tasks}/>

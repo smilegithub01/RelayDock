@@ -74,14 +74,14 @@ function Footer({ turn, diffs, inspect, retry }: {
   const input = turn.usage?.input_tokens
   const output = turn.usage?.output_tokens
   const rate = turn.outputRate ?? (elapsed && output !== undefined ? Number((output * 1000 / elapsed).toPrecision(3)) : undefined)
-  const usage = [input !== undefined && input.toLocaleString() + ' in', output !== undefined && output.toLocaleString() + ' out',
-    rate !== undefined && rate + ' tok/s', elapsed !== undefined && ms(elapsed)].filter(Boolean)
+  const usage = [input !== undefined && '输入 ' + input.toLocaleString(), output !== undefined && '输出 ' + output.toLocaleString(),
+    rate !== undefined && rate + ' Token/s', elapsed !== undefined && ms(elapsed)].filter(Boolean)
   return <>
     {diffs.length > 0 && <button className="change-summary" onClick={() => inspect(turn.index)}>
       <FileDiff size={15}/>{diffs.length} 个文件
       <span className="added">+{diffs.reduce((n, d) => n + d.additions, 0)}</span>
       <span className="removed">−{diffs.reduce((n, d) => n + d.deletions, 0)}</span>
-      {turn.status === 'needs_review' && <b>待审</b>}
+      {turn.status === 'needs_review' && <b>待审批</b>}
       <span className="ml-auto">{turn.status === 'needs_review' ? '查看本轮变更' : '查看变更'}</span>
     </button>}
     <div className={'turn-meta ' + turn.status}>
@@ -173,7 +173,7 @@ export function Conversation({ detail, delivery, inspect, resend, disabled, chil
           if (el.isConnected) follow(el.scrollHeight - el.clientHeight - el.scrollTop < 1)
         })
       }
-    }} ref={viewport} tabIndex={0} aria-label="Conversation" onScroll={event => {
+    }} ref={viewport} tabIndex={0} aria-label="任务对话" onScroll={event => {
       const el = event.currentTarget
       const distance = el.scrollHeight - el.clientHeight - el.scrollTop
       follow(distance < 80)
@@ -186,7 +186,7 @@ export function Conversation({ detail, delivery, inspect, resend, disabled, chil
         }}>加载更早消息</button>}
         {rows.slice(start).map(row => {
           if (row.kind === 'prompt') return <div className="turn" key={row.key}>
-            <div className="divider">Turn {row.turn.index}{row.turn.startedAt && ' · ' + time(row.turn.startedAt).slice(0, 5)}</div>
+            <div className="divider">第 {row.turn.index} 轮{row.turn.startedAt && ' · ' + time(row.turn.startedAt).slice(0, 5)}</div>
             <Bubble text={row.turn.prompt}/>
           </div>
           if (row.kind === 'reply') return <Suspense key={row.key} fallback={<pre className="raw">{row.text}</pre>}>
@@ -196,7 +196,7 @@ export function Conversation({ detail, delivery, inspect, resend, disabled, chil
           const current = task.turn.index === row.turn.index
           const active = current && isRunningTask(task)
           return <div key={row.key} className="turn-end">
-            {active && (row.last?.kind === 'reply' ? <i aria-label="Streaming" className="cursor"/> :
+            {active && (row.last?.kind === 'reply' ? <i aria-label="输出中" className="cursor"/> :
               <span role="status" className="thinking">思考中…</span>)}
             <Footer turn={row.turn} diffs={row.diffs} inspect={inspect}
               retry={current && !disabled ? () => resend(row.turn.prompt) : undefined}/>

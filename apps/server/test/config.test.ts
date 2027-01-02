@@ -121,3 +121,24 @@ test('stuck threshold defaults to 12 minutes, validates milliseconds and prefers
     assert.throws(() => load(), /stuckThresholdMs/)
   }
 })
+
+test('dashboard settings accept public labels and time zones, with field-level environment overrides', t => {
+  const { root, write } = fixture(t)
+  const load = (env = {}) => loadConfig(env, root).env
+  assert.equal(load().RELAYDOCK_TIME_ZONE, 'Asia/Shanghai')
+  write({ timeZone: 'Europe/Berlin', hostLabel: '构建机' })
+  assert.equal(load().RELAYDOCK_TIME_ZONE, 'Europe/Berlin')
+  assert.equal(load().RELAYDOCK_HOST_LABEL, '构建机')
+  const override = load({ RELAYDOCK_TIME_ZONE: 'UTC', RELAYDOCK_HOST_LABEL: 'local' })
+  assert.equal(override.RELAYDOCK_TIME_ZONE, 'UTC')
+  assert.equal(override.RELAYDOCK_HOST_LABEL, 'local')
+  assert.throws(() => load({ RELAYDOCK_TIME_ZONE: 'Invalid/Zone' }), /RELAYDOCK_TIME_ZONE/)
+  assert.throws(() => load({ RELAYDOCK_HOST_LABEL: '  ' }), /RELAYDOCK_HOST_LABEL/)
+  const secret = randomUUID()
+  assert.throws(() => load({ RELAYDOCK_TOKEN: secret, RELAYDOCK_HOST_LABEL: secret }),
+    (error: Error) => error.message.includes('HOST_LABEL') && !error.message.includes(secret))
+  write({ timeZone: false })
+  assert.throws(() => load(), /timeZone/)
+  write({ hostLabel: 'two\nlines' })
+  assert.throws(() => load(), /hostLabel/)
+})

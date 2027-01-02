@@ -5,6 +5,7 @@ import { motion } from 'motion/react'
 import { attentionReason, awaitingFollowUp, isDispatchTitle, matchesTitle, providers, reportedTokens, roles, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, ExecutorHealth, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType, TaskRole } from '@relaydock/protocol'
 import { api, standalone, taskCommands } from './feed'
+import { relativeTime } from './inbox'
 import { modelLabel, unspecifiedModel } from './model'
 import { useDispatchModel } from './useDispatchModel'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
@@ -18,7 +19,7 @@ import { InstallPrompt } from './InstallPrompt'
 import { botKey, canControl, DemoQuota, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, roleNames, Select, Status, StepProgress, statusNames, typeNames, useCommand } from './shared'
 
 function Resources({ overview }: { overview: Snapshot }) {
-  const { tasks, resources: { global, today, host } } = overview
+  const { tasks, resources: { global, today, host, hostLabel, timeZone } } = overview
   const demo = overview.resources.mode === 'demo'
   const sessions = demo ? tasks.filter(t => t.executor === 'mock') : tasks
   const total = reportedTokens(today)
@@ -30,9 +31,9 @@ function Resources({ overview }: { overview: Snapshot }) {
       <small>排队 {count('queued')}</small>
     </Panel>
     <Panel className="metric">
-      <div className="row gap-2 muted" title="Asia/Shanghai"><ChartColumn size={16} color="var(--sky)"/>今日用量 · 上海</div>
+      <div className="row gap-2 muted" title={timeZone}><ChartColumn size={16} color="var(--sky)"/><span>今日用量{timeZone && ' · ' + timeZone}</span></div>
       {total === undefined ? <p className="unavailable">暂无上报</p> : <>
-        <div className="metric-value">{total.toLocaleString()} <span>tokens</span></div>
+        <div className="metric-value">{total.toLocaleString()} <span>Token</span></div>
         <small className="row gap-2 flex-wrap"><MetricSummary metrics={today}/></small>
       </>}
     </Panel>
@@ -42,7 +43,7 @@ function Resources({ overview }: { overview: Snapshot }) {
       <small>{sessions.length} 个可见会话</small>
     </Panel>}
     <Panel className="metric host">
-      <div className="row gap-2 muted"><Cpu size={16} color="var(--amber)"/>{demo ? '模拟主机' : 'Oracle 主机'}</div>
+      <div className="row gap-2 muted"><Cpu size={16} color="var(--amber)"/><span>{demo ? '模拟主机' : '主机'}{hostLabel && ' · ' + hostLabel}</span></div>
       {host ? <div className="readings">
         <span>CPU<b>{host.cpu}%</b></span>
         <span>内存<b>{host.memory}%</b></span>
@@ -52,7 +53,7 @@ function Resources({ overview }: { overview: Snapshot }) {
     <Panel className="metric">
       <div className="row gap-2 muted"><CheckCheck size={16} color="var(--violet)"/>任务状态</div>
       <div className="readings">
-        <span>待审<b style={{ color: 'var(--violet)' }}>{count('needs_review')}</b></span>
+        <span>待审批<b style={{ color: 'var(--violet)' }}>{count('needs_review')}</b></span>
         <span>失败<b style={{ color: 'var(--red)' }}>{count('failed')}</b></span>
         <span>已完成<b style={{ color: 'var(--green)' }}>{count('completed')}</b></span>
       </div>
@@ -60,15 +61,7 @@ function Resources({ overview }: { overview: Snapshot }) {
   </div>
 }
 
-const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
-
-function relativeTime(date: string, now: string) {
-  const seconds = Math.max(0, Math.floor((Date.parse(now) - Date.parse(date)) / 1000))
-  if (seconds < 60) return seconds + 's'
-  if (seconds < 3600) return Math.floor(seconds / 60) + 'm'
-  if (seconds < 86400) return Math.floor(seconds / 3600) + 'h'
-  return Math.floor(seconds / 86400) + 'd'
-}
+const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
 
 function Card({ task, resources }: { task: TaskCardState; resources: ResourceSnapshot }) {
   const { metrics, status } = task
@@ -84,10 +77,10 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
   const usage = reportedTokens(metrics)
   const summary = message || (retry && task.sessionIssue ? '原会话不可用，请进入详情恢复' : task.recentLogs.at(-1))
   const stats = <>
-    <span title={usage?.toLocaleString()}>{usage === undefined ? '—' : compact.format(usage)} tok</span>
+    <span title={usage?.toLocaleString()}>{usage === undefined ? '—' : compact.format(usage)} Token</span>
     <span>{elapsed(task, resources.ts)}</span>
     {resources.mode === 'demo' && task.executor === 'mock' && metrics.demoCostUsd !== undefined ?
-      <span className="grow" title="Demo · 模拟会话花费">模拟 ${metrics.demoCostUsd.toFixed(2)}</span> :
+      <span className="grow" title="模拟会话花费">模拟 ${metrics.demoCostUsd.toFixed(2)}</span> :
       <span className="truncate grow" title={task.cwdLabel}>{task.cwdLabel || '—'}</span>}
   </>
   function control() {
@@ -96,12 +89,12 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         await commands.steer(task.id, { instruction: task.turn.prompt })
       } else if (closed) {
         const prompt = task.turn.index === 1 ? task.turn.prompt : (await api.detail(task.id)).turns[0]?.prompt
-        if (prompt === undefined) throw new Error('Original prompt unavailable')
+        if (prompt === undefined) throw new Error('无法获取初始指令')
         await commands.dispatch({
           provider: task.provider, model: task.model, taskType: task.taskType, role: task.role,
           prompt, title: isDispatchTitle(task.title) ? task.title : undefined
         })
-        return 'Dispatched again'
+        return '已重新派发'
       } else if (awaitingFollowUp(task)) {
         await commands.steer(task.id, { cancel: task.pending.map(item => item.id) })
       } else await api.act(task.id, { action: 'stop' })
@@ -120,7 +113,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         <small className="task-model truncate" title={modelLabel(task)}><span>模型 · </span>{modelLabel(task)}</small>
         <small className="task-source truncate" title={'来源 · ' + task.source}><span>来源 · </span>{task.source}</small>
         <ObservedTurns task={task}/>
-        {task.role && <small className="task-role truncate" title={'角色 · ' + task.role}><span>角色 · </span>{task.role}</small>}
+        {task.role && <small className="task-role truncate" title={'角色 · ' + roleNames[task.role]}><span>角色 · </span>{roleNames[task.role]}</small>}
       </div>
       <h3 className="truncate" title={task.title}>{task.title}</h3>
       {review ? <div className="row card-footer">{stats}</div> :
@@ -139,14 +132,16 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         {controllable ? <button disabled={busy || unavailable || (retry && !!task.sessionIssue)}
           title={retry && task.sessionIssue ? '无法继续原会话，请进入详情恢复' : undefined}
           className={retry || closed ? 'accept' : 'stop'} onClick={control}>
-          {retry ? '重试' : closed ? 'Rerun' : status === 'queued' ? 'Cancel' : 'Stop'}
-        </button> : <small>Read only</small>}
-        <Link className="button" to={path + (closed ? '?tab=logs' : '')} aria-label={closed ? 'View logs' : 'View task'}>
+          {retry ? '重试' : closed ? '重跑' : status === 'queued' ? '取消' : '停止'}
+        </button> : <small>只读</small>}
+        <Link className="button" to={path + (closed ? '?tab=logs' : '')} aria-label={closed ? '查看日志' : '查看任务'}>
           <ArrowUpRight size={15}/>
         </Link>
       </div>}
   </motion.article>
 }
+
+const healthNames = { disabled: '已停用', stalled: '疑似卡住', enabled: '已启用' }
 
 function Health({ overview }: { overview: Snapshot }) {
   const [rows, setRows] = useState<ExecutorHealth[]>()
@@ -171,17 +166,17 @@ function Health({ overview }: { overview: Snapshot }) {
   }, [switches, stuck, resources.visibilityRevision, sample, selected])
   const current = rows?.find(row => row.provider === selected)
   return <Panel className="health">
-    <h2>Executor health</h2>
+    <h2>执行器状态</h2>
     <div className="health-list">
       {rows?.map(({ provider, enabled, suspectedStuckTasks }) => {
-        const state = !enabled ? 'Disabled' : suspectedStuckTasks ? 'Suspected stall' : 'Enabled'
+        const state = !enabled ? 'disabled' : suspectedStuckTasks ? 'stalled' : 'enabled'
         return <button key={provider} data-health={state} aria-pressed={pinned === provider}
-          aria-label={providerNames[provider] + ' · ' + state}
+          aria-label={providerNames[provider] + ' · ' + healthNames[state]}
           onPointerEnter={event => { if (event.pointerType === 'mouse') setHover(provider) }}
           onPointerLeave={() => setHover(undefined)}
           onClick={() => setPinned(pinned === provider ? undefined : provider)}>
           <i className="dot"/>{providerNames[provider]}
-          {!enabled ? <small>停用</small> : suspectedStuckTasks > 0 && <small>疑似卡住</small>}
+          {state !== 'enabled' && <small>{healthNames[state]}</small>}
         </button>
       })}
     </div>
@@ -201,9 +196,9 @@ function Sidebar({ overview, tasks }: { overview: Snapshot; tasks: TaskCardState
     {resources.mode === 'demo' && quotas.length > 0 ? <Panel className="demo-budgets">
       <div className="row justify-between">
         <h2>模拟配额</h2>
-        <Link className="icon-link" to="/quotas">Quotas →</Link>
+        <Link className="icon-link" to="/quotas">用量详情 →</Link>
       </div>
-      <small>Demo · 含历史用量 (tokens)</small>
+      <small>含模拟历史用量（Token）</small>
       {quotas.map(({ executor, usedTokens, demoLimitTokens, activeSlots, online }) => demoLimitTokens && <div key={executor} className="quota">
         <div className="row justify-between">
           <span className="row gap-2"><ProviderIcon provider={executor}/>{providerNames[executor]}</span>
@@ -219,12 +214,12 @@ function Sidebar({ overview, tasks }: { overview: Snapshot; tasks: TaskCardState
       {quotas.map(({ executor, usedTokens, activeSlots, reported, online }) => <div key={executor} className="quota row justify-between flex-wrap gap-1">
         <span className="row gap-2"><ProviderIcon provider={executor}/>{providerNames[executor]}</span>
         <small>{online ? '在线' : '离线'} · 槽位 {activeSlots}/{overview.resources.global.maxSlots}</small>
-        <span className="muted">{reported ? usedTokens.toLocaleString() + ' tokens' : '未上报'}</span>
+        <span className="muted">{reported ? usedTokens.toLocaleString() + ' Token' : '未上报'}</span>
       </div>)}
       <small className="quota-footnote">累计已上报（不含剩余额度/费用）</small>
     </Panel>}
     {recent.length > 0 && <Panel className="recent">
-      <h2 className="mb-2">Latest activity</h2>
+      <h2 className="mb-2">最近动态</h2>
       {recent.map(task =>
         <Link key={task.id} to={'/tasks/' + task.id} className="activity">{task.recentLogs.at(-1)}</Link>)}
     </Panel>}
@@ -258,13 +253,13 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   const { run, busy, message } = useCommand()
   const [commands] = useState(taskCommands)
   if (!provider) return <p className="panel muted text-center" id="dispatch" tabIndex={-1}>
-    Dispatch is paused. <Link to="/settings" className="underline">Enable a provider in Settings</Link>
+    任务派发已暂停。<Link to="/settings" className="underline">前往设置启用执行器</Link>
   </p>
   function submit() {
     if (!provider || restoring) return
     void run(async () => {
-      if (mention && !choices.includes(mention)) return 'That provider is unavailable. Choose an enabled provider.'
-      if (!text.trim()) return 'Describe a task after the provider name.'
+      if (mention && !choices.includes(mention)) return '该执行器不可用，请选择已启用的执行器。'
+      if (!text.trim()) return '请在执行器名称后输入任务描述。'
       setSending(text)
       setError('')
       try {
@@ -274,7 +269,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
         })
         void navigate('/tasks/' + task.id)
       } catch (error) {
-        setError(error instanceof Error ? error.message : 'Dispatch failed')
+        setError(error instanceof Error ? error.message : '派发失败')
       }
       return ''
     })
@@ -284,7 +279,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
     <form className="dispatch panel" onSubmit={e => { e.preventDefault(); submit() }}>
       <div className="row gap-3 grow">
         <Terminal size={19} color="var(--accent)"/>
-        <input ref={input} id="dispatch" value={prompt} onChange={e => { setSending(''); setPrompt(e.target.value) }} placeholder="Describe a task…" aria-label="Task prompt"
+        <input ref={input} id="dispatch" value={prompt} onChange={e => { setSending(''); setPrompt(e.target.value) }} placeholder="描述任务…" aria-label="任务描述"
           required maxLength={2000} disabled={busy}/>
       </div>
       <div className="dispatch-examples row" role="group" aria-label="示例任务">
@@ -298,37 +293,37 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
             setRole(undefined)
             input.current?.focus()
           }}>{example.label}</button>)}
-        <small>{resources.mode === 'demo' ? 'Demo · 演示数据' : '提交后运行 CLI'}</small>
+        <small>{resources.mode === 'demo' ? '演示数据' : '提交后运行 CLI'}</small>
       </div>
       <div className="dispatch-options row gap-2 flex-wrap">
-        <Select label="Dispatch provider" value={provider} options={choices} onChange={key => {
+        <Select label="派发执行器" value={provider} options={choices} onChange={key => {
           setProvider(key)
           if (mention) setPrompt(prompt.replace(/\S+/, '@' + key))
         }}>
-          {key => providerNames[key] + (resources.mode === 'real' ? ' CLI' : ' · Demo')}
+          {key => providerNames[key] + (resources.mode === 'real' ? ' CLI' : ' · 演示')}
         </Select>
-        <Select label="Task type" value={taskType} options={taskTypes} onChange={setTaskType}>{key => typeNames[key]}</Select>
-        <Select label="Dispatch role" value={role ?? ''} options={['', ...roles]}
+        <Select label="任务类型" value={taskType} options={taskTypes} onChange={setTaskType}>{key => typeNames[key]}</Select>
+        <Select label="任务角色" value={role ?? ''} options={['', ...roles]}
           onChange={key => setRole(key === '' ? undefined : key as TaskRole)}>
           {key => key === '' ? '无角色' : roleNames[key]}
         </Select>
-        <Select label="Dispatch model" value={model} options={['', ...models]} onChange={select}>
+        <Select label="任务模型" value={model} options={['', ...models]} onChange={select}>
           {id => id || (loading ? '加载模型…' : defaultModel ? '默认 · ' + defaultModel : unspecifiedModel)}
         </Select>
         {!standalone && <label className="row gap-2 switch worktree-switch">
           <input type="checkbox" role="switch" checked={worktree} disabled={busy}
             onChange={event => { setSending(''); setWorktree(event.target.checked) }}/>
-          独立 Worktree
+          独立工作树
         </label>}
         <button className="primary ml-auto" disabled={busy || restoring || !prompt.trim() || (worktree && !cwd.trim())}>
-          Dispatch <kbd>↵</kbd><ArrowUp size={15}/>
+          派发 <kbd>↵</kbd><ArrowUp size={15}/>
         </button>
       </div>
       {worktree && <label className="worktree-cwd">
         <span>服务器仓库绝对路径</span>
         <input className="field" value={cwd} onChange={event => { setSending(''); setCwd(event.target.value) }}
           required placeholder="/path/to/repo" disabled={busy} autoComplete="off" spellCheck={false}/>
-        <small>{resources.mode === 'demo' ? 'Demo 仅模拟工作树' : '从 HEAD 新建分支，不复制未提交的改动'}</small>
+        <small>{resources.mode === 'demo' ? '演示模式仅模拟工作树' : '从 HEAD 新建分支，不复制未提交的改动'}</small>
       </label>}
       {message && <span className="feedback" role="status">{message}</span>}
     </form>
@@ -387,14 +382,14 @@ export function Overview({ overview }: { overview: Snapshot }) {
       <div className={overview.resources.mode === 'demo' ? 'overview-body demo-overview' : 'overview-body'}>
         <div className="task-area">
           <div className="toolbar filters">
-            <h2>Agent tasks <span className="count">{tasks.length}</span></h2>
+            <h2>任务列表 <span className="count">{tasks.length}</span></h2>
             <div className="row gap-2 flex-wrap">
               <SlidersHorizontal size={14} className="muted"/>
-              <Select label="Filter by provider" value={provider} options={['all', ...choices]} onChange={key => filter('provider', key)}>
-                {key => key === 'all' ? 'All providers' : providerNames[key]}
+              <Select label="按执行器筛选" value={provider} options={['all', ...choices]} onChange={key => filter('provider', key)}>
+                {key => key === 'all' ? '全部执行器' : providerNames[key]}
               </Select>
-              <Select label="Filter by status" value={status} options={['all', ...statuses]} onChange={key => filter('status', key)}>
-                {key => key === 'all' ? 'All statuses' : statusNames[key]}
+              <Select label="按状态筛选" value={status} options={['all', ...statuses]} onChange={key => filter('status', key)}>
+                {key => key === 'all' ? '全部状态' : statusNames[key]}
               </Select>
               <Cleanup/>
             </div>
@@ -407,11 +402,11 @@ export function Overview({ overview }: { overview: Snapshot }) {
           {!tasks.length && (overview.tasks.length || query ? <p className="empty">没有匹配的任务</p> :
             <Panel className="first-task">
               <Terminal size={26}/>
-              <h2>No tasks yet</h2>
+              <h2>暂无任务</h2>
               {choices.length ? <>
-                <p>Choose a provider and describe your first task in Dispatch.</p>
-                <button className="primary" onClick={() => document.getElementById('dispatch')?.focus()}>Dispatch a task</button>
-              </> : <p>Enable a provider to start dispatching tasks.</p>}
+                <p>选择执行器，输入第一个任务的描述。</p>
+                <button className="primary" onClick={() => document.getElementById('dispatch')?.focus()}>派发任务</button>
+              </> : <p>启用执行器后即可派发任务。</p>}
             </Panel>)}
         </div>
         <Sidebar overview={overview} tasks={tasks}/>

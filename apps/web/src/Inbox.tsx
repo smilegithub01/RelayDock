@@ -29,7 +29,7 @@ function InboxRow({ item, now }: { item: InboxItem; now: string }) {
 
 export function Inbox({ overview }: { overview: Overview }) {
   const items = inboxItems(overview.tasks)
-  return <section className="inbox-page" aria-label="Needs you inbox">
+  return <section className="inbox-page" aria-label="待处理任务">
     <p className="inbox-intro">需要你处理的任务集中在这里，审批可直接在列表完成。</p>
     {items.length ? <div className="inbox-list">
       {items.map(item => <InboxRow key={item.task.id} item={item} now={overview.resources.ts}/>) }
