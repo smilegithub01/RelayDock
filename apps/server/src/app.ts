@@ -120,6 +120,30 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return value.trim()
   }
 
+  function dependencies(value: unknown, taskId: string): string[] {
+    if (value === undefined) return []
+    if (!Array.isArray(value) || !value.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128))
+      invalid('dependsOn must be an array of existing task IDs')
+    const ids = value as string[]
+    if (new Set(ids).size !== ids.length) invalid('dependsOn must not contain duplicate task IDs')
+    if (ids.includes(taskId)) invalid('A task cannot depend on itself')
+    const visiting = new Set([taskId])
+    const visited = new Set<string>()
+    function visit(id: string): boolean {
+      if (visiting.has(id)) return true
+      if (visited.has(id)) return false
+      visiting.add(id)
+      const task = store.detail(id)?.task
+      if (!task) invalid('dependsOn must identify existing tasks')
+      const cycle = task.dependsOn.some(visit)
+      visiting.delete(id)
+      visited.add(id)
+      return cycle
+    }
+    if (ids.some(visit)) invalid('dependsOn cannot create a cycle')
+    return ids
+  }
+
   function deriveTitle(prompt: string, role?: TaskRole) {
     const content = withoutRoleTemplate(prompt.replace(/\r\n?/g, '\n'))
     // Redact before shortening so a secret crossing the cutoff cannot leak a fragment.
@@ -246,6 +270,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     await next()
   })
   app.get('/api/overview', c => c.json(store.overview()))
+  app.get('/api/graph', c => c.json(store.graph()))
   app.get('/api/executors/health', c => {
     c.header('Cache-Control', 'no-store')
     return c.json(store.executorHealth())
@@ -377,6 +402,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
         !isAbsolute(jobCardPath) || /\p{Cc}/u.test(jobCardPath) || redact(jobCardPath) !== jobCardPath))
       invalid('jobCardPath must be an absolute path of at most 4096 characters')
     return once(c, input.idempotencyKey, 'dispatch', async taskId => {
+      const dependsOn = dependencies(input.dependsOn, taskId)
       if (worktree && cwd === undefined) invalid('worktree requires cwd')
       const directory = await workingDirectory(cwd)
       const { enabled } = store.overview().resources
@@ -397,12 +423,13 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       }
       assertWorkspaceAvailable(directory)
       const tree = worktree ? await planWorktree(directory!, taskId, childEnvironment(env), redact) : undefined
+      const blockedBy = dependsOn.filter(id => store.detail(id)?.task.status !== 'completed')
       await adapter.dispatch({
         provider: target, routedFrom: target === provider ? undefined : provider,
         taskType, model: selected, title: title ?? deriveTitle(text, taskRole), explicitTitle: title ? true : undefined,
         prompt: applyRoleTemplate(text, taskRole),
         evidencePackage: worker && detail(worker.id).verification?.evidencePackage,
-        taskId, parentTaskId, cwd: directory, source, jobCardPath,
+        taskId, parentTaskId, dependsOn, blockedBy, cwd: directory, source, jobCardPath,
         role: taskRole ?? null, worktree: tree
       })
     })

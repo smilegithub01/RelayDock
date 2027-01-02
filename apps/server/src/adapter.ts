@@ -20,8 +20,24 @@ export class AdapterEvents {
 export type AdapterDispatch = Omit<DispatchInput, 'fallbackProvider' | 'idempotencyKey' | 'worktree'> & Pick<TaskCardState, 'explicitTitle'> & {
   worktree?: TaskWorktree
   taskId: string
+  blockedBy?: string[]
   evidencePackage?: EvidencePackage
   routedFrom?: AgentProvider
+}
+
+// Apply changes without draining the queue during an adapter event. The
+// scheduler must see all newly eligible jobs before it allocates free slots.
+export function updateBlockers<T extends { card: TaskCardState }>(queue: T[], job: T, blockedBy: string[], failed: boolean) {
+  const { card } = job
+  card.blockedBy = blockedBy
+  delete card.queuePosition
+  if (!failed) return
+  const index = queue.indexOf(job)
+  if (index >= 0) queue.splice(index, 1)
+  card.paused = false
+  // A dependency review did not start a turn. setStatus would count one.
+  card.status = 'needs_review'
+  card.turn = { ...card.turn, status: 'needs_review' }
 }
 
 export interface AgentAdapter {
@@ -35,6 +51,7 @@ export interface AgentAdapter {
   approve(taskId: string): Promise<void>
   reject(taskId: string): Promise<void>
   steer(taskId: string, input: SteerInput): Promise<void>
+  updateDependencies(taskId: string, blockedBy: string[], failed: boolean): void
   subscribe(onEvent: (event: AgentEvent) => void): () => void
   configure(settings: HubSettings): void
 }

@@ -4,6 +4,7 @@ import type { SteerInput, TaskCardState, TaskStatus } from '@relaydock/protocol'
 export function setStatus(card: TaskCardState, status: TaskStatus) {
   const now = new Date().toISOString()
   card.status = status
+  if (status === 'stopped') card.blockedBy = []
   card.turn = { ...card.turn, status }
   // A merged follow-up counts once, when it actually starts. Neither a
   // cancelled queue entry nor resuming the same paused turn adds a start.

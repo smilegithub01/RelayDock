@@ -69,6 +69,26 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
   return { root, post, get, dispatch, action, detail, until, tick: () => server.tick(), restart, resources, secret: env.FIXTURE_API_KEY! }
 }
 
+test('a failed CLI prerequisite holds a different executor for review without launching a process', async t => {
+  const { dispatch, post, until, detail, resources, restart } = await setup(t, ['codex', 'opencode'], true)
+  const first = await dispatch('opencode', 'fail')
+  const response = await post('tasks/dispatch', {
+    provider: 'codex', taskType: 'coding', prompt: 'dependent', dependsOn: [first]
+  })
+  assert.equal(response.status, 201)
+  const dependent = await response.json() as TaskCardState
+  assert.deepEqual(dependent.blockedBy, [first])
+  await until(first, d => d.task.status === 'failed')
+  const held = detail(dependent.id).task
+  assert.equal(held.status, 'needs_review')
+  assert.deepEqual(held.blockedBy, [first])
+  assert.equal(held.turn.startedAt, undefined)
+  assert.equal(resources().global.activeSlots, 0)
+  restart()
+  assert.equal(detail(dependent.id).task.status, 'needs_review')
+  assert.deepEqual(detail(dependent.id).task.blockedBy, [first])
+})
+
 test('verifier receives the package read-only and the independent verdict survives restart', async t => {
   const { dispatch, post, until, restart, detail } = await setup(t, ['codex', 'opencode'], true)
   const parentTaskId = await dispatch('codex', 'Make a change')

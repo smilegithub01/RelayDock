@@ -96,6 +96,10 @@ export interface TaskCardState {
   archived?: boolean
   id: string;
   parentTaskId: string | null
+  /** Direct task dependencies. A task can start only after all are completed. */
+  dependsOn: string[]
+  /** Direct dependencies that are still pending or caused dependency review. */
+  blockedBy: string[]
   title: string;
   /** Only a separately supplied title may appear in a notification. Legacy cards omit this. */
   explicitTitle?: true
@@ -295,6 +299,32 @@ export interface ResourceSnapshot {
   taskMetrics: Record<string, TokenMetrics>
 }
 
+export type TaskGraphNode = Pick<TaskCardState, 'id' | 'title' | 'status' | 'provider' | 'parentTaskId' | 'dependsOn' | 'blockedBy'> & {
+  role: TaskRole | null
+}
+export interface TaskGraphEdge {
+  from: string
+  to: string
+  kind: 'dependency' | 'parent'
+}
+export interface TaskGraph {
+  nodes: TaskGraphNode[]
+  edges: TaskGraphEdge[]
+}
+
+// Both the graph endpoint and live overview project edges from visible cards.
+export function taskGraphEdges(tasks: readonly TaskCardState[]): TaskGraphEdge[] {
+  const visible = new Set(tasks.map(task => task.id))
+  const edges: TaskGraphEdge[] = []
+  for (const { id: to, dependsOn = [], parentTaskId } of tasks) {
+    for (const from of dependsOn) {
+      if (visible.has(from)) edges.push({ from, to, kind: 'dependency' })
+    }
+    if (parentTaskId && visible.has(parentTaskId)) edges.push({ from: parentTaskId, to, kind: 'parent' })
+  }
+  return edges
+}
+
 export interface ReplyBlock {
   kind: 'reply'
   turnIndex: number
@@ -350,7 +380,7 @@ export function resolveBotState(taskType: TaskType, status: TaskStatus): BotStat
 export function availableActions(task: TaskCardState): TaskAction[] {
   if (task.paused) return ['resume', 'stop']
   switch (task.status) {
-    case 'needs_review': return ['approve', 'reject', 'stop']
+    case 'needs_review': return task.blockedBy?.length ? ['reject', 'stop'] : ['approve', 'reject', 'stop']
     case 'running': case 'building': case 'streaming': case 'queued': return ['pause', 'stop']
     default: return []
   }
@@ -374,6 +404,7 @@ export function isDispatchTitle(value: unknown): value is string {
 export interface DispatchInput {
   idempotencyKey?: string
   parentTaskId?: string
+  dependsOn?: string[]
   provider: AgentProvider
   fallbackProvider?: AgentProvider
   model?: string

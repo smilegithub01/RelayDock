@@ -5,7 +5,7 @@ import type {
 } from '@relaydock/protocol'
 import type { AdapterDispatch, AgentAdapter } from './adapter.js'
 import { changePending, setStatus, startFollowUp } from './turns.js'
-import { AdapterEvents } from './adapter.js'
+import { AdapterEvents, updateBlockers } from './adapter.js'
 
 interface Run {
   card: TaskCardState
@@ -107,6 +107,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         id, executor: 'mock', cwdLabel: 'demo', provider: input.provider, ...(input.model && { model: input.model }),
         ...(input.worktree && { worktree: { ...input.worktree, path: 'demo/' + input.worktree.branch } }),
         parentTaskId: input.parentTaskId ?? null,
+        dependsOn: input.dependsOn ?? [], blockedBy: input.blockedBy ?? [],
         ...(input.routedFrom && { routedFrom: input.routedFrom }),
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
         role: input.role ?? null,
@@ -215,7 +216,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     this.clock++
     for (const run of this.queue) {
       const { card } = run
-      if (card.paused || run.readyAt > this.clock || !this.hasSlot() || !this.settings.enabled[card.provider]) continue
+      if (card.paused || card.blockedBy.length || run.readyAt > this.clock || !this.hasSlot() || !this.settings.enabled[card.provider]) continue
       if (awaitingFollowUp(card)) {
         if (card.turn.status === 'needs_review') this.move(run, 5)
         startFollowUp(card)
@@ -275,7 +276,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         this.queue.splice(this.queue.indexOf(run), 1)
         continue
       }
-      const next = card.paused || run.readyAt > this.clock || !this.settings.enabled[card.provider]
+      const next = card.paused || card.blockedBy.length || run.readyAt > this.clock || !this.settings.enabled[card.provider]
         ? undefined : ++position
       if (card.queuePosition !== next) {
         card.queuePosition = next
@@ -312,6 +313,12 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     this.snapshot()
   }
 
+  updateDependencies(id: string, blockedBy: string[], failed: boolean) {
+    const run = this.runs.get(id)!
+    updateBlockers(this.queue, run, blockedBy, failed)
+    this.state(run)
+  }
+
   async dispatch(input: AdapterDispatch) {
     // The API validates cwd in demo mode too. Simulated tasks never use the directory.
     this.create(input, input.taskType === 'streaming_doc' ? 'docs/guide.md' : 'src/options.ts', 4)
@@ -341,7 +348,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     const run = this.runs.get(id)!
     run.card.paused = false
     run.readyAt = this.clock
-    if (!awaitingFollowUp(run.card) && run.card.stepCurrent && this.hasSlot() && this.settings.enabled[run.card.provider]) {
+    if (!run.card.blockedBy.length && !awaitingFollowUp(run.card) && run.card.stepCurrent && this.hasSlot() && this.settings.enabled[run.card.provider]) {
       setStatus(run.card, work[run.card.taskType])
     }
     this.log(run, active(run) ? '已继续' : '已排队等待继续')

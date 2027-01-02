@@ -2,8 +2,8 @@ import { dashboardConfig, defaultStuckThresholdMs } from './config.js'
 import { Visibility } from './visibility.js'
 import { hostSampler, todayUsage } from './dashboard.js'
 import { randomUUID } from 'node:crypto'
-import { isRunningTask, isTerminalStatus, logLimit, projectTurns, providers, updateDetail } from '@relaydock/protocol'
-import type { AgentEvent, AgentProvider, EventPage, ExecutorHealth, LogEntry, Overview, ResourceSnapshot, TaskDetail, TaskCardState } from '@relaydock/protocol'
+import { isRunningTask, isTerminalStatus, logLimit, projectTurns, providers, taskGraphEdges, updateDetail } from '@relaydock/protocol'
+import type { AgentEvent, AgentProvider, EventPage, ExecutorHealth, LogEntry, Overview, ResourceSnapshot, TaskDetail, TaskCardState, TaskGraph } from '@relaydock/protocol'
 
 type Incoming<T> = T extends AgentEvent ? Omit<T, 'id'> : never
 
@@ -192,6 +192,14 @@ export class EventStore {
   logSnapshot() { return { cursor: this.cursor, logs: this.logs.slice() } }
 
   tasks() { return Array.from(this.details.values(), detail => detail.task).reverse() }
+
+  graph(): TaskGraph {
+    const tasks = this.tasks().filter(task => !task.archived)
+    const nodes = tasks.map(({ id, title, status, provider, role, parentTaskId, dependsOn, blockedBy }) => ({
+      id, title, status, provider, role: role ?? null, parentTaskId, dependsOn: [...dependsOn], blockedBy: [...blockedBy]
+    }))
+    return { nodes, edges: taskGraphEdges(tasks) }
+  }
 
   overview(): Overview {
     if (!this.resources) throw new Error('Waiting for first resource snapshot')
