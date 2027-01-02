@@ -92,6 +92,11 @@
 }
 .toasts .panel { padding: 8px 12px; max-width: 90vw; pointer-events: auto; box-shadow: 0 4px 15px #0006; border-color: #494452; }
 .toasts button { color: var(--accent); }
+.dispatch { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; }
+.dispatch-examples { gap: 6px; flex-wrap: wrap; }
+.dispatch-examples button { padding: 5px 10px; font-size: 12px; }
+.dispatch-examples small:last-child { margin-left: auto; color: var(--accent); }
+.dispatch-options { grid-column: 1 / -1; }
 .dispatch-options .select:has([aria-label="Dispatch model"]) { width: clamp(180px, 23vw, 300px); }
 .dispatch-options select { text-overflow: ellipsis; }
 
@@ -157,19 +162,21 @@
   .filters > div > svg { display: none; }
   .filters .select { flex: 1; min-width: 0; }
   .filters select { padding-left: 8px; font-size: 12px; }
-  .shell main:has(.dashboard) { padding-bottom: 182px; }
+  .shell main:has(.dashboard) { padding-bottom: 236px; }
   .dashboard ~ .dispatch-wrap {
     position: fixed; bottom: calc(8px + var(--safe-bottom));
     inset-inline: calc(10px + var(--safe-left)) calc(10px + var(--safe-right));
   }
-  .dispatch { display: grid; grid-template-columns: 49% minmax(0,1fr) auto; gap: 6px; }
+  .dispatch { grid-template-columns: 49% minmax(0,1fr) auto; gap: 6px; }
+  .dispatch-examples { grid-area: 1 / 1 / 2 / -1; }
+  .dispatch-examples button { width: auto; min-height: 40px; }
   .dispatch > .grow { grid-column: 1 / 3; }
   .dispatch-options { display: contents; }
   .dispatch-options .select { min-width: 0; font-size: 13px; }
   .dispatch-options .select:nth-child(2) { grid-column: 2 / -1; }
   .dispatch-options .select:has([aria-label="Dispatch model"]) { grid-column: 2 / -1; width: 100%; }
   .dispatch select { padding-inline: 8px 23px; height: 42px; }
-  .dispatch button { grid-area: 1 / 3; width: auto; padding: 7px 12px; min-height: 44px; }
+  .dispatch .primary { grid-area: 2 / 3; width: auto; padding: 7px 12px; min-height: 44px; }
   .dispatch kbd, .dispatch button svg { display: none; }
-  .toasts { bottom: calc(176px + var(--safe-bottom)); }
+  .toasts { bottom: calc(230px + var(--safe-bottom)); }
 }

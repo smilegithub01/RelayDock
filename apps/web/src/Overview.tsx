@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, GitBranch, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
@@ -97,7 +97,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
       <div className="row provider">
         <Status task={task}/>
         <ProviderIcon provider={task.provider}/>
-        <span className="truncate">{providerNames[task.provider]}</span>
+        <span className="truncate">{resources.mode === 'demo' && task.executor !== 'mock' && 'CLI · '}{providerNames[task.provider]}</span>
         <time className="ml-auto" dateTime={task.updatedAt} title={task.updatedAt}>{relativeTime(task.updatedAt, resources.ts)}</time>
       </div>
       <div className="task-meta row gap-3">
@@ -200,8 +200,14 @@ function Sidebar({ overview, tasks }: { overview: Snapshot; tasks: TaskCardState
   </aside>
 }
 
+const examples = [
+  { label: '只读检查', taskType: 'general', prompt: '只读检查 Git 状态并总结改动。' },
+  { label: '新建文件', taskType: 'coding', prompt: '新建 hi.txt 写入 Hi，已有则跳过。' }
+] as const
+
 function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   const navigate = useNavigate()
+  const input = useRef<HTMLInputElement>(null)
   const [sending, setSending] = useState('')
   const [error, setError] = useState('')
   const [prompt, setPrompt] = useState('')
@@ -209,6 +215,8 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   const [selected, setProvider] = useState<AgentProvider>()
   const prefix = prompt.trimStart().split(/\s+/, 1)[0]!.toLowerCase()
   const mention = providers.find(key => prefix === '@' + key)
+  const text = mention ? prompt.trimStart().slice(prefix.length).trim() : prompt
+  const hasDraft = !!text.trim() && !examples.some(example => example.prompt === text)
   const preferred = mention ?? selected
   const provider = preferred && choices.includes(preferred) ? preferred : choices[0]
   const { model, models, defaultModel, select, loading, restoring } = useDispatchModel(provider)
@@ -223,7 +231,6 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
     if (!provider || restoring) return
     void run(async () => {
       if (mention && !choices.includes(mention)) return 'That provider is unavailable. Choose an enabled provider.'
-      const text = mention ? prompt.trimStart().slice(prefix.length).trim() : prompt
       if (!text.trim()) return 'Describe a task after the provider name.'
       setSending(text)
       setError('')
@@ -241,8 +248,21 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
     <form className="dispatch panel" onSubmit={e => { e.preventDefault(); submit() }}>
       <div className="row gap-3 grow">
         <Terminal size={19} color="var(--accent)"/>
-        <input id="dispatch" value={prompt} onChange={e => { setSending(''); setPrompt(e.target.value) }} placeholder="Describe a task…" aria-label="Task prompt"
+        <input ref={input} id="dispatch" value={prompt} onChange={e => { setSending(''); setPrompt(e.target.value) }} placeholder="Describe a task…" aria-label="Task prompt"
           required maxLength={2000} disabled={busy}/>
+      </div>
+      <div className="dispatch-examples row" role="group" aria-label="示例任务">
+        <small>示例任务</small>
+        {examples.map(example => <button key={example.label} type="button" disabled={busy || hasDraft}
+          title={hasDraft ? '清空草稿后可填入示例' : example.prompt}
+          onClick={() => {
+            setSending('')
+            setPrompt((mention ? prefix + ' ' : '') + example.prompt)
+            setTaskType(example.taskType)
+            setRole(undefined)
+            input.current?.focus()
+          }}>{example.label}</button>)}
+        <small>{resources.mode === 'demo' ? 'Demo · 演示数据' : '提交后运行 CLI'}</small>
       </div>
       <div className="dispatch-options row gap-2 flex-wrap">
         <Select label="Dispatch provider" value={provider} options={choices} onChange={key => {

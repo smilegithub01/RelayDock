@@ -59,6 +59,7 @@ test('overview and route panels render data from the same adapter, including all
   assert.equal(container.querySelectorAll('option[value=antigravity]').length, 2)
   assert.match(container.textContent, /Antigravity/)
   await act(() => root.render(<MemoryRouter><Detail now={overview.resources.ts} task={task} detail={detail}/></MemoryRouter>))
+  assert.equal(container.querySelector('.task-heading .demo')?.textContent, 'Demo · 演示数据')
   assert.equal(container.querySelectorAll('.detail-grid > *').length, 3)
   assert.equal(container.querySelectorAll('.tool').length, detail.tools.length)
   assert.match(container.querySelector('.info-panel')!.textContent, new RegExp(task.stepLabel!))
@@ -120,6 +121,56 @@ test('executor dots ignore dashboard filters and show the last task event or an 
   assert.equal(container.querySelector('.health time')?.getAttribute('datetime'), start)
   await act(() => dot('Mock').click())
   assert.match(container.querySelector('.health')!.textContent, /暂无记录/)
+})
+
+test('example buttons fill editable drafts and only Dispatch creates a simulated task', async t => {
+  const { app, store } = createApp(undefined, { RELAYDOCK_CODEX_MODELS: 'one,two' })
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(async () => {
+    await act(() => root.unmount())
+    window.localStorage.clear()
+  })
+  const overview = store.overview()
+  await act(() => root.render(<MemoryRouter><Overview overview={overview}/></MemoryRouter>))
+  const form = container.querySelector<HTMLFormElement>('form.dispatch')!
+  const prompt = form.querySelector<HTMLInputElement>('#dispatch')!
+  const focus = t.mock.method(prompt, 'focus', () => {})
+  const group = form.querySelector('[aria-label="示例任务"]')!
+  assert.match(group.textContent, /Demo · 演示数据/)
+  const [inspect, create] = group.querySelectorAll('button')
+  assert.ok(inspect && create)
+  const field = (label: string) => form.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!
+  const change = (label: string, value: string) => act(() => {
+    const select = field(label)
+    select.value = value
+    select.dispatchEvent(new window.Event('change', { bubbles: true }))
+  })
+  await change('Dispatch provider', 'codex')
+  await change('Dispatch model', 'two')
+  await change('Dispatch role', 'executor')
+  await act(() => inspect.click())
+  assert.equal(focus.mock.callCount(), 1)
+  assert.match(prompt.value, /只读.*Git/)
+  assert.equal(field('Task type').value, 'general')
+  assert.equal(field('Dispatch role').value, '')
+  assert.equal(prompt.disabled, false)
+  await act(() => create.click())
+  assert.match(prompt.value, /新建 hi.txt.*已有则跳过/)
+  assert.equal(field('Task type').value, 'coding')
+  assert.equal(field('Dispatch provider').value, 'codex')
+  assert.equal(field('Dispatch model').value, 'two')
+  assert.equal(store.overview().tasks.length, overview.tasks.length)
+  await act(() => form.querySelector<HTMLButtonElement>('.primary')!.click())
+  const tasks = store.overview().tasks
+  assert.equal(tasks.length, overview.tasks.length + 1)
+  const task = tasks.find(item => item.turn.prompt === prompt.value)!
+  assert.equal(task.executor, 'mock')
+  assert.equal(task.provider, 'codex')
+  assert.equal(task.model, 'two')
+  assert.equal(task.role, null)
+  assert.equal(task.source, 'window')
 })
 
 test('Dispatch restores only current per-provider choices and clears a selection on default', async t => {
@@ -438,6 +489,14 @@ test('real empty state guides dispatch and only enabled providers appear in the 
   await render()
   assert.match(container.querySelector('.first-task')!.textContent, /No tasks yet.*Dispatch/)
   assert.equal(container.querySelectorAll('.task-card, .meter, .stack').length, 0)
+  const examples = container.querySelector('[aria-label="示例任务"]')!
+  assert.match(examples.textContent, /提交后运行 CLI/)
+  assert.doesNotMatch(examples.textContent, /演示数据/)
+  const prompt = container.querySelector<HTMLInputElement>('#dispatch')!
+  t.mock.method(prompt, 'focus', () => {})
+  await act(() => examples.querySelector('button')!.click())
+  assert.match(prompt.value, /只读.*Git/)
+  assert.equal(store.overview().tasks.length, 0)
   assert.deepEqual(options(), ['opencode', 'antigravity'])
   assert.deepEqual(links(), ['?provider=opencode', '?provider=antigravity'])
   await configure(false, true)
@@ -447,6 +506,7 @@ test('real empty state guides dispatch and only enabled providers appear in the 
   assert.equal(container.querySelector<HTMLSelectElement>('[aria-label="Dispatch provider"]')?.value, 'antigravity')
   await configure(false, false)
   assert.deepEqual(options(), [])
+  assert.equal(container.querySelector('[aria-label="示例任务"]'), null)
   assert.deepEqual(links(), [])
   assert.match(container.textContent, /Enable a provider in Settings/)
   assert.equal(container.querySelectorAll('[role=switch]').length, 2)
