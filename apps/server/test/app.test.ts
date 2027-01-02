@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { eventNames, providers, resolveBotState } from '@relaydock/protocol'
-import type { AgentEvent, HubSettings, TaskCardState, TaskDetail } from '@relaydock/protocol'
+import type { AgentEvent, HubSettings, TaskBrief, TaskCardState, TaskDetail } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
 function setup(capacity?: number) {
@@ -190,6 +190,52 @@ test('reports show live status, null unknowns and a Unicode-safe bounded reply f
   assert.equal((await report()).finalReply, null)
 })
 
+test('brief projects mock metadata, caps Unicode excerpts and net paths, and estimates all stored text', async () => {
+  const { request, store, tick } = setup()
+  const metadata = { provider: 'codex', model: 'test/model', source: 'window', jobCardPath: '/remote/card.md' }
+  const prompt = '题'.repeat(499) + '💡'
+  const reply = '📋'.repeat(1000)
+  const input = { ...metadata, prompt: prompt + 'a', taskType: 'coding' }
+  const { id }: TaskCardState = await (await request('tasks/dispatch', input)).json()
+  const read = async (): Promise<TaskBrief> => (await request('tasks/' + id + '/brief')).json()
+  tick()
+  const detail = store.detail(id)!
+  const ts = detail.task.updatedAt
+  store.append({ type: 'task.state', ts, payload: { ...detail.task, metrics: { input_tokens: 42 } } })
+  for (const [key, text] of [['early', '1234'], ['last', reply + '中文']] as const)
+    store.append({ taskId: id, type: 'task.reply', ts, payload: { kind: 'reply', turnIndex: 1, id: key, text } })
+  const paths = Array.from({ length: 21 }, (_, i) => 'src/' + i)
+  for (const filePath of paths)
+    store.append({ taskId: id, type: 'task.diff', ts, payload: { filePath, additions: 1, deletions: 0, patch: '' } })
+  const brief = await read()
+  assert.match(brief.contextEstimate.basis, /ASCII/)
+  assert.deepEqual(brief, {
+    ...metadata, id, cwd: null, observedTurns: 1, status: 'running', usage: null,
+    firstPromptExcerpt: prompt, firstPromptExcerptTruncated: true,
+    lastReplyExcerpt: reply, lastReplyExcerptTruncated: true,
+    changedFilePaths: paths.slice(0, 20), changedFilePathsTruncated: true,
+    contextEstimate: { estimatedTokens: 1504, basis: brief.contextEstimate.basis, estimated: true }
+  })
+})
+
+test('brief leaves missing text and estimates null and uses the same 404 as report', async () => {
+  const { request, store, dispatch } = setup()
+  const missing = await request('tasks/missing/brief')
+  assert.equal(missing.status, 404)
+  assert.deepEqual(await missing.json(), await (await request('tasks/missing/report')).json())
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const detail = store.detail(id)!
+  store.restore({ ...detail, turns: [], blocks: undefined })
+  const brief: TaskBrief = await (await request('tasks/' + id + '/brief')).json()
+  assert.equal(brief.firstPromptExcerpt, null)
+  assert.equal(brief.lastReplyExcerpt, null)
+  assert.equal(brief.firstPromptExcerptTruncated, false)
+  assert.equal(brief.lastReplyExcerptTruncated, false)
+  assert.equal(brief.contextEstimate.estimatedTokens, null)
+  assert.equal(brief.contextEstimate.estimated, true)
+  assert.ok(brief.contextEstimate.basis)
+})
+
 test('validation, stop, reject and slot and adapter switches', async () => {
   const { store, tick, request, dispatch } = setup()
   const review = store.overview().tasks.find(t => t.status === 'needs_review')!
@@ -235,7 +281,8 @@ test('SSE header wins over query, replay is exclusive, overflow and restarts sig
 test('token gate covers reads, writes and SSE before body validation; query is SSE-only', async () => {
   const token = randomUUID()
   const { app } = createApp(undefined, { RELAYDOCK_TOKEN: token })
-  for (const path of ['overview', 'digest', 'logs', 'tasks', 'tasks/t_106', 'tasks/t_106/wait', 'tasks/t_106/report', 'events/stream', 'unknown']) {
+  for (const path of ['overview', 'digest', 'logs', 'tasks', 'tasks/t_106', 'tasks/t_106/wait', 'tasks/t_106/report',
+    'tasks/t_106/brief', 'events/stream', 'unknown']) {
     const response = await app.request('/api/' + path)
     assert.equal(response.status, 401)
     assert.ok(!(await response.text()).includes(token))

@@ -97,7 +97,7 @@ export interface TaskCardState {
   stepLabel?: string;
   createdAt?: string;
   metrics: TokenMetrics;
-  cwdLabel?: string; // Only the task report exposes the full workspace path.
+  cwdLabel?: string; // Only the report and handoff brief expose the full workspace path.
   recentLogs: string[]; // 仅保留最近 2 行摘要供卡片展示
   paused?: boolean;
   updatedAt: string;
@@ -123,13 +123,30 @@ export interface TaskWaitResult extends Pick<TaskCardState, 'id' | 'status' | 'u
   timedOut: boolean
 }
 
-export interface TaskReport extends Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'updatedAt' | 'interrupted' | 'suspectedStuck' | 'observedTurns'> {
+interface TaskSummary extends Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'observedTurns'> {
   model: string | null
   jobCardPath: string | null
   cwd: string | null
+  usage: NonNullable<TaskTurn['usage']> | null
+}
+
+export interface TaskBrief extends TaskSummary {
+  changedFilePaths: string[]
+  changedFilePathsTruncated: boolean
+  firstPromptExcerpt: string | null
+  firstPromptExcerptTruncated: boolean
+  lastReplyExcerpt: string | null
+  lastReplyExcerptTruncated: boolean
+  contextEstimate: {
+    estimatedTokens: number | null
+    basis: string
+    estimated: true
+  }
+}
+
+export interface TaskReport extends TaskSummary, Pick<TaskCardState, 'updatedAt' | 'interrupted' | 'suspectedStuck'> {
   createdAt: string | null
   durationMs: number | null
-  usage: NonNullable<TaskTurn['usage']> | null
   changedFiles: number
   finalReply: string | null
   finalReplyLimit: number

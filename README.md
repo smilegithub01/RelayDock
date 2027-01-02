@@ -10,6 +10,8 @@ A multi-agent command workbench for running **Codex**, **Antigravity**, and **Op
 
 [Features](#features) · [Quick start](#quick-start) · [Configuration](#configuration) · [Security](#security) · [Architecture](#architecture) · [Development](#development)
 
+[llms.txt](llms.txt) lists the API contracts for automation and agent handoffs.
+
 > [!WARNING]
 > **Test and practice data only.** Agents can run local commands with the server account's permissions. Public access requires a token and HTTPS. Read [Security](#security) before enabling a CLI.
 
@@ -61,6 +63,29 @@ pnpm start
 3. Under **Steer agent**, send `Check the cache setting.` with **Follow up**. Watch **Turn 2** in the same conversation, then choose **Approve** when the review returns.
 
 </details>
+
+### Release from a checkout
+
+On Linux with Bash, `ss`, `flock`, `nohup` and curl, install the locked dependencies first. From a clean repository root, select the branch and commit you intend to run. **Match the ports and data directory of the running instance.** A release interrupts active work.
+
+```bash
+scripts/release.sh --dry-run
+scripts/release.sh
+```
+
+The dry run prints the plan. A release checks both listeners against this checkout's Node entry points, sends SIGTERM and waits for exit before running `pnpm build`. An unknown listener or stop timeout cancels the build. The script starts the built server and Vite preview on loopback and records their PIDs. It checks the web root for HTTP 200 and the API's `/api/overview` for 200 or 401 without sending credentials. On a health failure it exits nonzero and points to the logs. A failed build leaves the services stopped.
+
+Use the [server configuration](#configuration) for `RELAYDOCK_PORT` (8787), `RELAYDOCK_WEB_PORT` (4173) and `RELAYDOCK_DATA_DIR` (default `~/.local/share/relaydock`). Supply secrets through the environment or set `RELAYDOCK_ENV_FILE` to a trusted, private Bash file outside the repository. Both commands source that file, so use assignments only. Its values override inherited variables.
+
+| Release variable | Default or behavior |
+| --- | --- |
+| `RELAYDOCK_TIMEOUT` | 30 seconds each for shutdown and health checks. |
+| `RELAYDOCK_STATE_DIR` | `~/.local/state/relaydock` for `server.pid`, `web.pid` and logs. |
+| `RELAYDOCK_SERVER_LOG`, `RELAYDOCK_WEB_LOG` | Append to `server.log` and `web.log` in the state directory. |
+| `RELAYDOCK_VITE_CONFIG` | Optional absolute path to an existing private Vite preview config. Keep its API proxy aligned with the server port. |
+| `RELAYDOCK_TUNNEL_LOG` | Read the current quick tunnel from `/tmp/relaydock-tunnel.log`. The script never manages cloudflared. |
+| `RELAYDOCK_TUNNEL_URL_FILE` | Save the confirmed HTTPS URL to `~/.config/relaydock/tunnel-url` and print it. An unconfirmed tunnel emits a warning and leaves any previous file untouched. |
+| `RELAYDOCK_WEBHOOK_URL` | Optional trusted endpoint. After a confirmed URL, POST JSON with `domain` (hostname), `commit` (Git SHA) and `time` (UTC). Delivery failures warn and the release still succeeds. |
 
 ## Configuration
 
@@ -183,6 +208,18 @@ curl -fsS "$api/tasks/$id/report" | jq
 | `changedFiles` | Number of files in the stored net diff across turns. Reverted files are excluded. Zero also covers tasks without a captured diff. |
 | `finalReply` | First 2,000 Unicode code points of the current turn's last reply in a terminal state. Otherwise `null`. `finalReplyLimit` and `finalReplyTruncated` give the limit and whether text was omitted. |
 
+### Handoff brief
+
+Use `GET /api/tasks/:id/brief` before changing executors or continuing a long conversation. It reads the stored snapshot in any state, calls no model and returns HTTP 404 for an unknown task. Treat the response as private. It includes the report's `id`, `provider`, `model`, `status`, `source`, `jobCardPath`, masked `cwd`, `observedTurns` and `usage`, including the same nulls for unavailable values.
+
+| Field | Content | Omission flag |
+| --- | --- | --- |
+| `changedFilePaths` | First 20 paths in the net diff across turns, excluding reverted files. | `changedFilePathsTruncated` |
+| `firstPromptExcerpt` | First 500 Unicode code points of the first prompt, or `null`. | `firstPromptExcerptTruncated` |
+| `lastReplyExcerpt` | First 1,000 Unicode code points of the latest nonempty reply across turns, including live text, or `null`. | `lastReplyExcerptTruncated` |
+
+`contextEstimate` contains `estimated: true`, a readable `basis` and `estimatedTokens`. It counts all stored turn prompts and reply blocks before excerpt limits, excluding tools, logs and patches. Each ASCII code point contributes ¼ token and each other code point (including Chinese) contributes one. Round the sum up once. With no text the estimate is `null`. This rough estimate cannot determine billing or remaining context. Only `usage` contains CLI-reported counts.
+
 ### Task digest and activity
 
 `GET /api/digest` uses the same access controls and unarchived task set as the overview. `counts` includes every primary status, even when zero. `attention` is an empty array when nothing needs attention. Each entry has `id`, `provider`, `source`, `updatedAt`, `status`, a title capped at 80 Unicode code points and one `reason` from `needs_review`, `failed`, `suspected_stuck` or `interrupted`.
@@ -255,7 +292,7 @@ pnpm test
 pnpm build
 ```
 
-All **64 tests** passed on Node.js 26.15.1. The CLI tests use [local fixtures](apps/server/test/fixtures) and require no provider credentials.
+All **121 tests** passed on Node.js 26.15.1. The CLI tests use [local fixtures](apps/server/test/fixtures) and require no provider credentials.
 
 ## Contributing
 

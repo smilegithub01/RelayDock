@@ -1,0 +1,12 @@
+# RelayDock API
+
+> JSON over HTTP. Send Authorization: Bearer <token> on REST requests when RELAYDOCK_TOKEN is set. Missing or invalid credentials return 401. Use HTTPS for remote access. Keep task text and paths private. [Security](README.md#security)
+
+- [Dispatch](README.md#dispatch-api) POST /api/tasks/dispatch with provider, taskType, prompt and optional model, cwd (existing absolute directory), source, jobCardPath (absolute), idempotencyKey. Returns 201 with the task including id and status.
+- [Wait](README.md#dispatch-wait-and-collect-a-report) GET /api/tasks/:id/wait?timeoutMs=30000 (1–600000). Returns id, status, updatedAt, timedOut. Repeat on timedOut. Stops waiting at completed, failed, stopped or needs_review.
+- [Digest](README.md#task-digest-and-activity) GET /api/digest returns unarchived counts by status and attention entries with id, status and reason.
+- [Report](README.md#dispatch-wait-and-collect-a-report) GET /api/tasks/:id/report returns status, provider, model, source, jobCardPath, cwd, observedTurns, durationMs, usage, changedFiles and finalReply with truncation metadata.
+- [Brief](README.md#handoff-brief) GET /api/tasks/:id/brief returns id, provider, model, status, source, jobCardPath, cwd, observedTurns, usage, changedFilePaths, firstPromptExcerpt, lastReplyExcerpt, their Truncated flags and contextEstimate {estimatedTokens, basis, estimated: true}. Estimates are separate from reported usage. Unknown tasks return 404 for wait, report and brief.
+- [Models](README.md#dispatch-api) GET /api/models?provider=codex returns provider, optional defaultModel, models and source. Disabled providers return 409.
+
+[Retries](README.md#retrying-commands) use a fresh JSON idempotencyKey per operation. Like source, use 1–64 characters matching `^[A-Za-z0-9][A-Za-z0-9._/@:+-]*(#[A-Za-z0-9][A-Za-z0-9._+-]*)?$`. Reuse only to retry. Dispatch keys are global. Steer and history resume keys are scoped to the operation and target ID. For 24 hours from first success, duplicates return 200 with the current task and deduplicated: true. Retries do not extend expiry.

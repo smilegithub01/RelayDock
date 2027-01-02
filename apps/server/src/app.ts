@@ -7,7 +7,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
 import { actions, cliProviders, availableActions, providers, statuses, taskTypes } from '@relaydock/protocol'
-import type { AgentProvider, HubSettings, VisibilityInput } from '@relaydock/protocol'
+import type { AgentProvider, HubSettings, TaskCardState, VisibilityInput } from '@relaydock/protocol'
 import { FollowUpUnavailable } from './CliAdapter.js'
 import { createHub } from './hub.js'
 import { createModelCatalog } from './modelCatalog.js'
@@ -16,7 +16,7 @@ import { redactor } from './redact.js'
 import { historyIndex, exists } from './history/index.js'
 import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
-import { taskDigest, taskReport, waitForTask } from './taskQueries.js'
+import { taskBrief, taskDigest, taskReport, waitForTask } from './taskQueries.js'
 
 function invalid(message: string): never {
   throw new HTTPException(400, { message })
@@ -204,11 +204,19 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return adapter
   }
 
+  function workspace(task: TaskCardState) {
+    const cwd = cwdFor(task)
+    return cwd ? redact(cwd) : null
+  }
+
   app.get('/api/tasks/:id', c => c.json(detail(c.req.param('id'))))
   app.get('/api/tasks/:id/report', c => {
     const snapshot = detail(c.req.param('id'))
-    const cwd = cwdFor(snapshot.task)
-    return c.json(taskReport(snapshot, cwd ? redact(cwd) : null))
+    return c.json(taskReport(snapshot, workspace(snapshot.task)))
+  })
+  app.get('/api/tasks/:id/brief', c => {
+    const snapshot = detail(c.req.param('id'))
+    return c.json(taskBrief(snapshot, workspace(snapshot.task)))
   })
   app.get('/api/tasks/:id/wait', async c => {
     const values = c.req.queries('timeoutMs') ?? ['30000']

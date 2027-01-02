@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { cliProviders, cumulativeDiffs, providers } from '@relaydock/protocol'
-import type { CliProvider, TaskCardState, TaskReport, TaskType } from '@relaydock/protocol'
+import type { CliProvider, TaskBrief, TaskCardState, TaskReport, TaskType } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
 function git(cwd: string, ...args: string[]) {
@@ -257,6 +257,7 @@ test('CLI report matches the waited task, accumulated counters and net file chan
   const { id, createdAt }: TaskCardState = await response.json()
   const path = 'tasks/' + id
   const report = async (): Promise<TaskReport> => (await get(path + '/report')).json()
+  const brief = async (): Promise<TaskBrief> => (await get(path + '/brief')).json()
   const wait = async () => {
     const result = await (await get(path + '/wait?timeoutMs=5000')).json()
     assert.equal(result.status, 'completed')
@@ -270,8 +271,14 @@ test('CLI report matches the waited task, accumulated counters and net file chan
     durationMs: Date.parse(updatedAt) - Date.parse(createdAt!), usage: { input_tokens: 30, output_tokens: 5 },
     changedFiles: 1, finalReply: 'OK', finalReplyLimit: 2000, finalReplyTruncated: false
   })
+  const handoff = await brief()
+  assert.deepEqual(handoff.changedFilePaths, ['sample.txt'])
+  assert.equal(handoff.changedFilePathsTruncated, false)
+  assert.equal(handoff.cwd, first.cwd)
+  assert.deepEqual(handoff.usage, first.usage)
   restart({ RELAYDOCK_OPENCODE: '0' })
   assert.deepEqual(await report(), first)
+  assert.deepEqual(await brief(), handoff)
   restart()
   assert.equal((await post(path + '/steer', { instruction: 'original' })).status, 200)
   await wait()
@@ -280,6 +287,14 @@ test('CLI report matches the waited task, accumulated counters and net file chan
   assert.equal(next.changedFiles, 0)
   assert.equal(next.finalReply, 'Revised')
   assert.deepEqual(next.usage, { input_tokens: 60, output_tokens: 10 })
+  assert.deepEqual(await brief(), {
+    ...handoff, observedTurns: 2, usage: next.usage, changedFilePaths: [],
+    firstPromptExcerpt: 'changed', firstPromptExcerptTruncated: false,
+    lastReplyExcerpt: 'Revised', lastReplyExcerptTruncated: false,
+    contextEstimate: { ...handoff.contextEstimate, estimatedTokens: 6 }
+  })
+  restart({ FIXTURE_API_KEY: 'project' })
+  assert.equal((await brief()).cwd, join(root, '[redacted]'))
 })
 
 test('reports preserve explicit zero, missing counters, CLI defaults and absent replies', async t => {
@@ -288,7 +303,10 @@ test('reports preserve explicit zero, missing counters, CLI defaults and absent 
     const id = await dispatch(provider, prompt)
     const wait = await get('tasks/' + id + '/wait?timeoutMs=5000')
     assert.equal((await wait.json()).timedOut, false)
-    return (await get('tasks/' + id + '/report')).json()
+    const report: TaskReport = await (await get('tasks/' + id + '/report')).json()
+    const brief: TaskBrief = await (await get('tasks/' + id + '/brief')).json()
+    assert.deepEqual(brief.usage, report.usage)
+    return report
   }
   const partial = await run('codex', 'partial usage')
   assert.deepEqual(partial.usage, { input_tokens: 0 })

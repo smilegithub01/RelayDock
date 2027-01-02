@@ -1,5 +1,5 @@
 import { attentionReason, cumulativeDiffs, isTerminalStatus, reportedTokens, statuses } from '@relaydock/protocol'
-import type { TaskCardState, TaskDetail, TaskDigest, TaskReport, TaskWaitResult } from '@relaydock/protocol'
+import type { TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskReport, TaskWaitResult } from '@relaydock/protocol'
 import type { EventStore } from './store.js'
 
 export function taskDigest(tasks: TaskCardState[]): TaskDigest {
@@ -18,26 +18,67 @@ export function taskDigest(tasks: TaskCardState[]): TaskDigest {
   return { counts, attention }
 }
 
+function taskSummary(task: TaskCardState, cwd: string | null) {
+  const { id, provider, source, status, observedTurns, model, jobCardPath, metrics } = task
+  const { input_tokens, output_tokens } = metrics
+  return {
+    id, provider, source, status, observedTurns, model: model ?? null, jobCardPath: jobCardPath ?? null, cwd,
+    usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens }
+  }
+}
+
+function excerpt(text: string, limit: number) {
+  // A code point takes at most two UTF-16 units. Avoid copying an entire long reply.
+  const chars = Array.from(text.slice(0, limit * 2 + 1))
+  return { text: chars.slice(0, limit).join('') || null, truncated: chars.length > limit }
+}
+
+const changedFileLimit = 20
+
+export function taskBrief({ task, turns, blocks, diffs }: TaskDetail, cwd: string | null): TaskBrief {
+  // Count the full stored text once, including earlier turns, without joining the transcript.
+  let units = 0
+  function count(text: string) {
+    for (const char of text) units += char.charCodeAt(0) < 128 ? 1 : 4
+  }
+  for (const turn of turns) count(turn.prompt)
+  let lastReply = ''
+  for (const block of blocks ?? []) {
+    if (block.kind !== 'reply' || !block.text) continue
+    count(block.text)
+    lastReply = block.text
+  }
+  const prompt = excerpt(turns[0]?.prompt ?? '', 500)
+  const reply = excerpt(lastReply, 1000)
+  const files = cumulativeDiffs(diffs)
+  return {
+    ...taskSummary(task, cwd),
+    changedFilePaths: files.slice(0, changedFileLimit).map(file => file.filePath),
+    changedFilePathsTruncated: files.length > changedFileLimit,
+    firstPromptExcerpt: prompt.text, firstPromptExcerptTruncated: prompt.truncated,
+    lastReplyExcerpt: reply.text, lastReplyExcerptTruncated: reply.truncated,
+    contextEstimate: {
+      estimatedTokens: units ? Math.ceil(units / 4) : null,
+      basis: 'Stored prompts and replies: ceil(ASCII code points / 4 + non-ASCII code points). Not billing usage.',
+      estimated: true
+    }
+  }
+}
+
 const finalReplyLimit = 2000
 
 export function taskReport({ task, blocks, diffs }: TaskDetail, cwd: string | null): TaskReport {
-  const { id, provider, source, status, updatedAt, model, jobCardPath, createdAt, metrics } = task
+  const { status, updatedAt, createdAt } = task
   const terminal = isTerminalStatus(status)
   const end = terminal ? Date.parse(updatedAt) : Date.now()
   const duration = createdAt ? end - Date.parse(createdAt) : NaN
-  const { input_tokens, output_tokens } = metrics
   const reply = terminal && blocks?.findLast(block => block.kind === 'reply' && block.turnIndex === task.turn.index)
-  // Bound the allocation even for large replies. A code point takes at most two UTF-16 units.
-  const text = reply && reply.kind === 'reply' ? reply.text : ''
-  const excerpt = Array.from(text.slice(0, finalReplyLimit * 2 + 1))
+  const result = excerpt(reply && reply.kind === 'reply' ? reply.text : '', finalReplyLimit)
   return {
-    observedTurns: task.observedTurns, suspectedStuck: task.suspectedStuck, interrupted: task.interrupted,
-    id, provider, model: model ?? null, source, jobCardPath: jobCardPath ?? null, cwd, status,
+    ...taskSummary(task, cwd), suspectedStuck: task.suspectedStuck, interrupted: task.interrupted,
     createdAt: createdAt ?? null, updatedAt, durationMs: duration >= 0 ? duration : null,
-    usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens },
     changedFiles: cumulativeDiffs(diffs).length,
-    finalReply: excerpt.slice(0, finalReplyLimit).join('') || null,
-    finalReplyLimit, finalReplyTruncated: excerpt.length > finalReplyLimit
+    finalReply: result.text, finalReplyLimit, finalReplyTruncated: result.truncated
   }
 }
 
