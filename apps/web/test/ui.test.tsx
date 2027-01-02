@@ -243,6 +243,46 @@ test('cards and task headings show model and source, with job card paths in task
   assert.equal(container.querySelector('.info-panel:not([hidden]) .job-card-path')?.textContent, '任务书路径' + jobCardPath)
 })
 
+test('detail header keeps title controls on one row, clamps the title and expands it on tap', async t => {
+  const { store } = createApp(undefined, {})
+  const detail = store.detail(store.tasks().find(task => task.status === 'completed')!.id)!
+  const title = 'True target: state what the task must achieve, not how. ' + 'Long title sentence '.repeat(12)
+  const model = 'vendor/very-long-model-name-that-must-not-wrap-word-by-word'
+  const task = { ...detail.task, title, model, actualModel: undefined }
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter>
+    <Detail task={task} detail={{ ...detail, task }} now={task.updatedAt}/>
+  </MemoryRouter>))
+  const bar = container.querySelector('.detail-bar')!
+  assert.ok(bar.querySelector('.detail-back'))
+  assert.ok(bar.querySelector('.detail-executor'))
+  assert.equal(bar.querySelector('.badge')?.textContent, task.status[0]!.toUpperCase() + task.status.slice(1))
+  assert.ok(bar.querySelector('.detail-bar-actions .handoff-heading'))
+  assert.ok(bar.querySelector('.detail-bar-actions [aria-label="任务信息"]'))
+  assert.ok(bar.querySelector('.detail-bar-actions [aria-label="查看产物"]'))
+  assert.ok(bar.querySelector('.detail-bar-actions .actions'))
+  const toggle = container.querySelector<HTMLButtonElement>('.detail-title .title-toggle')!
+  assert.equal(toggle.textContent, title)
+  assert.equal(toggle.getAttribute('title'), title)
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+  assert.ok(!toggle.closest('.detail-title')!.classList.contains('expanded'))
+  await act(() => toggle.click())
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true')
+  assert.ok(toggle.closest('.detail-title')!.classList.contains('expanded'))
+  await act(() => toggle.click())
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+  const modelNode = container.querySelector('.task-meta .task-model')!
+  assert.equal(modelNode.textContent, '模型 · ' + model)
+  assert.equal(modelNode.getAttribute('title'), model)
+  const css = await readFile(new URL('../src/detail.css', import.meta.url), 'utf8')
+  assert.match(css, /\.detail-heading \.detail-title \.title-toggle\s*\{[^}]*-webkit-line-clamp:\s*2/)
+  assert.match(css, /\.detail-title\.expanded \.title-toggle\s*\{[^}]*display:\s*block/)
+  assert.match(css, /\.task-heading \.task-meta small\s*\{[^}]*white-space:\s*nowrap/)
+  assert.doesNotMatch(css, /\.detail-heading h1\s*\{[^}]*max-height/)
+})
+
 test('lineage links a card to its parent and shows only direct relatives in detail', async t => {
   const { app, store, tick } = createApp(undefined, {})
   const dispatch = async (prompt: string, parentTaskId?: string): Promise<TaskCardState> =>

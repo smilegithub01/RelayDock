@@ -56,10 +56,24 @@ button[aria-pressed=true] { color: var(--accent); }
 
 /* The middle scroll container owns following. Header and composer stay in flow. */
 .detail-page { height: var(--safe-height); padding: 0; display: grid; grid-template-rows: minmax(48px, auto) minmax(0,1fr); }
-.detail-heading { position: sticky; top: var(--safe-top); display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--canvas); color: #d4d4d8; min-width: 0; }
-.task-heading { flex: 1; min-width: 0; padding-block: 6px; }
-.detail-heading h1 { font-size: 14px; max-height: 20dvh; overflow-y: auto; }
-.task-heading .task-meta { display: flex; flex-wrap: wrap; column-gap: 12px; overflow-wrap: anywhere; max-height: 12dvh; overflow-y: auto; }
+.detail-heading { position: sticky; top: var(--safe-top); display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 18px 10px; border-bottom: 1px solid var(--line); background: var(--canvas); color: #d4d4d8; min-width: 0; }
+.detail-bar { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 0; }
+.detail-back { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.detail-executor { flex: 0 0 auto; min-width: 0; }
+.detail-bar .badge { flex: 0 0 auto; }
+.detail-bar-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
+.task-heading { flex: none; min-width: 0; }
+.detail-title { font-size: 15px; line-height: 1.35; margin-top: 2px; }
+.detail-heading .detail-title .title-toggle {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; justify-content: flex-start;
+  color: #f4f4f6; font: inherit; font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere;
+}
+.detail-heading .detail-title .title-toggle:enabled:hover { background: transparent; border-color: transparent; }
+.detail-title.expanded .title-toggle { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.task-heading .task-meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 2px; margin-top: 2px; overflow-wrap: normal; word-break: normal; }
+.task-heading .task-meta small { white-space: nowrap; flex: 0 0 auto; max-width: 100%; }
+.task-heading .task-meta .task-model, .task-heading .task-meta .task-source { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .job-card-path { white-space: pre-wrap; font-size: 13px; }
 .detail-heading .badge { white-space: nowrap; }
 .detail-heading button { padding: 5px 9px; font-size: 12px; }
@@ -188,12 +202,15 @@ button.dismiss, button.dismiss:enabled:hover { position: fixed; inset: 0; width:
 .steer .feedback { flex-basis: 100%; }
 @media(max-width: 960px) {
   .detail-grid { grid-template-columns: minmax(0,1fr); }
-  .task-switcher, .outputs, .detail-heading > .actions { display: none; }
+  .task-switcher, .outputs, .detail-bar .actions { display: none; }
   .info-panel .actions:not(:empty), .drawer-toggle { display: flex; }
   .drawer-open .outputs { display: block; position: fixed; inset: auto var(--safe-right) var(--safe-bottom) var(--safe-left); height: 54dvh; z-index: 6; border-radius: 14px 14px 0 0; border: 1px solid var(--line); }
   .tabs .drawer-toggle { flex: 0 0 34px; }
-  .detail-heading { gap: 8px; padding: 0 12px; font-size: 12px; }
+  .detail-heading { gap: 3px; padding: 6px 12px 8px; font-size: 12px; }
+  .detail-bar { gap: 6px; }
+  .detail-bar-actions { gap: 4px; }
   .detail-heading button { padding: 6px; }
+  .detail-title { font-size: 14px; }
   .detail-heading .provider-name { display: none; }
   .detail-heading .badge { padding-inline: 5px; font-size: 11px; }
   .handoff-heading { padding-inline: 6px !important; }
