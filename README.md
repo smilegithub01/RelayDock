@@ -152,6 +152,20 @@ Add `"discoverModels": true` to that executor to use the list only when CLI disc
 
 IDs must start with an ASCII letter or digit and contain at most 256 characters. Subsequent characters may include letters, digits, `.`, `_`, `/`, `@`, `:`, `+`, and `-`. OpenCode's `#variant` suffix is supported. Empty, non-string, or malformed values (including whitespace or semicolons) return HTTP 400 without creating a task.
 
+**Job roles.** `POST /api/tasks/dispatch` accepts an optional `role` field with one of five values: `research`, `formalizer`, `executor`, `perf`, `lander`. An unknown or non-string value returns HTTP 400 without creating a task. The role is stored on the task and appears in task cards, the task detail, report and brief. Tasks dispatched without a role store `null`, and older snapshots without the field are read as `null`.
+
+| Role | Dedicated constraints |
+| --- | --- |
+| `research` | Research only: investigate and verify, do not modify code; for the open-source vision, research related needs and product ideas online; produce a candidate list with sources and rejection reasons; the owner decides adoption. |
+| `formalizer` | Formalize only: turn a fuzzy request into an explicit task with falsifiable done checks; do not modify code. |
+| `executor` | Implement and self-test; push a branch and open a PR; do not merge. |
+| `perf` | Measure first to locate bottlenecks; optimizations must report before/after data at the same baseline; never fabricate numbers. |
+| `lander` | Review branches and PRs and give a pass or send-back; never write to main and never merge; merging belongs to the owner. |
+
+Every role template shares a skeleton with the true target, the scope and the explicit out-of-scope items, falsifiable done checks, evidence requirements, stop conditions and red lines (never fabricate numbers, never present mock or demo data as real, process documents must not enter the public repository). The server assembles the role's prompt prefix from the skeleton plus the role constraints. A supplied prompt follows the prefix. If the prompt is empty or missing, the prefix is the prompt placeholder.
+
+The Web dispatch form has a role selector (optional, default no role). Task cards and the task detail show the role when a task has one.
+
 Send a JSON body to `POST /api/tasks/dispatch`. Omit `cwd` to create an isolated Git workspace. To run Codex, Antigravity, or OpenCode in an existing project, supply its absolute path **on the server**.
 
 ```json
@@ -234,6 +248,7 @@ These optional dispatch fields stay with the task across follow-ups and restarts
 | `source` | Caller label using the model ID syntax above, limited to 64 characters. The web UI sends `window`. Omitted or legacy values appear as `unknown`. This label is self-reported. |
 | `jobCardPath` | Absolute path in the server's path syntax, up to 4,096 UTF-16 code units, without control characters. The file can live on another machine. RelayDock stores the path as supplied and never opens the file or checks its existence. Open **任务信息** in the task detail to see the path. |
 | `parentTaskId` | ID of an existing RelayDock task, including an archived one. Omit the field for a root task. Root tasks and older snapshots return `null`. |
+| `role` | One of the five job roles: `research`, `formalizer`, `executor`, `perf`, `lander`. Omitted or `null` stores `null`. Invalid values return 400. |
 
 For a handoff, send the previous task's `id` as `parentTaskId` with a fresh dispatch key. The new task has its own prompt, session and workspace selection. **New task with summary** sets the parent automatically. [Retries](#retrying-commands) preserve the original parent.
 
@@ -253,7 +268,7 @@ curl -fsS "$api/tasks/$id/report" | jq
 
 `GET /api/tasks/:id/wait` returns `id`, `status`, `updatedAt` and `timedOut`. It returns immediately for `completed`, `failed`, `stopped` or `needs_review`. Otherwise it waits for one of those states or the deadline. Supply one integer `timeoutMs` from 1 to 600,000 (default 30,000). Invalid values return HTTP 400. A timeout returns HTTP 200 with the latest state and `timedOut: true`. Call again to keep waiting. Waiting uses no executor slot, and disconnecting leaves the task running.
 
-`GET /api/tasks/:id/report` works in any state. Both reads return HTTP 404 for an unknown task. The report includes `id`, `parentTaskId`, `provider`, `routedFrom`, `model`, `source`, `jobCardPath`, absolute `cwd`, `status`, `createdAt` and `updatedAt`. Missing parent, model, job card, workspace or creation time is `null`. Treat the report as private because it can include local paths and reply text.
+`GET /api/tasks/:id/report` works in any state. Both reads return HTTP 404 for an unknown task. The report includes `id`, `parentTaskId`, `provider`, `routedFrom`, `model`, `source`, `jobCardPath`, `role`, absolute `cwd`, `status`, `createdAt` and `updatedAt`. Missing parent, model, job card, workspace or creation time is `null`; a missing role is `null`. Treat the report as private because it can include local paths and reply text.
 
 | Report field | Interpretation |
 | --- | --- |
@@ -281,7 +296,7 @@ RelayDock derives evidence and checks from the stored task snapshot without runn
 
 ### Handoff brief
 
-Use `GET /api/tasks/:id/brief` before changing executors or continuing a long conversation. It reads the stored snapshot in any state, calls no model and returns HTTP 404 for an unknown task. Treat the response as private. It includes the report's `id`, `parentTaskId`, `provider`, `routedFrom`, `model`, `status`, `source`, `jobCardPath`, masked `cwd`, `observedTurns` and `usage`, including the same nulls for unavailable values.
+Use `GET /api/tasks/:id/brief` before changing executors or continuing a long conversation. It reads the stored snapshot in any state, calls no model and returns HTTP 404 for an unknown task. Treat the response as private. It includes the report's `id`, `parentTaskId`, `provider`, `routedFrom`, `model`, `status`, `source`, `jobCardPath`, `role`, masked `cwd`, `observedTurns` and `usage`, including the same nulls for unavailable values.
 
 | Field | Content | Omission flag |
 | --- | --- | --- |

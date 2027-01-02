@@ -300,7 +300,7 @@ test('CLI report matches the waited task, accumulated counters and net file chan
   const { evidence, checks, ...original } = first
   assert.deepEqual(original, {
     ...input, id, parentTaskId: null, routedFrom: null, observedTurns: 1, handoffSuggested: false, suspectedStuck: false,
-    model: 'fixture/model', status: 'completed', createdAt, updatedAt,
+    role: null, model: 'fixture/model', status: 'completed', createdAt, updatedAt,
     durationMs: Date.parse(updatedAt) - Date.parse(createdAt!), usage: { input_tokens: 30, output_tokens: 5 },
     changedFiles: 1, finalReply: 'OK', finalReplyLimit: 2000, finalReplyTruncated: false
   })

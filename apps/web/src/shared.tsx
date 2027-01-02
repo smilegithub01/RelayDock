@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Box, ChevronDown } from 'lucide-react'
 import type { ReactNode, CSSProperties } from 'react'
-import type { AgentProvider, ResourceSnapshot, TaskCardState, TaskStatus, TaskType, TokenMetrics } from '@relaydock/protocol'
+import type { AgentProvider, ResourceSnapshot, TaskCardState, TaskStatus, TaskType, TaskRole, TokenMetrics } from '@relaydock/protocol'
 import { attentionReason, providers, resolveBotState } from '@relaydock/protocol'
 
 export const providerNames: Record<AgentProvider, string> = {
@@ -23,6 +23,9 @@ export const typeNames: Record<TaskType, string> = {
 export const statusNames: Record<TaskStatus, string> = {
   queued: 'Queued', completed: 'Completed', running: 'Running', streaming: 'Streaming',
   building: 'Building', needs_review: 'Needs review', failed: 'Failed', stopped: 'Stopped'
+}
+export const roleNames: Record<TaskRole, string> = {
+  research: 'Research', formalizer: 'Formalizer', executor: 'Executor', perf: 'Perf', lander: 'Lander'
 }
 
 export const time = (date: string) => new Date(date).toLocaleTimeString('en-GB')

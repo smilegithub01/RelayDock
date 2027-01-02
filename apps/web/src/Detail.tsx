@@ -76,6 +76,7 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
         <small className="task-model">模型 · {task.model ?? '默认'}</small>
         <small className="task-source">来源 · {task.source}</small>
         <ObservedTurns task={task}/>
+        {task.role && <small className="task-role">角色 · {task.role}</small>}
       </div>
     </div>
     <Status task={task}/>

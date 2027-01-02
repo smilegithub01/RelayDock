@@ -1,0 +1,46 @@
+import { type TaskRole } from '@relaydock/protocol'
+
+// Unified skeleton required by every role template.
+const sharedLines = [
+  'True target: state what the task must achieve, not how.',
+  'Scope: list the in-scope files or areas, then list the explicit out-of-scope items.',
+  'Done checks: each check must be falsifiable (it can pass or fail by observable evidence).',
+  'Evidence: every done check must be backed by stored evidence (diff, reply, log or command output).',
+  'Stop conditions: stop when all done checks pass or a red line is hit, and report the reason.',
+  'Red lines: never fabricate numbers; never present mock or demo data as real; process documents must not enter the public repository.'
+]
+
+// Dedicated constraints per role (see the job card role definitions).
+const roleLines: Record<TaskRole, string[]> = {
+  research: [
+    'Research role: investigate and verify only; do not modify code.',
+    'For the open-source vision, research related needs and product ideas online. Produce a candidate list with sources and rejection reasons; the owner decides adoption.'
+  ],
+  formalizer: [
+    'Formalizer role: turn a fuzzy request into an explicit task with falsifiable done checks.',
+    'Do not modify code.'
+  ],
+  executor: [
+    'Executor role: implement the task and self-test it.',
+    'Push a branch and open a PR; do not merge.'
+  ],
+  perf: [
+    'Perf role: measure first to locate bottlenecks.',
+    'Optimizations must report before/after data at the same baseline; never fabricate numbers.'
+  ],
+  lander: [
+    'Lander role: review branches and PRs and give a pass or send-back conclusion.',
+    'Never write to main and never merge; merging belongs to the owner.'
+  ]
+}
+
+export function rolePromptPrefix(role: TaskRole): string {
+  return [...sharedLines, ...roleLines[role]].join('\n')
+}
+
+// The role template is the prompt prefix. A supplied prompt, when any, follows
+// the prefix; an absent prompt leaves the prefix as the placeholder.
+export function applyRoleTemplate(prompt: string, role: TaskRole | null | undefined): string {
+  if (!role) return prompt
+  return rolePromptPrefix(role) + (prompt ? '\n' + prompt : '')
+}

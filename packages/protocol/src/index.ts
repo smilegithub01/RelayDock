@@ -4,12 +4,14 @@ export const providers = ['claude_code', ...cliProviders, 'ollama', 'mock'] as c
 export const statuses = ['queued', 'running', 'streaming', 'building', 'needs_review', 'completed', 'failed', 'stopped'] as const
 export const taskTypes = ['coding', 'streaming_doc', 'building', 'review', 'audit', 'general'] as const
 export const actions = ['pause', 'resume', 'stop', 'approve', 'reject'] as const
+export const roles = ['research', 'formalizer', 'executor', 'perf', 'lander'] as const
 
 export type CliProvider = typeof cliProviders[number]
 export type AgentProvider = typeof providers[number]
 export type TaskStatus = typeof statuses[number]
 export type TaskType = typeof taskTypes[number]
 export type TaskAction = typeof actions[number]
+export type TaskRole = typeof roles[number]
 
 export interface TaskTurn {
   index: number
@@ -87,6 +89,7 @@ export interface TaskCardState {
   executor: 'mock' | CliProvider;
   model?: string; // Omitted when the CLI chooses an unreported default.
   source: string;
+  role?: TaskRole | null; // Omitted for tasks dispatched before role templates.
   jobCardPath?: string;
   taskType: TaskType;
   status: TaskStatus;
@@ -143,6 +146,7 @@ interface TaskSummary extends Pick<TaskCardState, 'id' | 'parentTaskId' | 'provi
   jobCardPath: string | null
   cwd: string | null
   usage: NonNullable<TaskTurn['usage']> | null
+  role: TaskRole | null
 }
 
 export interface TaskBrief extends TaskSummary {
@@ -300,6 +304,7 @@ export interface DispatchInput {
   model?: string
   source?: string
   jobCardPath?: string
+  role?: TaskRole | null
   prompt: string
   taskType: TaskType
   cwd?: string
