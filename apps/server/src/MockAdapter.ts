@@ -89,6 +89,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         parentTaskId: input.parentTaskId ?? null,
         ...(input.routedFrom && { routedFrom: input.routedFrom }),
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
+        role: input.role ?? null,
         taskType: input.taskType, title: input.prompt,
         turn: { index: 1, prompt: input.prompt, status: 'queued' }, pending: [],
         stepCurrent: 0, stepTotal: labels.length, status: 'queued', createdAt: now(), updatedAt: now(), recentLogs: [],

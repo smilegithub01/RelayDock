@@ -6,9 +6,10 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
-import { actions, cliProviders, availableActions, isEventCursor, providers, statuses, taskTypes } from '@relaydock/protocol'
-import type { AgentProvider, HubSettings, TaskCardState, VisibilityInput } from '@relaydock/protocol'
+import { actions, cliProviders, availableActions, isEventCursor, providers, roles, statuses, taskTypes } from '@relaydock/protocol'
+import type { AgentProvider, HubSettings, TaskCardState, TaskRole, VisibilityInput } from '@relaydock/protocol'
 import { FollowUpUnavailable } from './CliAdapter.js'
+import { applyRoleTemplate } from './roleTemplates.js'
 import { createHub } from './hub.js'
 import { createModelCatalog } from './modelCatalog.js'
 import { isModelId } from './modelId.js'
@@ -35,6 +36,12 @@ async function body(c: Context) {
 
 function choice<T extends string>(list: readonly T[], value: unknown): value is T {
   return list.some(item => item === value)
+}
+
+function roleValue(value: unknown): TaskRole | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!choice(roles, value)) invalid('Invalid role. Allowed values: ' + roles.join(', '))
+  return value
 }
 
 function command(value: unknown, token?: string) {
@@ -273,8 +280,9 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   })
   app.post('/api/tasks/dispatch', async c => {
     const input = await body(c)
-    const { provider, fallbackProvider, taskType, prompt, cwd, model, jobCardPath, parentTaskId } = input
+    const { provider, fallbackProvider, taskType, prompt, cwd, model, jobCardPath, parentTaskId, role } = input
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
+    const taskRole = roleValue(role)
     if (fallbackProvider !== undefined && (!choice(providers, fallbackProvider) || fallbackProvider === provider))
       invalid('fallbackProvider must be a different known provider')
     if (parentTaskId !== undefined && (typeof parentTaskId !== 'string' || !store.detail(parentTaskId)))
@@ -294,9 +302,18 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
         message: fallbackProvider ? 'Provider and fallbackProvider are disabled' : 'Provider is disabled'
       })
       const selected = model ?? (adapter.provider === 'mock' ? (await catalog(target)).defaultModel : undefined)
+      let text: string
+      if (prompt === undefined || prompt === null || (typeof prompt === 'string' && !prompt.trim())) {
+        if (taskRole === undefined) invalid('Enter 1–2000 characters')
+        text = ''
+      } else {
+        text = command(prompt, token)
+      }
+      if (taskRole) text = applyRoleTemplate(text, taskRole)
       await adapter.dispatch({
         provider: target, routedFrom: target === provider ? undefined : provider,
-        taskType, model: selected, prompt: command(prompt, token), taskId, parentTaskId, cwd: directory, source, jobCardPath
+        taskType, model: selected, prompt: text, taskId, parentTaskId, cwd: directory, source, jobCardPath,
+        role: taskRole ?? null
       })
     })
   })

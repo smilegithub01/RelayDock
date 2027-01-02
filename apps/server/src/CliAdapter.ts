@@ -148,6 +148,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
         parentTaskId: input.parentTaskId ?? null,
         ...(input.routedFrom && { routedFrom: input.routedFrom }),
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
+        role: input.role ?? null,
         turn: { index: 1, prompt: this.redact(prompt), status: 'queued' }, pending: [],
         createdAt: now(), updatedAt: now(), status: 'queued', stepCurrent: 0, stepTotal: 1,
         recentLogs: [], metrics: {}

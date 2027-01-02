@@ -27,7 +27,8 @@ function taskSummary(task: TaskCardState, cwd: string | null) {
   return {
     id, parentTaskId, provider, routedFrom: task.routedFrom ?? null, source, status, observedTurns,
     model: model ?? null, jobCardPath: jobCardPath ?? null, cwd,
-    usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens }
+    usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens },
+    role: task.role ?? null
   }
 }
 

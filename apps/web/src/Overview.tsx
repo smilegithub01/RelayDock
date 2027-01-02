@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, GitBranch, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { attentionReason, awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
-import type { AgentProvider, ExecutorHealth, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
+import { attentionReason, awaitingFollowUp, matchesTitle, providers, reportedTokens, roles, statuses, taskTypes } from '@relaydock/protocol'
+import type { AgentProvider, ExecutorHealth, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType, TaskRole } from '@relaydock/protocol'
 import { api, taskCommands } from './feed'
 import { useDispatchModel } from './useDispatchModel'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
@@ -12,7 +12,7 @@ import { Outgoing } from './Conversation'
 import { ApprovalCard } from './ApprovalCard'
 import { Bot } from './Bot'
 import { InstallPrompt } from './InstallPrompt'
-import { botKey, canControl, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
+import { botKey, canControl, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, roleNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
 
 function Resources({ overview }: { overview: Snapshot }) {
   const { tasks, resources: { global, today, host } } = overview
@@ -103,6 +103,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         <small className="task-model truncate" title={task.model}><span>模型 · </span>{task.model ?? '默认'}</small>
         <small className="task-source truncate" title={'来源 · ' + task.source}><span>来源 · </span>{task.source}</small>
         <ObservedTurns task={task}/>
+        {task.role && <small className="task-role truncate" title={'角色 · ' + task.role}><span>角色 · </span>{task.role}</small>}
       </div>
       <h3 className="line-clamp-1" title={task.title}>{task.title}</h3>
       {review ? <div className="row card-footer">{stats}</div> :
@@ -211,6 +212,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   const provider = preferred && choices.includes(preferred) ? preferred : choices[0]
   const { model, models, select, loading, restoring } = useDispatchModel(provider)
   const [taskType, setTaskType] = useState<TaskType>('coding')
+  const [role, setRole] = useState<TaskRole | undefined>()
   const { run, busy, message } = useCommand()
   const [commands] = useState(taskCommands)
   if (!provider) return <p className="panel muted text-center" id="dispatch" tabIndex={-1}>
@@ -225,7 +227,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
       setSending(text)
       setError('')
       try {
-        const task = await commands.dispatch({ provider, taskType, prompt: text, model: model || undefined })
+        const task = await commands.dispatch({ provider, taskType, prompt: text, model: model || undefined, role })
         void navigate('/tasks/' + task.id)
       } catch (error) {
         setError(error instanceof Error ? error.message : 'Dispatch failed')
@@ -249,6 +251,10 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
           {key => providerNames[key] + (resources.mode === 'real' ? ' CLI' : ' · Demo')}
         </Select>
         <Select label="Task type" value={taskType} options={taskTypes} onChange={setTaskType}>{key => typeNames[key]}</Select>
+        <Select label="Dispatch role" value={role ?? ''} options={['', ...roles]}
+          onChange={key => setRole(key === '' ? undefined : key as TaskRole)}>
+          {key => key === '' ? '无角色' : roleNames[key]}
+        </Select>
         <Select label="Dispatch model" value={model} options={['', ...models]} onChange={select}>
           {id => id || (loading ? '加载模型…' : '默认模型')}
         </Select>
