@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import type { TaskCommandResult, TaskDigest, TaskReport } from '@relaydock/protocol'
+import type { Overview, TaskCommandResult, TaskDigest, TaskReport } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
 async function fixture(t: TestContext) {
@@ -46,6 +46,53 @@ test('concurrent dispatch and steer retries share a private persisted result sco
   assert.ok(!JSON.stringify(f.hub.store.detail(id)).includes(key))
   assert.notEqual((await (await f.dispatch('other')).json()).id, id)
   assert.equal(f.hub.store.tasks().length, size + 2)
+})
+
+test('parentTaskId survives restart and retries cannot create a sibling or change the parent', async t => {
+  const f = await fixture(t)
+  const parent: TaskCommandResult = await (await f.dispatch()).json()
+  assert.equal(parent.parentTaskId, null)
+  const input = { provider: 'mock', taskType: 'review', prompt: 'Review', idempotencyKey: 'child' }
+  const count = f.hub.store.tasks().length
+  const response = await f.post('dispatch', { ...input, parentTaskId: parent.id })
+  assert.equal(response.status, 201)
+  const child: TaskCommandResult = await response.json()
+  assert.equal(child.parentTaskId, parent.id)
+  async function check() {
+    const { app, store } = f.hub
+    const cursor = store.cursor
+    const retry = await f.post('dispatch', { ...input, parentTaskId: 't_106' })
+    assert.equal(retry.status, 200)
+    assert.deepEqual(await retry.json(), { ...store.detail(child.id)!.task, deduplicated: true })
+    assert.equal(store.cursor, cursor)
+    const overview: Overview = await (await app.request('/api/overview')).json()
+    assert.equal(overview.tasks.length, count + 1)
+    for (const { id, parentTaskId } of [parent, child]) {
+      assert.equal(overview.tasks.find(task => task.id === id)?.parentTaskId, parentTaskId)
+      for (const kind of ['report', 'brief']) {
+        const result = await app.request('/api/tasks/' + id + '/' + kind)
+        assert.equal((await result.json()).parentTaskId, parentTaskId)
+      }
+    }
+  }
+  await check()
+  f.restart()
+  await check()
+})
+
+test('legacy snapshots without parentTaskId restore as roots', async t => {
+  const f = await fixture(t)
+  const { id } = await (await f.dispatch()).json()
+  const path = join(f.directory, id + '.json')
+  const legacy = JSON.parse(await readFile(path, 'utf8'))
+  delete legacy.detail.task.parentTaskId
+  await writeFile(path, JSON.stringify(legacy))
+  f.restart()
+  assert.equal(f.hub.store.overview().tasks.find(task => task.id === id)?.parentTaskId, null)
+  for (const kind of ['report', 'brief']) {
+    const result = await f.hub.app.request('/api/tasks/' + id + '/' + kind)
+    assert.equal((await result.json()).parentTaskId, null)
+  }
 })
 
 test('keys expire 24 hours after acceptance, including across restarts', async t => {

@@ -22,10 +22,10 @@ export function taskDigest(tasks: TaskCardState[], health: ExecutorHealth[]): Ta
 }
 
 function taskSummary(task: TaskCardState, cwd: string | null) {
-  const { id, provider, source, status, observedTurns, model, jobCardPath, metrics } = task
+  const { id, parentTaskId, provider, source, status, observedTurns, model, jobCardPath, metrics } = task
   const { input_tokens, output_tokens } = metrics
   return {
-    id, provider, routedFrom: task.routedFrom ?? null, source, status, observedTurns,
+    id, parentTaskId, provider, routedFrom: task.routedFrom ?? null, source, status, observedTurns,
     model: model ?? null, jobCardPath: jobCardPath ?? null, cwd,
     usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens }
   }

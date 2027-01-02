@@ -88,6 +88,16 @@ button.dismiss, button.dismiss:enabled:hover { position: fixed; inset: 0; width:
 .context { color: var(--muted); }
 .failed, .removed, .stderr, .tool.error .dot { color: var(--red); }
 .conversation { display: flex; flex-direction: column; min-height: 0; }
+.lineage {
+  flex: none; max-height: 25dvh; overflow: auto; padding: 0 16px 4px;
+  font-size: 13px; border-bottom: 1px solid var(--line); background: var(--card);
+}
+.lineage summary { position: sticky; top: 0; padding-block: 8px 4px; background: var(--card); font-weight: 600; }
+.lineage a { display: flex; align-items: center; gap: 8px; min-height: 36px; color: #d4d4d8; }
+.lineage a:hover, .lineage svg { color: var(--accent); }
+.lineage .grow { overflow-wrap: anywhere; }
+.lineage small, .lineage .badge { white-space: nowrap; }
+.lineage .badge { font-size: 11px; }
 .stream-holder { position: relative; min-height: 0; flex: 1; }
 .stream { height: 100%; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; }
 .stream-content, .steer, .read-only { width: min(100%, 808px); padding: 0 24px; margin: auto; }

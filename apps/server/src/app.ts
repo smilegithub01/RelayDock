@@ -233,10 +233,12 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   })
   app.post('/api/tasks/dispatch', async c => {
     const input = await body(c)
-    const { provider, fallbackProvider, taskType, prompt, cwd, model, jobCardPath } = input
+    const { provider, fallbackProvider, taskType, prompt, cwd, model, jobCardPath, parentTaskId } = input
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
     if (fallbackProvider !== undefined && (!choice(providers, fallbackProvider) || fallbackProvider === provider))
       invalid('fallbackProvider must be a different known provider')
+    if (parentTaskId !== undefined && (typeof parentTaskId !== 'string' || !store.detail(parentTaskId)))
+      invalid('parentTaskId must identify an existing task')
     if (model !== undefined && !isModelId(model, redact)) invalid('Invalid model identifier')
     const source = identifier(input.source, 'source')
     // The job card may be on the dispatcher's machine. Never resolve or open it here.
@@ -254,7 +256,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       const selected = model ?? (adapter.provider === 'mock' ? (await catalog(target)).defaultModel : undefined)
       await adapter.dispatch({
         provider: target, routedFrom: target === provider ? undefined : provider,
-        taskType, model: selected, prompt: command(prompt, token), taskId, cwd: directory, source, jobCardPath
+        taskType, model: selected, prompt: command(prompt, token), taskId, parentTaskId, cwd: directory, source, jobCardPath
       })
     })
   })

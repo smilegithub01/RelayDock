@@ -80,6 +80,7 @@ export interface TaskCardState {
   interrupted?: { reason: 'server_restart' | 'server_shutdown'; at: string }
   archived?: boolean
   id: string;
+  parentTaskId: string | null
   title: string;
   provider: AgentProvider;
   routedFrom?: AgentProvider
@@ -136,7 +137,7 @@ export interface TaskWaitResult extends Pick<TaskCardState, 'id' | 'status' | 'u
   timedOut: boolean
 }
 
-interface TaskSummary extends Pick<TaskCardState, 'id' | 'provider' | 'source' | 'status' | 'observedTurns'> {
+interface TaskSummary extends Pick<TaskCardState, 'id' | 'parentTaskId' | 'provider' | 'source' | 'status' | 'observedTurns'> {
   routedFrom: AgentProvider | null
   model: string | null
   jobCardPath: string | null
@@ -286,6 +287,7 @@ export type TaskCommandResult = TaskCardState & { deduplicated?: true }
 
 export interface DispatchInput {
   idempotencyKey?: string
+  parentTaskId?: string
   provider: AgentProvider
   fallbackProvider?: AgentProvider
   model?: string

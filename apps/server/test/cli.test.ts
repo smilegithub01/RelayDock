@@ -252,12 +252,13 @@ test('dispatch rejects malformed and sensitive model IDs before emitting events 
   assert.deepEqual(await readdir(join(root, 'state')), [])
 })
 
-test('source and a remote job card survive CLI execution, restart and follow-up', async t => {
-  const { root, post, restart, until } = await setup(t, ['opencode'], true)
+test('parent, source and a remote job card survive CLI execution, restart and follow-up', async t => {
+  const { root, dispatch, post, restart, until } = await setup(t, ['opencode'], true)
+  const parentTaskId = await dispatch('opencode', 'first')
   const source = 'xiaolian'
   const jobCardPath = join(root, 'remote', '任务 1.md')
   const response = await post('tasks/dispatch', {
-    provider: 'opencode', taskType: 'general', prompt: 'Test', source, jobCardPath
+    provider: 'opencode', taskType: 'general', prompt: 'Test', source, jobCardPath, parentTaskId
   })
   assert.equal(response.status, 201)
   const { id }: TaskCardState = await response.json()
@@ -267,7 +268,8 @@ test('source and a remote job card survive CLI execution, restart and follow-up'
   const store = restart()
   assert.equal((await post('tasks/' + id + '/steer', { instruction: 'Edit' })).status, 200)
   const next = await completed()
-  for (const task of [snapshot.detail.task, store.overview().tasks[0], next.task]) {
+  for (const task of [snapshot.detail.task, store.overview().tasks.find(task => task.id === id), next.task]) {
+    assert.equal(task.parentTaskId, parentTaskId)
     assert.equal(task.source, source)
     assert.equal(task.jobCardPath, jobCardPath)
   }
@@ -297,7 +299,8 @@ test('CLI report matches the waited task, accumulated counters and net file chan
   const first = await report()
   const { evidence, checks, ...original } = first
   assert.deepEqual(original, {
-    ...input, id, routedFrom: null, observedTurns: 1, suspectedStuck: false, model: 'fixture/model', status: 'completed', createdAt, updatedAt,
+    ...input, id, parentTaskId: null, routedFrom: null, observedTurns: 1, suspectedStuck: false,
+    model: 'fixture/model', status: 'completed', createdAt, updatedAt,
     durationMs: Date.parse(updatedAt) - Date.parse(createdAt!), usage: { input_tokens: 30, output_tokens: 5 },
     changedFiles: 1, finalReply: 'OK', finalReplyLimit: 2000, finalReplyTruncated: false
   })
@@ -367,11 +370,12 @@ test('reports preserve explicit zero, missing counters, CLI defaults and absent 
   assert.equal(failed.usage, null)
 })
 
-test('invalid source or job card cannot create tasks, events or snapshots', async t => {
+test('invalid parentTaskId, source or job card cannot create tasks, events or snapshots', async t => {
   const { root, restart, post, secret } = await setup(t, ['opencode'], true)
   const store = restart()
   const cursor = store.cursor
   for (const [field, values] of [
+    ['parentTaskId', ['t_' + randomUUID(), '', ' ', null, [], 42, {}]],
     ['source', ['', 'a b', 'a;b', '--flag', 'a\n', 'a'.repeat(65), null, {}, 1, 'source-' + secret]],
     ['jobCardPath', ['', 'card.md', '../card', '~/card', '/bad\0path', '/bad\npath', '/' + 'a'.repeat(4096),
       null, [], 42, '/' + secret]]
