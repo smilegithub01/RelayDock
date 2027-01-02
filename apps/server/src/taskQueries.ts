@@ -1,5 +1,5 @@
 import { attentionReason, cumulativeDiffs, handoffSuggested, isRunningTask, isTerminalStatus, reportedTokens, statuses } from '@relaydock/protocol'
-import type { ExecutorHealth, TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskEvidence, TaskReport, TaskWaitResult } from '@relaydock/protocol'
+import type { ExecutorHealth, SearchField, SearchResponse, SearchExcerpt, TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskEvidence, TaskReport, TaskSearchResult, TaskWaitResult } from '@relaydock/protocol'
 import type { EventStore } from './store.js'
 
 export function taskDigest(tasks: TaskCardState[], health: ExecutorHealth[]): TaskDigest {
@@ -67,6 +67,75 @@ export function taskBrief({ task, turns, blocks, diffs }: TaskDetail, cwd: strin
       basis: 'Stored prompts and replies: ceil(ASCII code points / 4 + non-ASCII code points). Not billing usage.',
       estimated: true
     }
+  }
+}
+
+const searchExcerptLimit = 240
+
+function excerptAround(text: string, terms: string[], limit = searchExcerptLimit): Pick<SearchExcerpt, 'text' | 'truncated'> {
+  const chars = Array.from(text)
+  if (chars.length <= limit) return { text, truncated: false }
+  const lower = text.toLowerCase()
+  const first = terms.map(term => lower.indexOf(term)).find(index => index >= 0) ?? 0
+  const matchPosition = Array.from(text.slice(0, first)).length
+  const budget = Math.max(1, limit - 2)
+  const start = Math.max(0, Math.min(matchPosition - Math.floor(budget / 3), chars.length - budget))
+  const snippet = chars.slice(start, start + budget).join('')
+  return { text: (start ? '…' : '') + snippet + (start + budget < chars.length ? '…' : ''), truncated: true }
+}
+
+function lastReply(detail: TaskDetail) {
+  const block = detail.blocks?.findLast(item => item.kind === 'reply' && item.text)
+  if (block?.kind === 'reply') return block.text
+  return detail.logs.findLast(log => log.stream === 'stdout' && log.line)?.line ?? ''
+}
+
+interface SearchValue {
+  field: SearchField
+  value: string
+}
+
+function searchValues(detail: TaskDetail): SearchValue[] {
+  const { task } = detail
+  return [
+    { field: 'title', value: task.title },
+    { field: 'reply', value: lastReply(detail) },
+    { field: 'filePath', value: detail.diffs.map(diff => diff.filePath).join('\n') },
+    { field: 'executor', value: task.executor },
+    { field: 'model', value: task.model ?? '' },
+    { field: 'source', value: task.source },
+    { field: 'status', value: task.status }
+  ]
+}
+
+function searchResult(detail: TaskDetail, terms: string[]): TaskSearchResult | undefined {
+  const values = searchValues(detail)
+  const lower = values.map(({ field, value }) => ({ field, value: value.toLowerCase() }))
+  if (!terms.every(term => lower.some(item => item.value.includes(term)))) return
+  const matchedFields = lower.filter(item => terms.some(term => item.value.includes(term))).map(item => item.field)
+  const excerpts = matchedFields.map(field => {
+    const value = values.find(item => item.field === field)!.value
+    const excerpt = excerptAround(value, terms)
+    return { field, ...excerpt }
+  })
+  return {
+    id: detail.task.id,
+    title: detail.task.title,
+    executor: detail.task.executor,
+    status: detail.task.status,
+    updatedAt: detail.task.updatedAt,
+    matchedFields,
+    excerpts
+  }
+}
+
+export function searchTasks(details: TaskDetail[], query: string, limit: number): SearchResponse {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const all = details.map(detail => searchResult(detail, terms)).filter((result): result is TaskSearchResult => Boolean(result))
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
+  return {
+    query: query.trim(), limit, total: all.length, searchedTasks: details.length,
+    archivedIncluded: details.some(detail => detail.task.archived === true), results: all.slice(0, limit)
   }
 }
 

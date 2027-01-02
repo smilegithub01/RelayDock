@@ -19,6 +19,7 @@ import { Markdown } from '../src/Markdown.js'
 import { Detail } from '../src/Detail.js'
 import { LogList, Logs } from '../src/Logs.js'
 import { Overview } from '../src/Overview.js'
+import { Search } from '../src/Search.js'
 import { Quotas, Settings } from '../src/Workspace.js'
 
 const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true, url: 'http://localhost' })
@@ -73,6 +74,24 @@ test('overview and route panels render data from the same adapter, including all
   assert.match(container.textContent, /No CLI usage available/)
   assert.doesNotMatch(container.textContent, /Resets in|cost|budget/i)
   assert.ok(container.querySelector('.log-row'))
+})
+
+test('global search renders results and the explicit empty state at 390px', async t => {
+  const { app } = createApp(undefined, {})
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter initialEntries={['/search?q=auth']}><Search/></MemoryRouter>))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)) })
+  assert.equal(container.querySelectorAll('.search-result').length, 1)
+  assert.equal(container.querySelector<HTMLAnchorElement>('.search-result')?.getAttribute('href'), '/tasks/t_106')
+  assert.match(container.textContent, /Refactor auth middleware/)
+  await act(() => root.render(null))
+  await act(() => root.render(<MemoryRouter initialEntries={['/search?q=not-found']}><Search/></MemoryRouter>))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)) })
+  assert.match(container.textContent, /没有匹配的任务/)
+  assert.equal(container.querySelectorAll('.search-result').length, 0)
 })
 
 test('executor dots ignore dashboard filters and show the last task event or an explicit empty state on tap', async t => {

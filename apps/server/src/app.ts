@@ -16,7 +16,7 @@ import { redactor } from './redact.js'
 import { historyIndex, exists } from './history/index.js'
 import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
-import { taskBrief, taskDigest, taskReport, waitForTask } from './taskQueries.js'
+import { searchTasks, taskBrief, taskDigest, taskReport, waitForTask } from './taskQueries.js'
 import { buildHandoffPrompt } from './handoff.js'
 
 function invalid(message: string): never {
@@ -178,6 +178,14 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return c.json(store.executorHealth())
   })
   app.get('/api/digest', c => c.json(taskDigest(store.overview().tasks, store.executorHealth())))
+  app.get('/api/search', c => {
+    const query = c.req.query('q')?.trim() ?? ''
+    if (!query) invalid('q is required')
+    const rawLimit = c.req.query('limit') ?? '20'
+    if (!/^\d{1,8}$/.test(rawLimit) || Number(rawLimit) < 1) invalid('limit must be a positive integer')
+    const limit = Math.min(50, Number(rawLimit))
+    return c.json(searchTasks(store.searchDetails(), query, limit))
+  })
   app.get('/api/models', async c => {
     const provider = c.req.query('provider')
     if (!choice(providers, provider)) invalid('Invalid provider')

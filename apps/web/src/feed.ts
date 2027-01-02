@@ -1,7 +1,7 @@
 import { eventNames, isEventCursor, logLimit, updateDetail } from '@relaydock/protocol'
 import type {
   ActionInput, AgentEvent, AgentProvider, DispatchInput, EventPage, ExecutorHealth, HandoffInput, HubSettings, LogSnapshot, ModelCatalog, Overview,
-  SteerInput, TaskBrief, TaskCommandResult, TaskCardState, TaskDetail, TaskReport, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult
+  SteerInput, TaskBrief, TaskCommandResult, TaskCardState, TaskDetail, TaskReport, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult, SearchResponse
 } from '@relaydock/protocol'
 
 export class ApiError extends Error {
@@ -82,6 +82,7 @@ export const api = {
   archived: (signal: AbortSignal) => request<TaskCardState[]>('tasks?archived=1', { signal }),
   historyEnabled: () => Boolean(accessToken()),
   history: (params: URLSearchParams, signal: AbortSignal) => request<HistoryPage>('history?' + params, { signal }),
+  search: (query: string, signal: AbortSignal) => request<SearchResponse>('search?q=' + encodeURIComponent(query) + '&limit=20', { signal }),
   transcript: (id: string, signal: AbortSignal) => request<HistoryDetail>('history/' + encodeURIComponent(id), { signal }),
   act: (id: string, input: ActionInput) => post<TaskCardState>(`tasks/${id}/action`, input),
   async report(id: string, signal: AbortSignal) {

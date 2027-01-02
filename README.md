@@ -33,7 +33,7 @@ RelayDock includes an installable PWA shell and a needs-you inbox at `/inbox`. T
 | Continue a session | Send a follow-up in the same CLI session and workspace, or queue instructions while a turn runs. [Import local history](#local-history) to pick up an earlier conversation. |
 | See what needs attention | The inbox pins reviews, failures, suspected stalls and server interruptions above active work. Use the [digest](#task-digest-and-activity) for a compact API view. |
 | Monitor usage | Check active concurrency slots, today's reported input and output tokens, and Linux host CPU, memory, and disk usage when available. |
-| Organize work | Search task and history titles with **Ctrl/⌘ + K**. Archive tasks or hide history entries, undo within five seconds, or restore later in **Settings**. Archiving leaves running tasks active. |
+| Organize work | Search tasks across titles, replies, file paths and metadata with **Ctrl/⌘ + K**. Archive tasks or hide history entries, undo within five seconds, or restore later in **Settings**. Archiving leaves running tasks active. |
 
 ## Quick start
 
@@ -187,6 +187,35 @@ An unknown fallback or one equal to the primary returns HTTP 400. A disabled pri
 In a Git working tree, `GET /api/tasks/:id` returns `diffs` with file paths relative to `cwd` and line counts for additions and deletions. RelayDock captures the working files before the first turn and keeps its own Git index and objects under `RELAYDOCK_DATA_DIR/snapshots`. Outside a Git working tree, `diffs` stays empty.
 
 **The CLI edits files in place.** Path validation helps prevent mistakes. It provides no sandbox. Anyone with the server token can already use prompts to run commands with the server account's permissions. Keep the data directory private and outside the project because snapshots can contain file contents.
+
+### Global task search
+
+The header search opens the global search page with **Ctrl/⌘ + K**. Input is debounced and each result links to the task detail page. The page shows a title, executor, status, update time and bounded excerpts with the matching field labeled. API responses are fetched directly and are not cached by the service worker.
+
+`GET /api/search?q=<keywords>&limit=<n>` searches the current in-memory task details. Matching is case-insensitive substring matching across the task title, latest reply block, changed file paths, executor, model, source and status. Space-separated keywords use AND semantics, including when terms match different fields. `limit` defaults to 20 and values above 50 are capped at 50. An empty or whitespace-only `q`, and a non-positive or non-numeric `limit`, return HTTP 400.
+
+The response has this shape.
+
+```json
+{
+  "query": "payment codex",
+  "limit": 20,
+  "total": 1,
+  "searchedTasks": 6,
+  "archivedIncluded": false,
+  "results": [{
+    "id": "t_123",
+    "title": "Review payment flow",
+    "executor": "codex",
+    "status": "needs_review",
+    "updatedAt": "2026-12-31T23:59:00.000Z",
+    "matchedFields": ["title", "executor"],
+    "excerpts": [{"field": "title", "text": "Review payment flow", "truncated": false}]
+  }]
+}
+```
+
+Results are ordered by `updatedAt` descending. Each excerpt is at most 240 Unicode code points and contains a short context window around the first matching term. `searchedTasks` documents the current in-memory data scope. `archivedIncluded` is true when that scope contains an archived task. Search never returns full conversation content.
 
 #### Retrying commands
 

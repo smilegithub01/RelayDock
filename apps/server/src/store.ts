@@ -184,6 +184,8 @@ export class EventStore {
     return detail && { ...detail, cursor: this.cursor }
   }
 
+  searchDetails() { return [...this.details.values()].map(detail => ({ ...detail, cursor: this.cursor })) }
+
   logSnapshot() { return { cursor: this.cursor, logs: this.logs.slice() } }
 
   tasks() { return Array.from(this.details.values(), detail => detail.task).reverse() }
