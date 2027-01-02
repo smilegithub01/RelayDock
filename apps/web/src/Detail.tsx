@@ -1,7 +1,7 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
-import { ArrowLeft, Activity, Download, FileCode2, PanelRight, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Activity, Download, FileCode2, PanelRight, X } from 'lucide-react'
 import { availableActions, cumulativeDiffs, isTerminalStatus, turnIndex } from '@relaydock/protocol'
 import type { DiffHunk, HistoryDetail, TaskCardState, TaskDetail } from '@relaydock/protocol'
 import { api, connectionLabel } from './feed'
@@ -106,6 +106,26 @@ function Heading({ task, detail, now, readOnly, open }: {
   </motion.header>
 }
 
+function Lineage({ task, tasks }: { task: TaskCardState; tasks: TaskCardState[] }) {
+  const { parentTaskId } = task
+  const children = tasks.filter(item => item.parentTaskId === task.id)
+  if (!parentTaskId && !children.length) return null
+  const parent = tasks.find(item => item.id === parentTaskId)
+  return <details className="lineage" open>
+    <summary>谱系</summary>
+    {parentTaskId && <Link to={'/tasks/' + parentTaskId}>
+      <small>父任务</small><span className="grow">{parent?.title ?? parentTaskId}</span><ArrowUpRight size={14}/>
+    </Link>}
+    <ul>
+      {children.map(child => <li key={child.id}>
+        <Link to={'/tasks/' + child.id}>
+          <small>子任务</small><span className="grow">{child.title}</span><Status task={child}/><ArrowUpRight size={14}/>
+        </Link>
+      </li>)}
+    </ul>
+  </details>
+}
+
 export function Detail({ task, tasks = [], detail, now, readOnly, archive, connection }: {
   task: TaskCardState; tasks?: TaskCardState[]; detail?: TaskDetail; now: string; readOnly?: boolean
   archive?: HistoryDetail; connection?: Connection
@@ -135,6 +155,7 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
         {connection && <small className="row gap-2"><i className={'dot ' + connection}/>{connectionLabel(connection)}</small>}
       </nav>
       <section className="conversation">
+        {!archive && <Lineage task={task} tasks={tasks}/>}
         {!archive && !terminal && warnAboutTurns(task) && <TurnWarning key={task.turn.index} id={task.id}/>}
         <Conversation detail={detail} delivery={delivery} disabled={!!readOnly || !!task.sessionIssue}
           resend={text => composer.current?.send(text)} inspect={inspect}>

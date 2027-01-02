@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, SlidersHorizontal, Terminal } from 'lucide-react'
+import { ArrowRight, ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, GitBranch, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { attentionReason, awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
@@ -108,6 +108,10 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>}
       <Bot state={botKey(task)}/>
     </Link>
+    {task.parentTaskId && <Link className="parent-link" to={'/tasks/' + task.parentTaskId}
+      title={'续自 ' + task.parentTaskId} aria-label={'续自 ' + task.parentTaskId}>
+      <GitBranch size={13}/>续自
+    </Link>}
     {review ? <ApprovalCard key={task.turn.index} task={task} inspect={() => void navigate(path + '?tab=diff')}/> :
       <div className="row card-footer">
         {stats}

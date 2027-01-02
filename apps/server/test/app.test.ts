@@ -52,9 +52,10 @@ test('demo dispatch validates cwd without exposing it or starting a CLI', async 
 
 test('demo dispatch metadata is projected consistently to the response, SSE, overview and detail', async () => {
   const { request, store, tick } = setup()
-  const metadata = { model: 'vendor/brand-new@latest', source: 'xiaolian', jobCardPath: '/remote/任务 1.md' }
-  function check({ model, source, jobCardPath }: TaskCardState) {
-    assert.deepEqual({ model, source, jobCardPath }, metadata)
+  const metadata = { model: 'vendor/brand-new@latest', source: 'xiaolian', jobCardPath: '/remote/任务 1.md',
+    parentTaskId: store.tasks()[0]!.id }
+  function check({ model, source, jobCardPath, parentTaskId }: TaskCardState) {
+    assert.deepEqual({ model, source, jobCardPath, parentTaskId }, metadata)
   }
   const start = store.cursor
   const response = await request('tasks/dispatch', { provider: 'mock', prompt: 'Test', taskType: 'general', ...metadata })
@@ -275,7 +276,7 @@ test('brief projects mock metadata, caps Unicode excerpts and net paths, and est
   const brief = await read()
   assert.match(brief.contextEstimate.basis, /ASCII/)
   assert.deepEqual(brief, {
-    ...metadata, id, routedFrom: null, cwd: null, observedTurns: 1, status: 'running', usage: null,
+    ...metadata, id, parentTaskId: null, routedFrom: null, cwd: null, observedTurns: 1, status: 'running', usage: null,
     firstPromptExcerpt: prompt, firstPromptExcerptTruncated: true,
     lastReplyExcerpt: reply, lastReplyExcerptTruncated: true,
     changedFilePaths: paths.slice(0, 20), changedFilePathsTruncated: true,

@@ -37,6 +37,7 @@ function recover({ version, detail }: SavedTask) {
   task.observedTurns ??= detail.turns.filter(turn => turn.index > prefix && turn.startedAt).length
   task.suspectedStuck = false
   task.source ??= 'unknown'
+  task.parentTaskId ??= null
   // Old CLI snapshots kept agent text only in stdout. Migrate once on read.
   // New snapshots always carry blocks, even before the first model reply.
   if (!detail.blocks) {
@@ -85,6 +86,7 @@ function decode(name: string, value: unknown) {
       !statuses.includes(task.status) || !providers.includes(task.provider) ||
       (task.executor !== 'mock' && !cliProviders.includes(task.executor)) ||
       typeof task.title !== 'string' || typeof task.updatedAt !== 'string' ||
+      (task.parentTaskId != null && typeof task.parentTaskId !== 'string') ||
       !task.metrics || !Number.isInteger(task.turn.index) || task.turn.index < 1 ||
       ![task.pending, task.recentLogs, detail.turns, detail.logs, detail.steps, detail.diffs, detail.tools,
         detail.history, detail.blocks ?? [], detail.turnDiffs ?? []].every(Array.isArray) ||

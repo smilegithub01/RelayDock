@@ -170,6 +170,50 @@ test('cards and task headings show model and source, with job card paths in task
   assert.equal(container.querySelector('.info-panel:not([hidden]) .job-card-path')?.textContent, '任务书路径' + jobCardPath)
 })
 
+test('lineage links a card to its parent and shows only direct relatives in detail', async t => {
+  const { app, store, tick } = createApp(undefined, {})
+  const dispatch = async (prompt: string, parentTaskId?: string): Promise<TaskCardState> =>
+    (await app.request('/api/tasks/dispatch', {
+      method: 'POST', body: JSON.stringify({ provider: 'mock', taskType: 'coding', prompt, parentTaskId })
+    })).json()
+  const parent = await dispatch('Plan')
+  const task = await dispatch('Build', parent.id)
+  const child = await dispatch('Test', task.id)
+  await dispatch('Publish', child.id)
+  tick()
+  const { tasks, resources } = store.overview()
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter><Overview overview={store.overview()}/></MemoryRouter>))
+  const card = (id: string) => container.querySelector(`.card-link[href="/tasks/${id}"]`)!.closest('article')!
+  assert.equal(card(parent.id).querySelector('.parent-link'), null)
+  const badge = card(task.id).querySelector('.parent-link')!
+  assert.equal(badge.textContent, '续自')
+  assert.equal(badge.getAttribute('href'), '/tasks/' + parent.id)
+  assert.equal(badge.closest('.card-link'), null)
+
+  const render = (id: string, visible = tasks) => {
+    const detail = store.detail(id)!
+    return act(() => root.render(<MemoryRouter>
+      <Detail now={resources.ts} task={detail.task} detail={detail} tasks={visible}/>
+    </MemoryRouter>))
+  }
+  await render(task.id)
+  const links = container.querySelectorAll('.lineage a')
+  assert.equal(links.length, 2)
+  assert.equal(links[0]?.getAttribute('href'), '/tasks/' + parent.id)
+  assert.match(links[0]!.textContent, /父任务Plan/)
+  assert.equal(links[1]?.getAttribute('href'), '/tasks/' + child.id)
+  assert.match(links[1]!.textContent, /子任务TestRunning/)
+  await render(task.id, tasks.filter(item => item.id !== parent.id))
+  assert.equal(container.querySelector('.lineage a')?.getAttribute('href'), '/tasks/' + parent.id)
+  await render(parent.id)
+  assert.equal(container.querySelector('.lineage li a')?.getAttribute('href'), '/tasks/' + task.id)
+  await render('t_106')
+  assert.equal(container.querySelector('.lineage'), null)
+})
+
 test('all statuses share four fixed card slots with a reserved two-line summary', async t => {
   const overview = createApp(undefined, {}).store.overview()
   const long = '长内容'.repeat(200)
@@ -340,6 +384,7 @@ test('failed and stopped prompts stay editable, and expired sessions can dispatc
   await act(async () => { button.click(); await new Promise(resolve => setTimeout(resolve, 0)) })
   const next = store.overview().tasks[0]!
   assert.notEqual(next.id, running.id)
+  assert.equal(next.parentTaskId, running.id)
   assert.ok(next.title.includes(running.title))
   assert.ok(next.title.includes('Last result:'))
 })

@@ -86,6 +86,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       card: {
         observedTurns: 0, suspectedStuck: false,
         id, executor: 'mock', cwdLabel: 'demo', provider: input.provider, ...(input.model && { model: input.model }),
+        parentTaskId: input.parentTaskId ?? null,
         ...(input.routedFrom && { routedFrom: input.routedFrom }),
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
         taskType: input.taskType, title: input.prompt,

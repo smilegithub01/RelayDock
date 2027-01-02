@@ -5,16 +5,32 @@
 .inbox .task-card { border-color: #3b344b; }
 .task-card {
   height: 156px; padding: 10px 12px; overflow: hidden;
+  --provider-height: 23px;
   display: grid; grid-template-rows: minmax(0,1fr) 32px; gap: 6px;
   transition: border-color .2s, box-shadow .2s;
 }
 .card-link {
-  min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) 56px;
-  grid-template-rows: 23px 16px 21px 36px; align-content: space-between; column-gap: 6px;
+  grid-area: 1 / 1; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) 56px;
+  grid-template-rows: var(--provider-height) 16px 21px 36px; align-content: space-between; column-gap: 6px;
+  container-type: inline-size;
 }
 .card-link .provider { grid-column: 1 / -1; padding-right: 30px; gap: 6px; white-space: nowrap; }
 .card-link .badge { font-size: 11px; padding: 3px 6px; }
 .card-link time { font-size: 11px; color: var(--muted); }
+@container (max-width: 250px) {
+  .card-link .provider { font-size: 11px; gap: 3px; }
+  .card-link .provider > svg { width: 14px; }
+  .card-link .badge { gap: 4px; padding-inline: 4px; }
+}
+/* Keep the parent link beside the metadata without nesting links. */
+.parent-link {
+  grid-area: 1 / 1; place-self: start; margin-top: var(--provider-height); position: relative;
+  display: flex; align-items: center; gap: 3px; padding: 0 6px;
+  font-size: 11px; line-height: 16px; color: var(--accent); border: 1px solid #393549; border-radius: 5px;
+}
+.parent-link::after { content: ''; position: absolute; inset: -4px 0; }
+.parent-link:hover { background: #211f30; }
+.card-link:has(+ .parent-link) .task-meta { padding-left: 60px; }
 .card-link .task-meta { grid-column: 1 / -1; min-width: 0; container-type: inline-size; }
 .card-link .task-meta small { font-size: 11px; line-height: 16px; }
 .card-link .task-source { flex-shrink: 0; max-width: 38%; }
