@@ -99,6 +99,8 @@ worktree. Task state persists across server restarts.
 
 ## Roadmap
 
+![RelayDock evolution roadmap: Show HN launch, personal fleet, mobile approval, smart orchestration](docs/assets/roadmap.jpg)
+
 - **Personal fleet** — connect your other computers and servers with one command.
   Plans include outbound-only node agents, capability labels and a cross-machine task graph.
 - Generic CLI adapter config for any agent with a command line.
