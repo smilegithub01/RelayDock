@@ -1,14 +1,25 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { handoffSuggested, inboxKind } from '@relaydock/protocol'
-import type { InboxKind, PushPayload, PushRegistration, TaskCardState } from '@relaydock/protocol'
+import { completionPushesPerMinute, handoffSuggested, inboxKind, isDispatchTitle, pushTitleLimit } from '@relaydock/protocol'
+import type { InboxKind, PushPayload, PushRegistration, PushStatus, TaskCardState } from '@relaydock/protocol'
+import { redactor } from './redact.js'
 import type { EventStore } from './store.js'
 import { saveSnapshot } from './snapshots.js'
+import { compactTitle } from './taskQueries.js'
 import { registration, sendPush, vapidKey } from './webPush.js'
+
+function completionTitle(task: TaskCardState, redact: (text: string) => string) {
+  // Most cards use the first prompt line as their title. Never copy that to a lock screen.
+  const title = task.title.trim()
+  if (task.explicitTitle !== true || !isDispatchTitle(title) || redact(title) !== title ||
+      /[/\\@\p{Cf}]|\[redacted\]/iu.test(title)) return '任务 ' + task.id.slice(2, 10)
+  return compactTitle(title, pushTitleLimit)
+}
 
 class Subscriptions {
   private readonly vapid: ReturnType<typeof vapidKey>
   private devices = new Map<string, PushRegistration>()
+  private readonly completions = new Map<string, number[]>()
 
   constructor(private readonly path: string, private readonly subject: string) {
     if (!existsSync(path)) {
@@ -36,15 +47,20 @@ class Subscriptions {
     this.devices = devices
   }
 
-  has(endpoint: string) { return this.devices.has(endpoint) }
+  status(endpoint: string): PushStatus {
+    const device = this.devices.get(endpoint)
+    return device ? { subscribed: true, notifyCompleted: device.notifyCompleted ?? true } : { subscribed: false }
+  }
 
   set(device: PushRegistration) {
+    device.notifyCompleted ??= this.devices.get(device.endpoint)?.notifyCompleted ?? true
     this.save(new Map(this.devices).set(device.endpoint, device))
   }
 
   remove(endpoint: string) {
     const next = new Map(this.devices)
     if (next.delete(endpoint)) this.save(next)
+    this.completions.delete(endpoint)
   }
 
   private async deliver(device: PushRegistration, payload: PushPayload) {
@@ -65,7 +81,17 @@ class Subscriptions {
   }
 
   notify(payload: PushPayload) {
-    for (const device of this.devices.values()) void this.deliver(device, payload)
+    for (const device of this.devices.values()) {
+      if (payload.kind === 'completed' || payload.kind === 'demo:completed') {
+        if (device.notifyCompleted === false) continue
+        // Reserve before async delivery. Drop excess completions without delaying blocking alerts.
+        const now = Date.now()
+        const recent = (this.completions.get(device.endpoint) ?? []).filter(ts => now - ts < 60_000)
+        if (recent.length >= completionPushesPerMinute) continue
+        this.completions.set(device.endpoint, [...recent, now])
+      }
+      void this.deliver(device, payload)
+    }
   }
 }
 
@@ -85,19 +111,27 @@ export function pushService(store: EventStore, env: NodeJS.ProcessEnv) {
 
   // Remember the last turn per reason, even across a temporary queued follow-up.
   // Handoff is a single threshold crossing, not a reminder on every subsequent turn.
-  const seen = new Map<string, Partial<Record<InboxKind, number>>>()
+  const redact = redactor(env)
+  const seen = new Map<string, Partial<Record<InboxKind | 'completed', number>>>()
   function observe(task: TaskCardState, restored = false) {
     const kind = inboxKind(task)
     const marks = seen.get(task.id) ?? {}
     const turn = task.turn.index
     const fresh = kind === 'handoff' ? marks.handoff === undefined : kind && marks[kind] !== turn
+    const completed = task.status === 'completed' && (marks.completed ?? 0) < turn
+    if (completed || (restored && task.turn.status === 'completed')) marks.completed = turn
     if (handoffSuggested(task)) marks.handoff ??= turn
     if (kind && kind !== 'handoff') marks[kind] = turn
     if (restored && (task.turn.status === 'needs_review' || task.turn.status === 'failed'))
       marks[task.turn.status] = turn
     seen.set(task.id, marks)
-    if (restored || task.archived || !kind || !fresh) return
-    subscriptions?.notify({ taskId: task.id, kind: task.executor === 'mock' ? `demo:${kind}` : kind })
+    if (restored || task.archived) return
+    const demo = task.executor === 'mock'
+    if (kind && fresh) subscriptions?.notify({ taskId: task.id, kind: demo ? `demo:${kind}` : kind })
+    if (completed) subscriptions?.notify({
+      taskId: task.id, kind: demo ? 'demo:completed' : 'completed',
+      executor: task.executor, title: completionTitle(task, redact)
+    })
   }
   for (const task of store.tasks()) observe(task, true)
   store.subscribe(event => {

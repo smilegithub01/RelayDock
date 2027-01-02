@@ -2,10 +2,9 @@ import { attentionReason, cumulativeDiffs, handoffSuggested, isRunningTask, isTe
 import type { ExecutorHealth, SearchField, SearchResponse, SearchExcerpt, TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskEvidence, TaskReport, TaskSearchResult, TaskWaitResult } from '@relaydock/protocol'
 import type { EventStore } from './store.js'
 
-const compactTitleLimit = 80
-export function compactTitle(text: string) {
-  const chars = Array.from(text.slice(0, compactTitleLimit * 2 + 1))
-  return chars.length > compactTitleLimit ? chars.slice(0, compactTitleLimit - 1).join('') + '…' : text
+export function compactTitle(text: string, limit = 80) {
+  const chars = Array.from(text.slice(0, limit * 2 + 1))
+  return chars.length > limit ? chars.slice(0, limit - 1).join('') + '…' : text
 }
 
 export function taskDigest(tasks: TaskCardState[], health: ExecutorHealth[]): TaskDigest {

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import type { PushRegistration, TaskCardState } from '@relaydock/protocol'
+import { inboxKind, pushTitleLimit, type PushRegistration, type TaskCardState } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
 function browser() {
@@ -57,9 +57,9 @@ function fixture(t: TestContext) {
     get hub() { return hub }, directory, sends, request, push,
     restart() { hub.shutdown(); hub = start() },
     respond(status: number) { result = status },
-    async review() {
+    async review(title?: string) {
       const response = await request('tasks/dispatch', {
-        provider: 'codex', taskType: 'review', prompt: 'private prompt and code', jobCardPath: '/private/job.md'
+        provider: 'codex', taskType: 'review', title, prompt: 'private prompt and code', jobCardPath: '/private/job.md'
       })
       const { id } = await response.json() as TaskCardState
       for (let i = 0; i < 12; i++) hub.tick()
@@ -94,6 +94,7 @@ test('push CRUD is bearer-only, upserts per endpoint and persists the private ke
     'https://web.push.apple.com.example.org/x', 'https://user@fcm.googleapis.com/x', 'https://fcm.googleapis.com:1234/x'])
     assert.equal((await f.push('subscribe', { ...subscription, endpoint: bad })).status, 400)
   assert.equal((await f.push('subscribe', { endpoint, keys: { ...subscription.keys, auth: 'bad' } })).status, 400)
+  assert.equal((await f.push('subscribe', { ...subscription, notifyCompleted: 'false' })).status, 400)
   assert.equal((await f.push('subscribe', { endpoint, keys: { ...subscription.keys, p256dh: 'A'.repeat(87) } })).status, 400)
   const updated = browser()
   for (const keys of [subscription.keys, updated.subscription.keys]) {
@@ -104,7 +105,7 @@ test('push CRUD is bearer-only, upserts per endpoint and persists the private ke
   assert.ok(!stored.includes('not stored') && !stored.includes(subscription.keys.auth))
   f.restart()
   assert.deepEqual(await (await f.push('config')).json(), saved)
-  assert.deepEqual(await status(), { subscribed: true })
+  assert.deepEqual(await status(), { subscribed: true, notifyCompleted: true })
   assert.equal((await f.push('test', { endpoint })).status, 200)
   assert.equal(f.sends.length, 1)
   assert.deepEqual(updated.decrypt(f.sends[0]!.body), { kind: 'test' })
@@ -151,11 +152,113 @@ test('VAPID signs the service origin and encrypted review contains only task ID 
   assert.ok(!body.subarray(21, 86).equals(f.sends[1]!.body.subarray(21, 86)))
 })
 
-test('only blocking states notify, coalesced by turn and kind, with one handoff per task', async t => {
+test('MockAdapter approval sends one default-on completion with only the short title, executor and routing data', async t => {
+  const f = fixture(t)
+  const client = browser()
+  await f.push('subscribe', client.subscription)
+  const prefix = '🚀'.repeat(pushTitleLimit - 1)
+  const { id } = await f.review(prefix + 'omitted suffix')
+  const approve = () => f.request('tasks/' + id + '/action', { action: 'approve', reviewTurn: 1 })
+  assert.equal((await approve()).status, 200)
+  assert.equal((await approve()).status, 200)
+  const task = f.hub.store.detail(id)!.task
+  assert.equal(task.status, 'completed')
+  assert.equal(inboxKind(task), undefined)
+  f.restart()
+  for (const action of ['hide', 'restore'])
+    assert.equal((await f.request('visibility', { scope: 'tasks', action, id })).status, 200)
+  f.hub.store.append({ type: 'task.state', ts: task.updatedAt, payload: task })
+  assert.deepEqual(f.sends.map(send => client.decrypt(send.body)), [
+    { taskId: id, kind: 'demo:needs_review' },
+    { taskId: id, kind: 'demo:completed', executor: 'mock', title: prefix + '…' }
+  ])
+})
+
+test('legacy subscriptions default to completion alerts without replaying saved tasks', async t => {
+  const f = fixture(t)
+  const client = browser()
+  const { endpoint } = client.subscription
+  await f.push('config')
+  const path = join(f.directory, 'relaydock-push.json')
+  const saved = JSON.parse(readFileSync(path, 'utf8')) as { privateKey: string }
+  writeFileSync(path, JSON.stringify({ ...saved, devices: [client.subscription] }))
+  f.restart()
+  assert.deepEqual(await (await f.push('status', { endpoint })).json(), { subscribed: true, notifyCompleted: true })
+  assert.equal(f.sends.length, 0)
+  const { id } = await f.review('Check layout')
+  assert.equal((await f.request('tasks/' + id + '/action', { action: 'approve' })).status, 200)
+  assert.deepEqual(client.decrypt(f.sends.at(-1)!.body),
+    { taskId: id, kind: 'demo:completed', executor: 'mock', title: 'Check layout' })
+})
+
+test('completion opt-out persists per browser across key refresh and restart, and prompt titles stay private', async t => {
+  const f = fixture(t)
+  const enabled = browser()
+  const muted = browser()
+  await f.push('subscribe', enabled.subscription)
+  await f.push('subscribe', { ...muted.subscription, keys: browser().subscription.keys, notifyCompleted: false })
+  await f.push('subscribe', muted.subscription)
+  f.restart()
+  assert.deepEqual(await (await f.push('status', muted.subscription)).json(), { subscribed: true, notifyCompleted: false })
+  const { id, title } = await f.review()
+  assert.equal(title, 'private prompt and code')
+  assert.equal((await f.request('tasks/' + id + '/action', { action: 'approve', reviewTurn: 1 })).status, 200)
+  const messages = (client: ReturnType<typeof browser>) => f.sends
+    .filter(send => send.url === client.subscription.endpoint).map(send => client.decrypt(send.body))
+  const review = { taskId: id, kind: 'demo:needs_review' }
+  const completion = { taskId: id, kind: 'demo:completed', executor: 'mock', title: '任务 ' + id.slice(2, 10) }
+  assert.deepEqual(messages(enabled), [review, completion])
+  assert.deepEqual(messages(muted), [review])
+  await f.push('subscribe', { ...muted.subscription, notifyCompleted: true })
+  const task = f.hub.store.detail(id)!.task
+  f.hub.store.append({ type: 'task.state', ts: task.updatedAt, payload: task })
+  assert.deepEqual(messages(muted), [review])
+  await f.request('tasks/' + id + '/steer', { instruction: 'private follow-up' })
+  for (let i = 0; i < 12; i++) f.hub.tick()
+  assert.equal((await f.request('tasks/' + id + '/action', { action: 'approve', reviewTurn: 2 })).status, 200)
+  assert.deepEqual(messages(muted), [review, review, completion])
+})
+
+test('rolling completion cap drops excess across tasks without throttling failures, review or handoff', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const f = fixture(t)
   const client = browser()
   await f.push('subscribe', client.subscription)
+  const { store } = f.hub
+  const base = store.tasks()[0]!
+  function emit(id: string, status: TaskCardState['status'], index = 1, title = 'Build docs') {
+    const payload: TaskCardState = { ...base, id, title, explicitTitle: true, provider: 'codex', executor: 'codex',
+      status, turn: { ...base.turn, index, status }, observedTurns: index }
+    store.append({ type: 'task.state', ts: base.updatedAt, payload })
+  }
+  emit('t_first', 'completed')
+  emit('t_first', 'completed')
+  emit('t_second', 'completed', 1, 'Build /private/workspace')
+  emit('t_third', 'completed', 1, 'a'.repeat(30) + ' password=private-value')
+  emit('t_over', 'completed')
+  emit('t_fail', 'failed')
+  emit('t_check', 'needs_review')
+  emit('t_long', 'running', 65)
+  t.mock.timers.tick(59_999)
+  emit('t_early', 'completed')
+  t.mock.timers.tick(1)
+  emit('t_over', 'completed')
+  emit('t_long', 'completed', 65)
+  emit('t_long', 'completed', 66)
+  emit('t_long', 'completed', 65)
+  const completion = (taskId: string, title = 'Build docs') => ({ taskId, kind: 'completed', title, executor: 'codex' })
+  assert.deepEqual(f.sends.map(send => client.decrypt(send.body)), [
+    completion('t_first'), completion('t_second', '任务 second'), completion('t_third', '任务 third'),
+    { taskId: 't_fail', kind: 'failed' }, { taskId: 't_check', kind: 'needs_review' },
+    { taskId: 't_long', kind: 'handoff' }, completion('t_long'), completion('t_long')
+  ])
+})
+
+test('muting completions preserves all blocking alerts, coalesced by turn and kind, with one handoff per task', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const f = fixture(t)
+  const client = browser()
+  await f.push('subscribe', { ...client.subscription, notifyCompleted: false })
   const { store } = f.hub
   const base = store.tasks().find(task => task.status === 'running')!
   const ts = base.updatedAt

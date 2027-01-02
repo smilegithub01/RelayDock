@@ -67,13 +67,18 @@ self.addEventListener('fetch', event => {
   }
 })
 
-// Fixed copy only. Never render strings, URLs or action labels supplied by a sender.
+// Only completions can add a bounded, single-line display title. URLs and actions are local.
 const messages = {
+  completed: '任务已完成',
   needs_review: '有任务等待审批',
   failed: '有任务执行失败',
   suspected_stuck: '有任务可能卡住了',
   handoff: '有任务建议交接',
   test: '这是一条测试推送',
+}
+
+const executors = {
+  codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', antigravity: 'Antigravity', mock: 'Mock'
 }
 
 function taskId(value) {
@@ -88,9 +93,17 @@ self.addEventListener('push', event => {
   const kind = demo ? payload.kind.slice(5) : payload.kind
   const id = kind === 'test' ? undefined : taskId(payload.taskId)
   if (!Object.hasOwn(messages, kind) || (!id && kind !== 'test')) return
+  let body = messages[kind]
+  if (kind === 'completed') {
+    const { title, executor } = payload
+    if (typeof executor !== 'string' || !Object.hasOwn(executors, executor) || demo !== (executor === 'mock') ||
+        typeof title !== 'string' || !title.trim() || Array.from(title).length > 40 ||
+        /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(title)) return
+    body += ' · ' + executors[executor] + ' · ' + title
+  }
   const title = demo ? 'RelayDock · 演示' : 'RelayDock'
   const options = {
-    icon: '/relaydock-icon-192.png', body: messages[kind],
+    icon: '/relaydock-icon-192.png', body,
     tag: `relaydock-${kind}-${id ?? 'test'}`, data: { taskId: id, kind }
   }
   const show = () => self.registration.showNotification(title, options)

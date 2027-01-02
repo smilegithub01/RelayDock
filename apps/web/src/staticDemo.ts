@@ -72,7 +72,7 @@ export function createStaticDemo() {
     const text = withoutRoleTemplate(input.prompt, input.role ?? undefined)
     await target.dispatch({
       taskId, provider: input.provider, taskType: input.taskType, parentTaskId: input.parentTaskId,
-      source: input.source ?? 'window', title: input.title ?? text, role: input.role,
+      source: input.source ?? 'window', title: input.title ?? text, explicitTitle: input.title ? true : undefined, role: input.role,
       prompt: applyRoleTemplate(text, input.role)
     })
     return detail(taskId).task

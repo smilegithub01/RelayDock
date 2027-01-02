@@ -67,7 +67,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     ] as const
     for (const [i, [prompt, provider, taskType, step, file]] of Array.from(seeds.entries()).reverse()) {
       const run = this.create({
-        prompt, provider, taskType, taskId: `t_${106 - i}`,
+        prompt, title: prompt, explicitTitle: true, provider, taskType, taskId: `t_${106 - i}`,
         source: step === 3 ? 'demo-ci' : step === 2 ? 'demo-docs' : 'demo',
         model: 'demo-' + taskType.split('_')[0]
       }, file, 180 + i * 30)
@@ -110,6 +110,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
         role: input.role ?? null,
         taskType: input.taskType, title: input.title ?? input.prompt,
+        ...(input.explicitTitle && { explicitTitle: true }),
         turn: { index: 1, prompt: input.prompt, status: 'queued' }, pending: [],
         stepCurrent: 0, stepTotal: labels.length, status: 'queued', createdAt: now(), updatedAt: now(), recentLogs: [],
         metrics: { input_tokens: 0, output_tokens: 0, demoCostUsd: 0 }

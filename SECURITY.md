@@ -63,7 +63,8 @@ If a fix takes longer, we will explain why and agree on a disclosure date with y
 ### Mobile approval notifications
 
 - Web Push is opt-in per browser and requires `RELAYDOCK_TOKEN`, HTTPS (or localhost) and a private data directory. Subscriptions and the generated VAPID private key live in `RELAYDOCK_DATA_DIR/relaydock-push.json` (`0600`). Keep that file private.
-- Push payloads are encrypted to each browser subscription with Web Push encryption. The payload contains only the task ID plus a notification kind key (or only the test key for test messages). It contains no prompt, reply, file path, diff or token. Push services still see delivery metadata such as the subscription endpoint, timing and payload size.
+- Push payloads are encrypted to each browser subscription. Blocking alerts contain the task ID and notification kind. Tests contain only the test key. Completion alerts also include the executor and a short title. They default to on for subscribed browsers. Disable **任务完成通知** in Settings to keep completion details off the lock screen.
+- Treat a separately supplied dispatch title as visible to all subscribed devices with completion alerts enabled. The hub checks it for known secrets and path separators before shortening it to 40 Unicode code points. Prompt-derived, legacy and filtered titles fall back to a short task ID. Never put sensitive information in titles. Push services still see delivery metadata such as the subscription endpoint, timing and payload size.
 - Outbound requests are restricted to allowlisted push service hosts with redirects disabled. Approval and denial from a notification still require explicit confirmation in the authenticated web UI. A notification, link, timeout or delivery failure never approves a task on its own.
 
 ### Process documents and repository hygiene

@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentProvider, DispatchInput, HubSettings, SteerInput, TaskWorktree, WorktreeInput } from '@relaydock/protocol'
+import type { AgentEvent, AgentProvider, DispatchInput, HubSettings, SteerInput, TaskCardState, TaskWorktree, WorktreeInput } from '@relaydock/protocol'
 
 type Outgoing<T> = T extends AgentEvent ? Omit<T, 'id' | 'ts'> : never
 
@@ -17,7 +17,7 @@ export class AdapterEvents {
   }
 }
 
-export type AdapterDispatch = Omit<DispatchInput, 'fallbackProvider' | 'idempotencyKey' | 'worktree'> & {
+export type AdapterDispatch = Omit<DispatchInput, 'fallbackProvider' | 'idempotencyKey' | 'worktree'> & Pick<TaskCardState, 'explicitTitle'> & {
   worktree?: TaskWorktree
   taskId: string
   routedFrom?: AgentProvider

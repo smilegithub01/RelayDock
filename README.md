@@ -487,19 +487,23 @@ RelayDock includes an installable PWA shell and a needs-you inbox at `/inbox`. T
 
 Web Push is opt-in per browser. Use a trusted HTTPS origin (or localhost for development), set `RELAYDOCK_TOKEN` and sign in. The unauthenticated `dev:demo` mode cannot subscribe. On iOS or iPadOS 16.4 or later, first choose **Share → Add to Home Screen** in Safari and open RelayDock from that icon.
 
-1. In **设置 → 手机审批推送**, choose **开启推送** and allow notifications. If blocked, allow notifications for this site or installed app in browser or system settings and reload.
+1. In **设置 → 手机任务推送**, choose **开启推送** and allow notifications. If blocked, allow notifications for this site or installed app in browser or system settings and reload.
 2. Choose **测试推送**. Success means the push service accepted the request. Check the device for actual delivery. Choose **关闭推送** to unsubscribe that browser.
 3. Tap a notification to open the task. Where supported, **接受** and **拒绝** open the corresponding confirmation in the authenticated task view. Check the current turn and choose **确认接受** or **确认拒绝**. Declining stops the task and preserves workspace changes. A link, dismissal, timeout or delivery failure never approves anything. The inbox at `/inbox` remains available without notifications.
 
-The hub sends one alert per task, turn and reason for pending review, failure or suspected stall. A Codex handoff reminder fires once when the task reaches the threshold. The inbox priority applies when reasons coincide. Archive changes, restored pending reviews, logs and metrics do not trigger repeated alerts. Only the task ID and a fixed message key enter the encrypted payload. Demo alerts are labeled. Test messages carry only the test key. Delivery is best effort with a five-minute push service TTL.
+**任务完成通知** defaults to on for new and existing subscriptions. Turn it off for this browser to keep only the alerts below. A completion shows the executor and up to 40 characters of the separate dispatch `title` on the lock screen. Use a non-sensitive title. For prompt-derived, legacy or filtered titles the hub shows a short task ID instead. Tap to open the task details.
+
+The hub sends at most one completion per task turn. Each subscription gets at most three completion attempts per rolling 60 seconds. The hub drops excess completions and resets the limit on restart. This limit and the switch leave pending reviews, failures, suspected stalls and handoff reminders unaffected.
+
+Blocking alerts use the inbox priority and fire once per task, turn and reason, with one Codex handoff reminder per task. Their encrypted payload contains only the task ID and message key. Demo alerts are labeled. Test messages carry only the test key. Delivery is best effort with a five-minute push service TTL.
 
 The hub uses Node crypto for VAPID and encrypted Web Push (RFC 8292, 8291 and 8188). It generates the P-256 key on first use and stores it with subscriptions in `RELAYDOCK_DATA_DIR/relaydock-push.json` (0600). Keep this file private and outside the web root and repository. Changing keys or origins requires subscribing again. Outbound HTTPS is limited to Apple, Google FCM, Mozilla and Windows push service hosts. Redirects are disabled and expired subscriptions (404 or 410) are removed.
 
 | Bearer-authenticated endpoint | Request and result |
 | --- | --- |
 | `GET /api/push/config` | Returns only the VAPID `publicKey` in base64url. |
-| `POST /api/push/subscribe` | Send the browser subscription with `endpoint` and `keys` (`p256dh`, `auth`). Replaces an existing subscription for the same endpoint. |
-| `POST /api/push/status`, `/api/push/unsubscribe`, `/api/push/test` | Send `endpoint` in the JSON body. Returns `subscribed`. A test targets that subscription alone. Never log subscription URLs or keys. |
+| `POST /api/push/subscribe` | Send `endpoint`, `keys` (`p256dh`, `auth`) and optional boolean `notifyCompleted`. Updating the same endpoint without the flag preserves its preference. |
+| `POST /api/push/status`, `/api/push/unsubscribe`, `/api/push/test` | Send `endpoint` in the JSON body. Returns `subscribed`. Status also returns `notifyCompleted` for a registered browser. A test targets that subscription alone. Never log subscription URLs or keys. |
 | `POST /api/tasks/:id/action` | Send `action` (`approve` or `reject`) and `reviewTurn` (the displayed turn index). Successful retries of the same decision are deduplicated for 24 hours on that turn. Stale turns and conflicting decisions return 409. Task logs record the decision. |
 
 ## Architecture

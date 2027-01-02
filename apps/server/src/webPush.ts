@@ -16,6 +16,8 @@ export function pushEndpoint(value: unknown): value is string {
 export function registration(value: unknown): PushRegistration | undefined {
   if (!value || typeof value !== 'object' || !('endpoint' in value) || !('keys' in value)) return
   const { endpoint, keys } = value
+  const notifyCompleted = 'notifyCompleted' in value ? value.notifyCompleted : undefined
+  if (notifyCompleted !== undefined && typeof notifyCompleted !== 'boolean') return
   if (!pushEndpoint(endpoint) || !keys || typeof keys !== 'object' || !('p256dh' in keys) || !('auth' in keys)) return
   const { p256dh, auth } = keys
   if (typeof p256dh !== 'string' || typeof auth !== 'string' ||
@@ -25,7 +27,7 @@ export function registration(value: unknown): PushRegistration | undefined {
     if (point[0] !== 4) return
     ECDH.convertKey(point, 'prime256v1')
   } catch { return }
-  return { endpoint, keys: { p256dh, auth } }
+  return { endpoint, keys: { p256dh, auth }, notifyCompleted }
 }
 
 export function vapidKey(saved?: string) {
@@ -69,13 +71,15 @@ function encrypt({ p256dh, auth }: PushRegistration['keys'], message: PushPayloa
 
 export async function sendPush(device: PushRegistration, message: PushPayload,
   vapid: ReturnType<typeof vapidKey>, subject: string) {
+  // Keep display text out of the unencrypted collapse topic.
+  const topic = message.kind === 'test' ? message : { taskId: message.taskId, kind: message.kind }
   const response = await fetch(device.endpoint, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
     headers: {
       Authorization: authorization(vapid, device.endpoint, subject),
       'Content-Type': 'application/octet-stream', 'Content-Encoding': 'aes128gcm',
       TTL: '300', Urgency: 'high',
-      Topic: createHash('sha256').update(JSON.stringify(message)).digest('base64url').slice(0, 32)
+      Topic: createHash('sha256').update(JSON.stringify(topic)).digest('base64url').slice(0, 32)
     },
     body: encrypt(device.keys, message)
   })

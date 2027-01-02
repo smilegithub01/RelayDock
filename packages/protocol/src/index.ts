@@ -97,6 +97,8 @@ export interface TaskCardState {
   id: string;
   parentTaskId: string | null
   title: string;
+  /** Only a separately supplied title may appear in a notification. Legacy cards omit this. */
+  explicitTitle?: true
   provider: AgentProvider;
   routedFrom?: AgentProvider
   executor: 'mock' | CliProvider;
@@ -370,12 +372,19 @@ export interface ActionInput {
 export interface PushDevice { endpoint: string }
 export interface PushRegistration extends PushDevice {
   keys: { p256dh: string; auth: string }
+  /** Omit to keep the existing preference. New and legacy subscriptions default to on. */
+  notifyCompleted?: boolean
 }
 export interface PushConfig { publicKey: string }
-export interface PushStatus { subscribed: boolean }
+export interface PushStatus { subscribed: boolean; notifyCompleted?: boolean }
+export const completionPushesPerMinute = 3
 
-// Only a routing ID and a closed set of generic message keys cross the push service.
-export type PushPayload = { taskId: string; kind: InboxKind | `demo:${InboxKind}` } | { kind: 'test' }
+// Only completion notifications include a short display title and executor.
+export const pushTitleLimit = 40
+export type PushPayload =
+  | { taskId: string; kind: InboxKind | `demo:${InboxKind}` }
+  | { taskId: string; kind: 'completed' | 'demo:completed'; title: string; executor: TaskCardState['executor'] }
+  | { kind: 'test' }
 
 export interface HubSettings {
   enabled: Partial<Record<AgentProvider, boolean>>
