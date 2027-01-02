@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Bell, Send } from 'lucide-react'
 import { Link } from 'react-router'
+import { completionPushesPerMinute } from '@relaydock/protocol'
 import { api, ApiError } from './feed'
 import { Panel } from './shared'
 
@@ -21,24 +22,30 @@ function matchesKey(device: Device) {
   return new Uint8Array(key).every((value, index) => value === device.publicKey[index])
 }
 
-async function statusOf(device: Device): Promise<Status> {
-  if (Notification.permission === 'denied') return 'denied'
-  if (!device.subscription || !matchesKey(device) || Notification.permission !== 'granted') return 'off'
-  return (await api.pushStatus(device.subscription.endpoint)).subscribed ? 'on' : 'off'
+async function statusOf(device: Device): Promise<{ status: Status; notifyCompleted?: boolean }> {
+  if (Notification.permission === 'denied') return { status: 'denied' }
+  if (!device.subscription || !matchesKey(device) || Notification.permission !== 'granted') return { status: 'off' }
+  const { subscribed, notifyCompleted } = await api.pushStatus(device.subscription.endpoint)
+  return { status: subscribed ? 'on' : 'off', notifyCompleted }
 }
 
-async function enable(device: Device) {
+async function register(subscription: PushSubscription, notifyCompleted: boolean) {
+  const { p256dh, auth } = subscription.toJSON().keys ?? {}
+  if (!p256dh || !auth) throw new Error('缺少订阅密钥')
+  await api.subscribe({ endpoint: subscription.endpoint, keys: { p256dh, auth }, notifyCompleted })
+}
+
+async function enable(device: Device, notifyCompleted: boolean) {
   // Ask from the button gesture, after the worker and application key are ready.
   if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') return
   if (device.subscription && !matchesKey(device)) await device.subscription.unsubscribe()
   const subscription = await device.manager.subscribe({ userVisibleOnly: true, applicationServerKey: device.publicKey })
-  const { p256dh, auth } = subscription.toJSON().keys ?? {}
-  if (!p256dh || !auth) throw new Error('缺少订阅密钥')
-  await api.subscribe({ endpoint: subscription.endpoint, keys: { p256dh, auth } })
+  await register(subscription, notifyCompleted)
 }
 
 export function PushSettings() {
   const [status, setStatus] = useState<Status>('loading')
+  const [notifyCompleted, setNotifyCompleted] = useState(true)
   const [device, setDevice] = useState<Device>()
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -62,7 +69,8 @@ export function PushSettings() {
       const state = await statusOf(next)
       if (!signal.aborted) {
         setDevice(next)
-        setStatus(state)
+        setStatus(state.status)
+        setNotifyCompleted(state.notifyCompleted ?? true)
       }
     }
     void load().catch(error => {
@@ -71,16 +79,18 @@ export function PushSettings() {
     return () => { controller.abort(); clearTimeout(timer) }
   }, [attempt])
 
-  async function change(action: 'enable' | 'disable' | 'test') {
+  async function change(action: 'enable' | 'disable' | 'test' | 'completion') {
     if (!device || busy) return
     setBusy(true)
     setMessage('')
     try {
-      if (action === 'enable') await enable(device)
+      if (action === 'enable') await enable(device, notifyCompleted)
       else if (device.subscription) {
         if (action === 'disable') {
           await api.unsubscribe(device.subscription.endpoint)
           await device.subscription.unsubscribe()
+        } else if (action === 'completion') {
+          await register(device.subscription, !notifyCompleted)
         } else {
           await api.testPush(device.subscription.endpoint)
           setMessage('推送服务已接收测试请求，请查看设备通知。')
@@ -92,7 +102,9 @@ export function PushSettings() {
       try {
         const next = { ...device, subscription: await device.manager.getSubscription() }
         setDevice(next)
-        setStatus(await statusOf(next))
+        const state = await statusOf(next)
+        setStatus(state.status)
+        if (state.status === 'on') setNotifyCompleted(state.notifyCompleted ?? true)
       } catch { setStatus('error') }
       setBusy(false)
     }
@@ -102,10 +114,20 @@ export function PushSettings() {
   return <Panel className="push-settings mb-4">
     <div className="row gap-2 flex-wrap">
       <Bell size={17} aria-hidden="true"/>
-      <h2 className="grow">手机审批推送</h2>
+      <h2 className="grow">手机任务推送</h2>
       <span className={active ? 'added' : 'muted'} role="status">{busy ? '处理中…' : labels[status]}</span>
     </div>
-    <p>仅提醒待审批、任务失败、疑似卡住和交接建议。通知不含对话或代码，未确认不会批准。</p>
+    <p>开启后会提醒待审批、任务失败、疑似卡住和交接建议。审批仍需确认。</p>
+    {(active || status === 'off') && <>
+      <label className="row gap-2 switch">任务完成通知
+        <input type="checkbox" role="switch" className="ml-auto" checked={notifyCompleted} disabled={busy}
+          aria-describedby="completion-note" onChange={event => {
+            if (active) void change('completion')
+            else setNotifyCompleted(event.target.checked)
+          }}/>
+      </label>
+      <p id="completion-note" className="muted">每分钟最多推送 {completionPushesPerMinute} 条完成通知。锁屏可能显示执行器和短标题，未单独命名时显示任务编号。</p>
+    </>}
     <div className="row gap-2 flex-wrap">
       {status === 'error'
         ? <button onClick={() => { setStatus('loading'); retry(attempt + 1) }}>重新检查</button>

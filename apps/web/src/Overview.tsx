@@ -92,7 +92,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         if (prompt === undefined) throw new Error('无法获取初始指令')
         await commands.dispatch({
           provider: task.provider, model: task.model, taskType: task.taskType, role: task.role,
-          prompt, title: isDispatchTitle(task.title) ? task.title : undefined
+          prompt, title: task.explicitTitle && isDispatchTitle(task.title) ? task.title : undefined
         })
         return '已重新派发'
       } else if (awaitingFollowUp(task)) {

@@ -168,7 +168,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     if (!pushEndpoint(endpoint)) invalid('Invalid push endpoint')
     return endpoint
   }
-  app.post('/api/push/status', async c => c.json({ subscribed: push().has(await deviceEndpoint(c)) }))
+  app.post('/api/push/status', async c => c.json(push().status(await deviceEndpoint(c))))
   app.post('/api/push/unsubscribe', async c => {
     push().remove(await deviceEndpoint(c))
     return c.json({ subscribed: false })
@@ -384,7 +384,8 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       const tree = worktree ? await planWorktree(directory!, taskId, childEnvironment(env), redact) : undefined
       await adapter.dispatch({
         provider: target, routedFrom: target === provider ? undefined : provider,
-        taskType, model: selected, title: title ?? deriveTitle(text, taskRole), prompt: applyRoleTemplate(text, taskRole),
+        taskType, model: selected, title: title ?? deriveTitle(text, taskRole), explicitTitle: title ? true : undefined,
+        prompt: applyRoleTemplate(text, taskRole),
         taskId, parentTaskId, cwd: directory, source, jobCardPath,
         role: taskRole ?? null, worktree: tree
       })

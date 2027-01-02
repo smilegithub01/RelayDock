@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
+import { cliProviders, pushTitleLimit } from '@relaydock/protocol'
 
 test('manifest declares the standalone RelayDock install shell', async () => {
   const manifest = JSON.parse(await readFile(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8')) as Record<string, unknown>
@@ -46,7 +47,7 @@ test('service worker keeps API and token responses out of caches, caches static 
   assert.ok(apiGuard >= 0 && apiGuard < responseCache)
 })
 
-test('worker shows generic notifications, restricts actions to reviews and routes clicks without making requests', async () => {
+test('worker displays short completion titles and executors, restricts actions to reviews and opens local task details', async () => {
   const { runInNewContext } = await import('node:vm')
   const source = await readFile(new URL('../public/sw.js', import.meta.url), 'utf8')
   interface Notice {
@@ -71,14 +72,19 @@ test('worker shows generic notifications, restricts actions to reviews and route
     listeners.get(name)!({ ...fields, waitUntil(result: Promise<void>) { pending = result } })
     return pending
   }
-  const push = (kind: string, id = 't_review-1') => dispatch('push', {
-    data: { json: () => ({ kind, taskId: id, body: 'private', url: 'https://example.org', token: 'private' }) }
+  const push = (kind: string, id = 't_review-1', fields = {}) => dispatch('push', {
+    data: { json: () => ({ kind, taskId: id, body: 'private', url: 'https://example.org', token: 'private', ...fields }) }
   })
   const click = (action = '') => dispatch('notificationclick', {
     action, notification: { data: notifications.at(-1)!.options.data, close() { closed++ } }
   })
   await push('unknown')
   await push('needs_review', '../other')
+  await push('completed', '../other', { title: 'Release', executor: 'codex' })
+  await push('completed', 't_bad', { title: 'Release', executor: 'unknown' })
+  await push('completed', 't_bad', { title: 'Release', executor: 'mock' })
+  await push('completed', 't_bad', { title: 'a\nb', executor: 'codex' })
+  await push('completed', 't_bad', { title: 'a'.repeat(pushTitleLimit + 1), executor: 'codex' })
   assert.equal(notifications.length, 0)
   await push('demo:needs_review')
   const notice = notifications[0]!
@@ -102,5 +108,17 @@ test('worker shows generic notifications, restricts actions to reviews and route
     assert.equal(notifications.at(-1)!.options.actions, undefined)
     await click('approve')
     assert.equal(opened.at(-1), kind === 'test' ? '/inbox' : '/tasks/t_review-1')
+  }
+  const title = '🚀'.repeat(pushTitleLimit)
+  for (const executor of [...cliProviders, 'mock']) {
+    const demo = executor === 'mock'
+    await push(demo ? 'demo:completed' : 'completed', 't_done', { executor, title })
+    const completion = notifications.at(-1)!
+    assert.equal(completion.title, demo ? 'RelayDock · 演示' : 'RelayDock')
+    assert.match(completion.options.body, new RegExp('任务已完成 · ' + executor + '.* · ' + title, 'i'))
+    assert.doesNotMatch(JSON.stringify(completion), /private|example.org|token/)
+    assert.equal(completion.options.actions, undefined)
+    await click('approve')
+    assert.equal(opened.at(-1), '/tasks/t_done')
   }
 })

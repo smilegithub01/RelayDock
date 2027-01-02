@@ -513,19 +513,23 @@ RelayDock 包含可安装的 PWA 外壳和位于 `/inbox` 的待处理收件箱�
 
 Web Push 按浏览器选择启用。使用可信的 HTTPS 源（开发时为 localhost），设置 `RELAYDOCK_TOKEN` 并登录。未认证的 `dev:demo` 模式无法订阅。在 iOS 或 iPadOS 16.4+ 上，请先在 Safari 中选择 **Share → Add to Home Screen**，再从该图标打开 RelayDock。
 
-1. 在 **设置 → 手机审批推送** 中，选择 **开启推送** 并允许通知。如果被阻止，请在浏览器或系统设置中允许此站点或已安装应用的通知并重新加载。
+1. 在 **设置 → 手机任务推送** 中，选择 **开启推送** 并允许通知。如果被阻止，请在浏览器或系统设置中允许此站点或已安装应用的通知并重新加载。
 2. 选择 **测试推送**。成功表示推送服务接受了请求。请在设备上检查实际送达。选择 **关闭推送** 可取消该浏览器订阅。
 3. 点击通知可打开任务。在支持的平台上，**接受** 和 **拒绝** 会在已认证的任务视图中打开对应确认。检查当前轮次并选择 **确认接受** 或 **确认拒绝**。拒绝会停止任务并保留工作区改动。链接、忽略、超时或投递失败绝不会批准任何任务。没有通知时 `/inbox` 收件箱仍可用。
 
-Hub 对每个任务、轮次和原因发送一次待审查、失败或疑似卡住提醒。Codex 交接提醒在任务达到阈值时触发一次。原因重叠时按收件箱优先级处理。归档改动、恢复待审查任务、日志和指标不会触发重复提醒。只有任务 ID 和固定消息键进入加密载荷。Demo 提醒会带有标记。测试消息只携带测试键。投递尽力而为，推送服务 TTL 为五分钟。
+新旧订阅默认开启 **任务完成通知**。可在当前浏览器单独关闭。完成通知会在锁屏显示执行器及派发时单独设置的 `title`（最多 40 个字符），请勿在标题中写入敏感信息。若标题来自指令、旧任务或被过滤，通知只显示执行器和简短任务编号。点击可进入任务详情。
+
+每个任务每轮最多提醒完成一次。Hub 对每个订阅在任意连续 60 秒内最多尝试发送 3 条完成通知，超出时直接跳过，重启后重新计数。此开关和上限均不影响待审批、失败、疑似卡住或交接提醒。
+
+阻塞提醒按收件箱优先级处理，每个任务、轮次和原因提醒一次，Codex 交接建议每个任务只提醒一次。这些提醒的加密载荷只包含任务 ID 和固定消息键。演示提醒会带有标记。测试消息只携带测试键。投递尽力而为，推送服务 TTL 为五分钟。
 
 Hub 使用 Node crypto 实现 VAPID 和加密 Web Push（RFC 8292、8291 和 8188）。它在首次使用时生成 P-256 密钥，并将其与订阅一起保存在 `RELAYDOCK_DATA_DIR/relaydock-push.json`（0600）。请保持该文件私有并放在 Web 根目录和仓库之外。更改密钥或源需要重新订阅。出站 HTTPS 仅限 Apple、Google FCM、Mozilla 和 Windows 推送服务主机。重定向已禁用，过期订阅（404 或 410）会被移除。
 
 | Bearer 认证端点 | 请求与结果 |
 | --- | --- |
 | `GET /api/push/config` | 仅返回 base64url 编码的 VAPID `publicKey`。 |
-| `POST /api/push/subscribe` | 发送浏览器订阅，包含 `endpoint` 和 `keys`（`p256dh`、`auth`）。替换同一端点的现有订阅。 |
-| `POST /api/push/status`、`/api/push/unsubscribe`、`/api/push/test` | 在 JSON 请求体中发送 `endpoint`。返回 `subscribed`。测试只针对该订阅。绝不记录订阅 URL 或密钥。 |
+| `POST /api/push/subscribe` | 发送 `endpoint`、`keys`（`p256dh`、`auth`）和可选布尔值 `notifyCompleted`。更新同一端点时省略该字段可保留原设置。 |
+| `POST /api/push/status`、`/api/push/unsubscribe`、`/api/push/test` | 在 JSON 请求体中发送 `endpoint`。返回 `subscribed`。查询已订阅浏览器的状态时还返回 `notifyCompleted`。测试只针对该订阅。绝不记录订阅 URL 或密钥。 |
 | `POST /api/tasks/:id/action` | 发送 `action`（`approve` 或 `reject`）和 `reviewTurn`（显示的轮次索引）。同一轮次相同决策的成功重试在 24 小时内去重。过期轮次或冲突决策返回 409。任务日志会记录该决策。 |
 
 <a name="architecture"></a>
