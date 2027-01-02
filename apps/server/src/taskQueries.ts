@@ -1,5 +1,5 @@
-import { attentionReason, cumulativeDiffs, isTerminalStatus, reportedTokens, statuses } from '@relaydock/protocol'
-import type { TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskReport, TaskWaitResult } from '@relaydock/protocol'
+import { attentionReason, cumulativeDiffs, isRunningTask, isTerminalStatus, reportedTokens, statuses } from '@relaydock/protocol'
+import type { TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskEvidence, TaskReport, TaskWaitResult } from '@relaydock/protocol'
 import type { EventStore } from './store.js'
 
 export function taskDigest(tasks: TaskCardState[]): TaskDigest {
@@ -66,19 +66,51 @@ export function taskBrief({ task, turns, blocks, diffs }: TaskDetail, cwd: strin
 }
 
 const finalReplyLimit = 2000
+const evidenceFileLimit = 50
 
-export function taskReport({ task, blocks, diffs }: TaskDetail, cwd: string | null): TaskReport {
+function taskEvidence(detail: TaskDetail): TaskEvidence {
+  const diffs = cumulativeDiffs(detail.diffs)
+  const totals = { files: diffs.length, additions: 0, deletions: 0 }
+  for (const diff of diffs) {
+    totals.additions += diff.additions
+    totals.deletions += diff.deletions
+  }
+  const tools = { total: detail.tools.length, ok: 0, error: 0, running: 0 }
+  const steps = { total: detail.steps.length, done: 0, failed: 0, active: 0, pending: 0 }
+  for (const tool of detail.tools) tools[tool.status]++
+  for (const step of detail.steps) steps[step.status]++
+  return {
+    files: diffs.slice(0, evidenceFileLimit).map(({ filePath, additions, deletions }) => ({ path: filePath, additions, deletions })),
+    filesTruncated: diffs.length > evidenceFileLimit, totals, tools, steps
+  }
+}
+
+export function taskReport(detail: TaskDetail, cwd: string | null): TaskReport {
+  const { task, blocks } = detail
   const { status, updatedAt, createdAt } = task
+  const metadata = taskSummary(task, cwd)
+  const evidence = taskEvidence(detail)
   const terminal = isTerminalStatus(status)
   const end = terminal ? Date.parse(updatedAt) : Date.now()
   const duration = createdAt ? end - Date.parse(createdAt) : NaN
   const reply = terminal && blocks?.findLast(block => block.kind === 'reply' && block.turnIndex === task.turn.index)
-  const result = excerpt(reply && reply.kind === 'reply' ? reply.text : '', finalReplyLimit)
+  const text = reply && reply.kind === 'reply' ? reply.text : ''
+  const result = excerpt(text, finalReplyLimit)
   return {
-    ...taskSummary(task, cwd), suspectedStuck: task.suspectedStuck, interrupted: task.interrupted,
+    ...metadata, suspectedStuck: task.suspectedStuck, interrupted: task.interrupted,
     createdAt: createdAt ?? null, updatedAt, durationMs: duration >= 0 ? duration : null,
-    changedFiles: cumulativeDiffs(diffs).length,
-    finalReply: result.text, finalReplyLimit, finalReplyTruncated: result.truncated
+    changedFiles: evidence.totals.files,
+    finalReply: result.text, finalReplyLimit, finalReplyTruncated: result.truncated,
+    evidence,
+    checks: [
+      { id: 'terminal', label: '已到终态', passed: terminal },
+      { id: 'reply_present', label: '有最终回复', passed: terminal ? /\S/.test(text) : null },
+      { id: 'usage_reported', label: '已上报用量', passed: metadata.usage ? true : null },
+      { id: 'no_tool_errors', label: '无工具错误', passed: evidence.tools.total ? evidence.tools.error === 0 : null },
+      { id: 'diff_captured', label: '已捕获净变更', passed: cwd ? evidence.totals.files > 0 : null },
+      { id: 'not_interrupted', label: '未被服务中断', passed: !task.interrupted },
+      { id: 'not_stuck', label: '未检测到卡住', passed: isRunningTask(task) ? !task.suspectedStuck : null }
+    ]
   }
 }
 

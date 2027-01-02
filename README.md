@@ -59,8 +59,8 @@ pnpm start
 <summary>Try a review in Demo mode</summary>
 
 1. Enter `@codex Add a cache option` in **Dispatch** and press **Enter**. The task opens in the conversation view.
-2. When **Needs review** appears, open the diff summary card to inspect the simulated change to `src/options.ts`.
-3. Under **Steer agent**, send `Check the cache setting.` with **Follow up**. Watch **Turn 2** in the same conversation, then choose **Approve** when the review returns.
+2. When **Needs review** appears, choose **查看变更** in the inbox or task detail to inspect the simulated change to `src/options.ts`. Task detail also shows **验收证据** with checks, net changes, tool calls and steps.
+3. Under **Steer agent**, send `Check the cache setting.` with **Follow up**. Watch **Turn 2** in the same conversation, then choose **接受** to approve in one click. To reject, choose **拒绝** and then **确认拒绝**. Rejection sets the task to `stopped` and leaves workspace changes in place.
 
 </details>
 
@@ -207,6 +207,23 @@ curl -fsS "$api/tasks/$id/report" | jq
 | `usage` | Cumulative CLI-reported `input_tokens` and/or `output_tokens`. Explicit zero counts are preserved. Unreported counters are omitted. With no counters or in Demo mode the value is `null`. |
 | `changedFiles` | Number of files in the stored net diff across turns. Reverted files are excluded. Zero also covers tasks without a captured diff. |
 | `finalReply` | First 2,000 Unicode code points of the current turn's last reply in a terminal state. Otherwise `null`. `finalReplyLimit` and `finalReplyTruncated` give the limit and whether text was omitted. |
+| `evidence.files` | First 50 net changes as `{path, additions, deletions}`. `evidence.filesTruncated` is true when more files exist. |
+| `evidence.totals` | `{files, additions, deletions}` across the entire net diff. `files` equals `changedFiles`. |
+| `evidence.tools` | Tool call counts across turns as `{total, ok, error, running}`. |
+| `evidence.steps` | Step counts across turns as `{total, done, failed, active, pending}`. |
+| `checks` | Array of `{id, label, passed}`. Only `true` means a check passed. `false` means it failed and `null` means unknown or inapplicable. |
+
+RelayDock derives evidence and checks from the stored task snapshot without running tools or calling a model. These checks describe recorded activity. They cannot establish that the work meets the original request.
+
+| Check ID | When it passes | When it returns `null` |
+| --- | --- | --- |
+| `terminal` | Task reached any of the four states that end a wait, including `needs_review`. | Never |
+| `reply_present` | Current turn has a nonblank final reply. | Nonterminal task |
+| `usage_reported` | At least one CLI token counter was reported, including an explicit zero. | Demo or missing counters |
+| `no_tool_errors` | No recorded tool call has status `error`. | No tool calls |
+| `diff_captured` | The net diff contains at least one file. | No recorded `cwd` |
+| `not_interrupted` | No server interruption is recorded. | Never |
+| `not_stuck` | The activity monitor has no stall warning. | Paused or outside `running`, `streaming` and `building` |
 
 ### Handoff brief
 
@@ -226,7 +243,7 @@ Use `GET /api/tasks/:id/brief` before changing executors or continuing a long co
 
 An unpaused `running`, `streaming` or `building` task gets `suspectedStuck: true` after **more than 12 minutes** without an adapter event for that task. Set `stuckThresholdMs` in the config file or `RELAYDOCK_STUCK_THRESHOLD_MS` in the environment to change the threshold. A state, step, log, reply, tool or diff event clears the warning. Host metrics, archiving and the warning itself leave the clock alone. The flag appears in the overview, detail, report, digest entry and live feed. It leaves the primary status, CLI process and execution timeout unchanged.
 
-Cards, details and reports show `observedTurns`, the number of turns RelayDock has started for this task. A batch of queued instructions counts once when it starts. Pausing and resuming the same turn, cancelled drafts and imported CLI history add nothing. The Codex count turns amber at 65 as a reminder to check context. The CLI's internal turn count and limit are unknown.
+Cards, details and reports show `observedTurns`, the number of turns RelayDock has started for this task. A batch of queued instructions counts once when it starts. Pausing and resuming the same turn, cancelled drafts and imported CLI history add nothing. The Codex count turns amber at 65 as a reminder to check context. For nonterminal Codex tasks at or above this threshold, choose **查看交接 brief** in task detail to preview the first prompt, latest reply and estimated context size. This preview never starts a new turn. The CLI's internal turn count and limit are unknown.
 
 ### Local history
 

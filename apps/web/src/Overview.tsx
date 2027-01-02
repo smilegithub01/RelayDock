@@ -9,6 +9,7 @@ import { useDispatchModel } from './useDispatchModel'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
 import { HistoryList } from './History'
 import { Outgoing } from './Conversation'
+import { ApprovalCard } from './ApprovalCard'
 import { Bot } from './Bot'
 import { botKey, canControl, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
 
@@ -60,15 +61,35 @@ function relativeTime(date: string, now: string) {
 
 function Card({ task, resources }: { task: TaskCardState; resources: ResourceSnapshot }) {
   const { metrics, status } = task
+  const navigate = useNavigate()
   const { run, busy, message } = useCommand()
   const [commands] = useState(taskCommands)
-  const review = status === 'needs_review'
+  const controllable = canControl(task, resources)
+  const review = status === 'needs_review' && controllable
   const retry = status === 'failed'
   const closed = status === 'completed' || status === 'stopped'
   const unavailable = (closed || retry) && !resources.enabled[task.provider]
   const path = '/tasks/' + task.id
   const usage = reportedTokens(metrics)
   const summary = message || (retry && task.sessionIssue ? '原会话不可用，请进入详情恢复' : task.recentLogs.at(-1))
+  const stats = <>
+    <span title={usage?.toLocaleString()}>{usage === undefined ? '—' : compact.format(usage)} tok</span>
+    <span>{elapsed(task, resources.ts)}</span>
+    <span className="truncate grow" title={task.cwdLabel}>{task.cwdLabel || '—'}</span>
+  </>
+  function control() {
+    void run(async () => {
+      if (retry) {
+        await commands.steer(task.id, { instruction: task.turn.prompt })
+      } else if (closed) {
+        await commands.dispatch({ provider: task.provider, model: task.model, prompt: task.title, taskType: task.taskType })
+        return 'Dispatched again'
+      } else if (awaitingFollowUp(task)) {
+        await commands.steer(task.id, { cancel: task.pending.map(item => item.id) })
+      } else await api.act(task.id, { action: 'stop' })
+      return ''
+    })
+  }
   return <motion.article layoutId={task.id} data-bot={botKey(task)} className="panel task-card">
     <Link to={path} className="card-link" aria-label={task.title}>
       <div className="row provider">
@@ -83,32 +104,22 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         <ObservedTurns task={task}/>
       </div>
       <h3 className="line-clamp-1" title={task.title}>{task.title}</h3>
-      <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>
+      {review ? <div className="row card-footer">{stats}</div> :
+        <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>}
       <Bot state={botKey(task)}/>
     </Link>
-    <div className="row card-footer">
-      <span title={usage?.toLocaleString()}>{usage === undefined ? '—' : compact.format(usage)} tok</span>
-      <span>{elapsed(task, resources.ts)}</span>
-      <span className="truncate grow" title={task.cwdLabel}>{task.cwdLabel || '—'}</span>
-      {canControl(task, resources) ? <button disabled={busy || unavailable || (retry && !!task.sessionIssue)}
-        title={retry && task.sessionIssue ? '无法继续原会话，请进入详情恢复' : undefined}
-        className={review || retry || closed ? 'accept' : 'stop'} onClick={() => void run(async () => {
-        if (retry) {
-          await commands.steer(task.id, { instruction: task.turn.prompt })
-          return ''
-        }
-        if (closed) {
-          await commands.dispatch({ provider: task.provider, model: task.model, prompt: task.title, taskType: task.taskType })
-          return 'Dispatched again'
-        }
-        if (awaitingFollowUp(task)) await commands.steer(task.id, { cancel: task.pending.map(item => item.id) })
-        else await api.act(task.id, { action: review ? 'approve' : 'stop' })
-        return ''
-      })}>{retry ? '重试' : closed ? 'Rerun' : review ? 'Accept' : status === 'queued' ? 'Cancel' : 'Stop'}</button> : <small>Read only</small>}
-      <Link className="button" to={path + (closed ? '?tab=logs' : '')} aria-label={closed ? 'View logs' : 'View task'}>
-        <ArrowUpRight size={15}/>
-      </Link>
-    </div>
+    {review ? <ApprovalCard key={task.turn.index} task={task} inspect={() => void navigate(path + '?tab=diff')}/> :
+      <div className="row card-footer">
+        {stats}
+        {controllable ? <button disabled={busy || unavailable || (retry && !!task.sessionIssue)}
+          title={retry && task.sessionIssue ? '无法继续原会话，请进入详情恢复' : undefined}
+          className={retry || closed ? 'accept' : 'stop'} onClick={control}>
+          {retry ? '重试' : closed ? 'Rerun' : status === 'queued' ? 'Cancel' : 'Stop'}
+        </button> : <small>Read only</small>}
+        <Link className="button" to={path + (closed ? '?tab=logs' : '')} aria-label={closed ? 'View logs' : 'View task'}>
+          <ArrowUpRight size={15}/>
+        </Link>
+      </div>}
   </motion.article>
 }
 

@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import type { TaskCommandResult, TaskDigest } from '@relaydock/protocol'
+import type { TaskCommandResult, TaskDigest, TaskReport } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
 async function fixture(t: TestContext) {
@@ -119,8 +119,9 @@ test('active work is durably interrupted once, while operator stops remain disti
   assert.equal(tools[0]?.status, 'error')
   f.restart()
   assert.deepEqual(detail().task.interrupted, task.interrupted)
-  const report = await f.hub.app.request('/api/tasks/' + id + '/report')
-  assert.deepEqual((await report.json()).interrupted, task.interrupted)
+  const report: TaskReport = await (await f.hub.app.request('/api/tasks/' + id + '/report')).json()
+  assert.deepEqual(report.interrupted, task.interrupted)
+  assert.equal(report.checks.find(check => check.id === 'not_interrupted')?.passed, false)
   await f.post(id + '/steer', { instruction: 'resume' })
   f.hub.tick()
   assert.equal(detail().task.status, 'running')
@@ -146,11 +147,15 @@ test('digest counts visible tasks once and returns compact Unicode-safe attentio
   })).json()
   f.hub.tick()
   f.restart()
+  const failed = f.hub.store.tasks().find(task => task.status === 'completed')!
+  f.hub.store.append({ type: 'task.state', ts: failed.updatedAt,
+    payload: { ...failed, status: 'failed', turn: { ...failed.turn, status: 'failed' } } })
   const { counts, attention } = await digest()
   assert.equal(counts.failed, 1)
-  assert.equal(counts.stopped, 1)
+  assert.equal(counts.stopped, 2)
   assert.equal(attention.length, 2)
-  assert.equal(attention.find(item => item.id === review.id)?.reason, 'failed')
+  assert.equal(attention.find(item => item.id === failed.id)?.reason, 'failed')
+  assert.ok(!attention.some(item => item.id === review.id))
   assert.deepEqual(attention.find(item => item.id === id), {
     id, status: 'stopped', provider: 'opencode', source: 'fixture', title: '📋'.repeat(79) + '…',
     updatedAt: f.hub.store.detail(id)!.task.updatedAt, reason: 'interrupted'
@@ -186,6 +191,11 @@ test('only task activity clears silence warnings, with edge-triggered SSE and co
   const warnings = digest.attention.filter(item => item.reason === 'suspected_stuck')
   assert.deepEqual(warnings.map(item => item.status).sort(), ['building', 'running', 'streaming'])
   assert.ok(warnings.every(item => item.suspectedStuck))
+  const notStuck = async () => {
+    const report: TaskReport = await get('tasks/' + id + '/report')
+    return report.checks.find(check => check.id === 'not_stuck')?.passed
+  }
+  assert.equal(await notStuck(), false)
   assert.equal(digest.counts.running, 1)
   for (const card of [
     (await get('overview')).tasks.find((task: { id: string }) => task.id === id),
@@ -198,6 +208,7 @@ test('only task activity clears silence warnings, with edge-triggered SSE and co
   assert.deepEqual(events, [true])
   store.append({ type: 'task.log', ts, taskId: id, turnIndex: 1, line: 'progress', stream: 'stdout' })
   assert.equal(state().suspectedStuck, false)
+  assert.equal(await notStuck(), true)
   assert.deepEqual(events, [true, false])
   t.mock.timers.tick(500)
   store.checkActivity()
@@ -206,6 +217,7 @@ test('only task activity clears silence warnings, with edge-triggered SSE and co
   store.checkActivity()
   assert.equal(state().suspectedStuck, true)
   store.append({ type: 'task.state', ts, payload: { ...state(), paused: true } })
+  assert.equal(await notStuck(), null)
   t.mock.timers.tick(1000)
   store.checkActivity()
   assert.equal(state().suspectedStuck, false)
