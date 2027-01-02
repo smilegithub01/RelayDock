@@ -25,7 +25,7 @@
 .quota-card-foot span:last-child { color: var(--muted); text-align: right; }
 .quota-health { color: var(--quiet); font-size: 10px; line-height: 1.35; }
 .quota-executors-empty { color: var(--muted); text-align: center; padding: 30px 18px; }
-.quota-filters { position: sticky; top: 8px; z-index: 2; display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; background: color-mix(in srgb, var(--card) 94%, transparent); backdrop-filter: blur(12px); }
+.quota-filters { position: sticky; top: calc(8px + var(--safe-top)); z-index: 2; display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; background: color-mix(in srgb, var(--card) 94%, transparent); backdrop-filter: blur(12px); }
 .quota-filter-group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .quota-filter-label { margin-right: 4px; color: var(--quiet); font-size: 11px; }
 .quota-filters button, .quota-toggle button, .quota-tabs button { padding: 5px 9px; border-color: transparent; background: transparent; color: var(--muted); font-size: 12px; }
@@ -101,7 +101,7 @@
   .quota-header { display: block; }
   .quota-header h1 { font-size: 22px; }
   .quota-updated { margin-top: 8px; }
-  .quota-filters { display: grid; gap: 7px; top: 4px; }
+  .quota-filters { display: grid; gap: 7px; top: calc(4px + var(--safe-top)); }
   .quota-filter-group { display: grid; grid-template-columns: 50px repeat(4, minmax(0, 1fr)); }
   .quota-filter-group:last-child { grid-template-columns: 50px repeat(3, minmax(0, 1fr)); }
   .quota-filter-label { margin: 0; align-self: center; }

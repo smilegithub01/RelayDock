@@ -87,7 +87,7 @@
 .restore-row a { overflow-wrap: anywhere; }
 .restore-row a:hover { color: var(--accent); }
 .toasts {
-  position: fixed; bottom: 100px; inset-inline: 0; z-index: 7;
+  position: fixed; bottom: calc(100px + var(--safe-bottom)); inset-inline: var(--safe-left) var(--safe-right); z-index: 7;
   display: grid; justify-items: center; gap: 6px; pointer-events: none;
 }
 .toasts .panel { padding: 8px 12px; max-width: 90vw; pointer-events: auto; box-shadow: 0 4px 15px #0006; border-color: #494452; }
@@ -157,9 +157,10 @@
   .filters > div > svg { display: none; }
   .filters .select { flex: 1; min-width: 0; }
   .filters select { padding-left: 8px; font-size: 12px; }
-  .shell main:has(.dashboard) { padding-bottom: calc(182px + env(safe-area-inset-bottom)); }
+  .shell main:has(.dashboard) { padding-bottom: 182px; }
   .dashboard ~ .dispatch-wrap {
-    position: fixed; inset-inline: 10px; bottom: calc(8px + env(safe-area-inset-bottom));
+    position: fixed; bottom: calc(8px + var(--safe-bottom));
+    inset-inline: calc(10px + var(--safe-left)) calc(10px + var(--safe-right));
   }
   .dispatch { gap: 5px; }
   .dispatch-options { display: grid; grid-template-columns: 49% minmax(0,1fr) auto; gap: 6px; }
@@ -169,5 +170,5 @@
   .dispatch select { padding-inline: 8px 23px; height: 42px; }
   .dispatch button { width: auto; padding: 7px 12px; min-height: 44px; }
   .dispatch kbd, .dispatch button svg { display: none; }
-  .toasts { bottom: calc(176px + env(safe-area-inset-bottom)); }
+  .toasts { bottom: calc(176px + var(--safe-bottom)); }
 }
