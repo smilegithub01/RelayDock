@@ -63,7 +63,9 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
 }) {
   const { run, busy, message } = useCommand()
   const [show, toggle] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const { metrics } = task
+  const model = modelLabel(task)
   const actions = !readOnly && task.status !== 'needs_review' && <div className="actions">
       {availableActions(task).map(action =>
         <button key={action} disabled={busy} className={action === 'stop' ? 'stop' : ''} onClick={() => void run(async () => {
@@ -73,22 +75,30 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
       {message && <span role="status" className="feedback">{message}</span>}
     </div>
   return <motion.header layoutId={task.id} data-bot={botKey(task)} className="detail-heading">
-    <Link to="/" aria-label="Overview"><ArrowLeft size={17}/></Link>
-    <span className="row gap-2" title={providerNames[task.provider]}><ProviderIcon provider={task.provider}/><span className="provider-name">{providerNames[task.provider]}</span></span>
+    <div className="detail-bar">
+      <Link to="/" aria-label="Overview" className="detail-back"><ArrowLeft size={17}/></Link>
+      <span className="detail-executor row gap-2" title={providerNames[task.provider]}><ProviderIcon provider={task.provider}/><span className="provider-name">{providerNames[task.provider]}</span></span>
+      <Status task={task}/>
+      <div className="detail-bar-actions">
+        {handoffAvailable && <button type="button" className="primary handoff-heading" onClick={onHandoff}>交接续跑</button>}
+        <button aria-label="任务信息" aria-expanded={show} onClick={() => toggle(!show)}><Activity size={16}/></button>
+        <button className="drawer-toggle" aria-label="查看产物" onClick={open}><PanelRight size={16}/></button>
+        {actions}
+      </div>
+    </div>
     <div className="task-heading">
-      <h1 title={task.title}>{task.title}</h1>
+      <h1 className={'detail-title' + (expanded ? ' expanded' : '')}>
+        <button type="button" className="title-toggle" aria-expanded={expanded} title={task.title}
+          onClick={() => setExpanded(!expanded)}>{task.title}</button>
+      </h1>
       <div className="task-meta">
         {task.executor === 'mock' && <small className="demo">Demo · 演示数据</small>}
-        <small className="task-model">模型 · {modelLabel(task)}</small>
-        <small className="task-source">来源 · {task.source}</small>
+        <small className="task-model" title={model}>模型 · {model}</small>
+        <small className="task-source" title={task.source}>来源 · {task.source}</small>
         <ObservedTurns task={task}/>
         {task.role && <small className="task-role">角色 · {task.role}</small>}
       </div>
     </div>
-    <Status task={task}/>
-    {handoffAvailable && <button type="button" className="primary handoff-heading" onClick={onHandoff}>交接续跑</button>}
-    <button aria-label="任务信息" aria-expanded={show} onClick={() => toggle(!show)}><Activity size={16}/></button>
-    <button className="drawer-toggle" aria-label="查看产物" onClick={open}><PanelRight size={16}/></button>
     {show && <button className="dismiss" aria-label="关闭任务信息" onClick={() => toggle(false)}/>}
     <aside className="panel info-panel" hidden={!show}>
       <h2>{task.title}</h2>
@@ -111,7 +121,6 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
       </>}
       {actions}
     </aside>
-    {actions}
   </motion.header>
 }
 
