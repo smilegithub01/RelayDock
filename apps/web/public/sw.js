@@ -1,6 +1,6 @@
 /* global self, caches, URL, fetch, Response */
 
-const CACHE_VERSION = 'v1'
+const CACHE_VERSION = 'v2'
 const STATIC_CACHE = `relaydock-static-${CACHE_VERSION}`
 const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/relaydock-icon.svg', '/relaydock-icon-192.png', '/relaydock-icon-512.png']
 
@@ -39,6 +39,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (!sameOrigin(url) || isApi(url) || url.searchParams.has('token')) return
+  if (request.headers.has('Authorization')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(
@@ -64,4 +65,47 @@ self.addEventListener('fetch', event => {
       }))
     )
   }
+})
+
+// Fixed copy only. Never render strings, URLs or action labels supplied by a sender.
+const messages = {
+  needs_review: '有任务等待审批',
+  failed: '有任务执行失败',
+  suspected_stuck: '有任务可能卡住了',
+  handoff: '有任务建议交接',
+  test: '这是一条测试推送',
+}
+
+function taskId(value) {
+  return typeof value === 'string' && /^t_[\w-]+$/.test(value) ? value : undefined
+}
+
+self.addEventListener('push', event => {
+  let payload
+  try { payload = event.data?.json() } catch { return }
+  if (typeof payload?.kind !== 'string') return
+  const demo = payload.kind.startsWith('demo:')
+  const kind = demo ? payload.kind.slice(5) : payload.kind
+  const id = kind === 'test' ? undefined : taskId(payload.taskId)
+  if (!Object.hasOwn(messages, kind) || (!id && kind !== 'test')) return
+  const title = demo ? 'RelayDock · Demo' : 'RelayDock'
+  const options = {
+    icon: '/relaydock-icon-192.png', body: messages[kind],
+    tag: `relaydock-${kind}-${id ?? 'test'}`, data: { taskId: id, kind }
+  }
+  const show = () => self.registration.showNotification(title, options)
+  if (kind === 'needs_review' && self.Notification?.maxActions !== 0) {
+    const actions = [{ action: 'approve', title: 'Approve' }, { action: 'deny', title: 'Deny' }]
+    event.waitUntil(self.registration.showNotification(title, { ...options, actions }).catch(show))
+  } else event.waitUntil(show())
+})
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close()
+  const data = event.notification.data
+  const id = taskId(data?.taskId)
+  const path = id ? '/tasks/' + id : '/inbox'
+  const choice = id && data.kind === 'needs_review' && ['approve', 'deny'].includes(event.action)
+  // Only the authenticated foreground page can submit a decision for the displayed turn.
+  event.waitUntil(self.clients.openWindow(path + (choice ? '?review=' + event.action : '')))
 })

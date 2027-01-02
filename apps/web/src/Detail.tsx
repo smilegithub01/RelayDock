@@ -137,6 +137,7 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
   archive?: HistoryDetail; connection?: Connection
 }) {
   const [params] = useSearchParams()
+  const review = params.get('review')
   const [tab, select] = useState<Tab>(params.get('tab') === 'logs' ? '原始日志' : 'Diff')
   const [drawer, open] = useState(tab === '原始日志' || params.get('tab') === 'diff')
   const [turn, filter] = useState<number>()
@@ -175,7 +176,8 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
           {!archive && terminal && <EvidencePanel key={task.status + task.turn.index} id={task.id} worktree={task.worktree}/>}
           {task.worktree && <WorktreePanel key={task.turn.index} task={task} readOnly={readOnly}/>}
           {!archive && !readOnly && task.status === 'needs_review' &&
-            <ApprovalCard key={task.turn.index} task={task} inspect={() => inspect()}/>}
+            <ApprovalCard key={task.turn.index} task={task} inspect={() => inspect()}
+              intent={review === 'approve' ? 'approve' : review === 'deny' ? 'reject' : undefined}/>}
         </Conversation>
         {readOnly ? <p className="muted read-only">CLI disabled · Read only</p> :
           <Steer ref={composer} detail={detail} archive={archive} deliver={deliver}/>}

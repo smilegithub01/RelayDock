@@ -3,6 +3,7 @@ import { providers } from '@relaydock/protocol'
 import type { HubSettings, ResourceSnapshot, TaskCardState } from '@relaydock/protocol'
 import { Link } from 'react-router'
 import { HistoryList } from './History'
+import { PushSettings } from './PushSettings'
 import { Restore, VisibilityControls } from './Visibility'
 import { api } from './feed'
 import { Panel, ProviderIcon, providerNames, useCommand } from './shared'
@@ -14,6 +15,7 @@ export function Settings({ resources }: { resources: ResourceSnapshot }) {
   const config = draft ?? { enabled: resources.enabled, maxSlots: resources.global.maxSlots }
   const { run, message, busy } = useCommand()
   return <>
+    <PushSettings/>
     <form className="settings" onSubmit={event => {
       event.preventDefault()
       void run(async () => {

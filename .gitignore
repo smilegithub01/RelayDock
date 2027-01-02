@@ -13,3 +13,7 @@ CODEX-REPORT.md
 
 # Local executor and directory settings
 /relaydock.config.json
+
+# Private VAPID key and browser subscriptions in a custom data directory
+relaydock-push.json
+relaydock-push.json.*.tmp

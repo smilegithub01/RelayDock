@@ -1,22 +1,11 @@
-import { handoffSuggested } from '@relaydock/protocol'
+import { inboxKind, type InboxKind } from '@relaydock/protocol'
 import type { TaskCardState } from '@relaydock/protocol'
 
-export type InboxKind = 'needs_review' | 'failed' | 'suspected_stuck' | 'handoff'
+export { inboxKind, type InboxKind }
 
 export interface InboxItem {
   task: TaskCardState
   kind: InboxKind
-}
-
-/**
- * A task gets one row. The order keeps an approval request actionable when a
- * task also carries a stale failure, stall, or handoff signal.
- */
-export function inboxKind(task: TaskCardState): InboxKind | undefined {
-  if (task.status === 'needs_review') return 'needs_review'
-  if (task.status === 'failed') return 'failed'
-  if (task.suspectedStuck) return 'suspected_stuck'
-  if (handoffSuggested(task)) return 'handoff'
 }
 
 export function inboxItems(tasks: TaskCardState[]): InboxItem[] {

@@ -433,7 +433,11 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     await this.terminate(job, 'stopped', 'Stopped by operator')
     this.refresh()
   }
-  async approve(id: string) { this.finish(this.jobs.get(id)!, 'completed') }
+  async approve(id: string) {
+    const job = this.jobs.get(id)!
+    this.log(job, 'Approved by operator')
+    this.finish(job, 'completed')
+  }
   async reject(id: string) { this.finish(this.jobs.get(id)!, 'stopped', 'Review rejected') }
 
   async pause(id: string) {

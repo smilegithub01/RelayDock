@@ -171,9 +171,10 @@ The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `
 | `RELAYDOCK_ANTIGRAVITY` | Off | Set to `1` to run [`agy`](apps/server/src/AntigravityAdapter.ts). |
 | `RELAYDOCK_OPENCODE` | Off | Set to `1` to run [`opencode run`](apps/server/src/OpenCodeAdapter.ts). |
 | `RELAYDOCK_TOKEN` | Unset | Require a shared access token for all API requests and enable local history. |
+| `RELAYDOCK_VAPID_SUBJECT` | Project URL | Public `mailto:` or HTTPS contact URI sent to push services. Set this to the operator’s contact URI. |
 | `RELAYDOCK_PORT` | `8787` | API port on loopback. Also serves the dashboard with `--serve-web`. Only `--container` listens on all container interfaces. |
 | `RELAYDOCK_WEB_PORT` | `4173` | Vite preview port for `pnpm start`. |
-| `RELAYDOCK_DATA_DIR` | `~/.local/share/relaydock` | Task snapshots and flags. Use a separate directory per instance to isolate stored history. |
+| `RELAYDOCK_DATA_DIR` | `~/.local/share/relaydock` | Task snapshots, flags and private push data. Use a separate directory per instance. |
 | `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | Parent dir for isolated CLI workspaces. |
 | `RELAYDOCK_<CLI>_MAX` | `2` | Concurrent tasks per executor (`<CLI>` = `CLAUDE`/`CODEX`/`ANTIGRAVITY`/`OPENCODE`). |
 | `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | Per-turn timeout ms. |
@@ -453,6 +454,25 @@ Local history requires `RELAYDOCK_TOKEN`. By default, RelayDock reads supported 
 ### PWA and temporary tunnel domains
 
 RelayDock includes an installable PWA shell and a needs-you inbox at `/inbox`. The service worker caches only same-origin static shell assets. Overview, inbox, SSE, and every `/api/*` request stay network-backed so task data remains fresh. A temporary tunnel hostname is a different browser origin, so an installed PWA and its cache do not carry over when that hostname changes. Reinstall from the new HTTPS hostname when a tunnel rotates.
+
+### Mobile approval notifications
+
+Web Push is opt-in per browser. Use a trusted HTTPS origin (or localhost for development), set `RELAYDOCK_TOKEN` and sign in. The unauthenticated `dev:demo` mode cannot subscribe. On iOS or iPadOS 16.4 or later, first choose **Share → Add to Home Screen** in Safari and open RelayDock from that icon.
+
+1. In **Settings → 手机审批推送**, choose **开启推送** and allow notifications. If blocked, allow notifications for this site or installed app in browser or system settings and reload.
+2. Choose **测试推送**. Success means the push service accepted the request. Check the device for actual delivery. Choose **关闭推送** to unsubscribe that browser.
+3. Tap a notification to open the task. Where supported, **Approve** and **Deny** open the corresponding confirmation in the authenticated task view. Check the current turn and choose **确认接受** or **确认拒绝**. Declining stops the task and preserves workspace changes. A link, dismissal, timeout or delivery failure never approves anything. The inbox at `/inbox` remains available without notifications.
+
+The hub sends one alert per task, turn and reason for pending review, failure or suspected stall. A Codex handoff reminder fires once when the task reaches the threshold. The inbox priority applies when reasons coincide. Archive changes, restored pending reviews, logs and metrics do not trigger repeated alerts. Only the task ID and a fixed message key enter the encrypted payload. Demo alerts are labeled. Test messages carry only the test key. Delivery is best effort with a five-minute push service TTL.
+
+The hub uses Node crypto for VAPID and encrypted Web Push (RFC 8292, 8291 and 8188). It generates the P-256 key on first use and stores it with subscriptions in `RELAYDOCK_DATA_DIR/relaydock-push.json` (0600). Keep this file private and outside the web root and repository. Changing keys or origins requires subscribing again. Outbound HTTPS is limited to Apple, Google FCM, Mozilla and Windows push service hosts. Redirects are disabled and expired subscriptions (404 or 410) are removed.
+
+| Bearer-authenticated endpoint | Request and result |
+| --- | --- |
+| `GET /api/push/config` | Returns only the VAPID `publicKey` in base64url. |
+| `POST /api/push/subscribe` | Send the browser subscription with `endpoint` and `keys` (`p256dh`, `auth`). Replaces an existing subscription for the same endpoint. |
+| `POST /api/push/status`, `/api/push/unsubscribe`, `/api/push/test` | Send `endpoint` in the JSON body. Returns `subscribed`. A test targets that subscription alone. Never log subscription URLs or keys. |
+| `POST /api/tasks/:id/action` | Send `action` (`approve` or `reject`) and `reviewTurn` (the displayed turn index). Successful retries of the same decision are deduplicated for 24 hours on that turn. Stale turns and conflicting decisions return 409. Task logs record the decision. |
 
 ## Architecture
 

@@ -208,3 +208,10 @@ button.dismiss, button.dismiss:enabled:hover { position: fixed; inset: 0; width:
   .archive { padding: 12px; }
   .dispatch-wrap { bottom: calc(6px + var(--safe-bottom)); }
 }
+
+.push-settings { display: grid; gap: 12px; }
+.push-settings h2 + span, .push-settings p { font-size: 13px; }
+.push-settings h2 + span { padding: 3px 9px; border-radius: 12px; background: var(--canvas); }
+.push-settings button { min-height: 44px; }
+.push-settings a { margin-left: auto; color: var(--accent); font-size: 13px; }
+.push-settings [role="alert"] { color: var(--amber); }
