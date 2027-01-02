@@ -11,6 +11,7 @@ import { HistoryList } from './History'
 import { Outgoing } from './Conversation'
 import { ApprovalCard } from './ApprovalCard'
 import { Bot } from './Bot'
+import { InstallPrompt } from './InstallPrompt'
 import { botKey, canControl, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
 
 function Resources({ overview }: { overview: Snapshot }) {
@@ -292,6 +293,7 @@ export function Overview({ overview }: { overview: Snapshot }) {
     </section>
   }
   return <VisibilityControls>
+    <InstallPrompt/>
     <div className="dashboard">
       <Resources overview={overview}/>
       <div className="overview-body">
