@@ -52,10 +52,10 @@ test('demo dispatch validates cwd without exposing it or starting a CLI', async 
 
 test('demo dispatch metadata is projected consistently to the response, SSE, overview and detail', async () => {
   const { request, store, tick } = setup()
-  const metadata = { model: 'vendor/brand-new@latest', source: 'xiaolian', jobCardPath: '/remote/任务 1.md',
+  const metadata = { title: 'Run checks', model: 'vendor/brand-new@latest', source: 'xiaolian', jobCardPath: '/remote/任务 1.md',
     parentTaskId: store.tasks()[0]!.id }
-  function check({ model, source, jobCardPath, parentTaskId }: TaskCardState) {
-    assert.deepEqual({ model, source, jobCardPath, parentTaskId }, metadata)
+  function check({ title, model, source, jobCardPath, parentTaskId }: TaskCardState) {
+    assert.deepEqual({ title, model, source, jobCardPath, parentTaskId }, metadata)
   }
   const start = store.cursor
   const response = await request('tasks/dispatch', { provider: 'mock', prompt: 'Test', taskType: 'general', ...metadata })
@@ -277,7 +277,7 @@ test('brief projects mock metadata, caps Unicode excerpts and net paths, and est
   assert.match(brief.contextEstimate.basis, /ASCII/)
   assert.deepEqual(brief, {
     ...metadata, id, parentTaskId: null, routedFrom: null, cwd: null, observedTurns: 1, status: 'running', usage: null,
-    role: null, handoffSuggested: false,
+    title: '题'.repeat(79) + '…', role: null, handoffSuggested: false,
     firstPromptExcerpt: prompt, firstPromptExcerptTruncated: true,
     lastReplyExcerpt: reply, lastReplyExcerptTruncated: true,
     changedFilePaths: paths.slice(0, 20), changedFilePathsTruncated: true,
@@ -503,11 +503,12 @@ test('token gate covers reads, writes and SSE before body validation; query is S
   }
 })
 
-test('credentials pasted in prompts or steer cannot enter cards or the event stream', async () => {
+test('credentials pasted in titles, prompts or steer cannot enter cards or the event stream', async () => {
   const token = randomUUID()
   const { app, store } = createApp(undefined, { RELAYDOCK_TOKEN: token })
   const start = store.cursor
   for (const [path, data] of [
+    ['dispatch', { provider: 'mock', taskType: 'general', prompt: 'Run', title: 'Check ' + token }],
     ['dispatch', { provider: 'mock', taskType: 'general', prompt: 'Run ' + token }],
     ['t_106/steer', { instruction: 'Use ' + token }]
   ] as const) {

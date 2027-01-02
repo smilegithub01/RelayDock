@@ -352,6 +352,7 @@ These optional dispatch fields stay with the task across follow-ups and restarts
 
 | Field | Meaning |
 | --- | --- |
+| `title` | A nonblank single line of up to 120 Unicode code points. Omit it to use the first nonempty prompt line after the role template, shortened to 80 code points including any ellipsis. A role without a prompt uses the role name. Existing titles stay unchanged. |
 | `source` | Caller label using the model ID syntax above, limited to 64 characters. The web UI sends `window`. Omitted or legacy values appear as `unknown`. This label is self-reported. |
 | `jobCardPath` | Absolute path in the server's path syntax, up to 4,096 UTF-16 code units, without control characters. The file can live on another machine. RelayDock stores the path as supplied and never opens the file or checks its existence. Open **任务信息** in the task detail to see the path. |
 | `parentTaskId` | ID of an existing RelayDock task, including an archived one. Omit the field for a root task. Root tasks and older snapshots return `null`. |
@@ -375,7 +376,7 @@ curl -fsS "$api/tasks/$id/report" | jq
 
 `GET /api/tasks/:id/wait` returns `id`, `status`, `updatedAt` and `timedOut`. It returns immediately for `completed`, `failed`, `stopped` or `needs_review`. Otherwise it waits for one of those states or the deadline. Supply one integer `timeoutMs` from 1 to 600,000 (default 30,000). Invalid values return HTTP 400. A timeout returns HTTP 200 with the latest state and `timedOut: true`. Call again to keep waiting. Waiting uses no executor slot, and disconnecting leaves the task running.
 
-`GET /api/tasks/:id/report` works in any state. Both reads return HTTP 404 for an unknown task. The report includes `id`, `parentTaskId`, `provider`, `routedFrom`, `model`, optional `actualModel`, `source`, `jobCardPath`, `role`, absolute `cwd`, `status`, `createdAt` and `updatedAt`. Missing parent, model, job card, workspace or creation time is `null`; a missing role is `null`. Treat the report as private because it can include local paths and reply text.
+`GET /api/tasks/:id/report` works in any state. Both reads return HTTP 404 for an unknown task. The report includes `id`, `title`, `parentTaskId`, `provider`, `routedFrom`, `model`, optional `actualModel`, `source`, `jobCardPath`, `role`, absolute `cwd`, `status`, `createdAt` and `updatedAt`. Missing parent, model, job card, workspace or creation time is `null`; a missing role is `null`. Treat the report as private because it can include local paths and reply text.
 
 | Report field | Interpretation |
 | --- | --- |
@@ -404,7 +405,7 @@ RelayDock derives evidence and checks from the stored task snapshot without runn
 
 ### Handoff brief
 
-Use `GET /api/tasks/:id/brief` before changing executors or continuing a long conversation. It reads the stored snapshot in any state, calls no model and returns HTTP 404 for an unknown task. Treat the response as private. It includes the report's `id`, `parentTaskId`, `provider`, `routedFrom`, `model`, optional `actualModel`, `status`, `source`, `jobCardPath`, `role`, masked `cwd`, `observedTurns` and `usage`, including the same nulls for unavailable values.
+Use `GET /api/tasks/:id/brief` before changing executors or continuing a long conversation. It reads the stored snapshot in any state, calls no model and returns HTTP 404 for an unknown task. Treat the response as private. It includes the report's `id`, `title`, `parentTaskId`, `provider`, `routedFrom`, `model`, optional `actualModel`, `status`, `source`, `jobCardPath`, `role`, masked `cwd`, `observedTurns` and `usage`, including the same nulls for unavailable values.
 
 | Field | Content | Omission flag |
 | --- | --- | --- |

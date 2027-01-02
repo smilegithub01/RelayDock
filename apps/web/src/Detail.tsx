@@ -63,7 +63,6 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
 }) {
   const { run, busy, message } = useCommand()
   const [show, toggle] = useState(false)
-  const [expanded, setExpanded] = useState(false)
   const { metrics } = task
   const model = modelLabel(task)
   const actions = !readOnly && task.status !== 'needs_review' && <div className="actions">
@@ -87,10 +86,7 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
       </div>
     </div>
     <div className="task-heading">
-      <h1 className={'detail-title' + (expanded ? ' expanded' : '')}>
-        <button type="button" className="title-toggle" aria-expanded={expanded} title={task.title}
-          onClick={() => setExpanded(!expanded)}>{task.title}</button>
-      </h1>
+      <h1 className="detail-title truncate">{task.title}</h1>
       <div className="task-meta">
         {task.executor === 'mock' && <small className="demo">Demo · 演示数据</small>}
         <small className="task-model" title={model}>模型 · {model}</small>
@@ -101,7 +97,7 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
     </div>
     {show && <button className="dismiss" aria-label="关闭任务信息" onClick={() => toggle(false)}/>}
     <aside className="panel info-panel" hidden={!show}>
-      <h2>{task.title}</h2>
+      <h2 className="truncate">{task.title}</h2>
       {task.suspectedStuck && <p className="session-warning">长时间没有任务事件。任务仍在运行，请检查日志。</p>}
       {task.status === 'stopped' && task.interrupted && <p className="session-warning">
         {task.interrupted.reason === 'server_shutdown' ? '服务关闭时中断' : '服务重启时检测到中断'}

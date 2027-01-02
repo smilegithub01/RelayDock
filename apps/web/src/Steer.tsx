@@ -28,7 +28,9 @@ function summaryPrompt({ task, logs, turns }: TaskDetail, draft: string) {
   const followUp = request ? '\nFollow-up: ' + request : ''
   const room = 1960 - followUp.length
   if (room < 100) throw new Error('Shorten the draft to leave space for the summary.')
-  return 'Original goal: ' + task.title.slice(0, Math.floor(room / 2)) +
+  // A role template alone can consume the entire goal excerpt.
+  const goal = task.role ? task.title : turns[0]?.prompt ?? task.turn.prompt
+  return 'Original goal: ' + goal.slice(0, Math.floor(room / 2)) +
     '\nLast result: ' + summary.slice(0, Math.floor(room / 2)) + followUp
 }
 

@@ -370,6 +370,7 @@ Web 派发表单有角色选择器（可选，默认无角色）。有角色的�
 
 | 字段 | 含义 |
 | --- | --- |
+| `title` | 非空单行标题，最多 120 个 Unicode 码点。省略时跳过岗位模板，取提示词的首个非空行，最多保留 80 个码点（含省略号）。只提供岗位时使用岗位名。旧任务标题保持不变。 |
 | `source` | 调用方标签，使用上述模型 ID 语法，限制为 64 个字符。Web UI 发送 `window`。省略或旧值显示为 `unknown`。该标签由调用方自行声明。 |
 | `jobCardPath` | 服务器路径语法中的绝对路径，最多 4,096 个 UTF-16 代码单元，不含控制字符。文件可以位于另一台机器上。RelayDock 原样保存路径，从不打开文件或检查其是否存在。在任务详情中打开 **任务信息** 可查看路径。 |
 | `parentTaskId` | 现有 RelayDock 任务的 ID，包括已归档任务。根任务请省略此字段。根任务和旧快照返回 `null`。 |
@@ -393,7 +394,7 @@ curl -fsS "$api/tasks/$id/report" | jq
 
 `GET /api/tasks/:id/wait` 返回 `id`、`status`、`updatedAt` 和 `timedOut`。对于 `completed`、`failed`、`stopped` 或 `needs_review` 会立即返回。否则等待这些状态之一或截止时间。提供一个 1 到 600,000 的整数 `timeoutMs`（默认 30,000）。无效值返回 HTTP 400。超时返回 HTTP 200、最新状态和 `timedOut: true`。再次调用可继续等待。等待不占用执行器槽位，断开连接不会停止任务。
 
-`GET /api/tasks/:id/report` 在任意状态下都可用。两种读取对未知任务都返回 HTTP 404。报告包含 `id`、`parentTaskId`、`provider`、`routedFrom`、`model`、可选的 `actualModel`、`source`、`jobCardPath`、`role`、绝对 `cwd`、`status`、`createdAt` 和 `updatedAt`。缺失的父任务、模型、任务卡、工作区或创建时间为 `null`；缺失的角色为 `null`。报告可能包含本地路径和回复文本，请视为私有数据。
+`GET /api/tasks/:id/report` 在任意状态下都可用。两种读取对未知任务都返回 HTTP 404。报告包含 `id`、`title`、`parentTaskId`、`provider`、`routedFrom`、`model`、可选的 `actualModel`、`source`、`jobCardPath`、`role`、绝对 `cwd`、`status`、`createdAt` 和 `updatedAt`。缺失的父任务、模型、任务卡、工作区或创建时间为 `null`；缺失的角色为 `null`。报告可能包含本地路径和回复文本，请视为私有数据。
 
 | 报告字段 | 解释 |
 | --- | --- |
@@ -423,7 +424,7 @@ RelayDock 从已保存的任务快照派生证据和检查，不运行工具或�
 <a name="handoff-brief"></a>
 ### 交接 Brief
 
-在更换执行器或继续长对话前，使用 `GET /api/tasks/:id/brief`。它读取任意状态的已保存快照，不调用模型，对未知任务返回 HTTP 404。请将响应视为私有数据。它包含报告的 `id`、`parentTaskId`、`provider`、`routedFrom`、`model`、可选的 `actualModel`、`status`、`source`、`jobCardPath`、`role`、脱敏的 `cwd`、`observedTurns` 和 `usage`，不可用值的 null 规则相同。
+在更换执行器或继续长对话前，使用 `GET /api/tasks/:id/brief`。它读取任意状态的已保存快照，不调用模型，对未知任务返回 HTTP 404。请将响应视为私有数据。它包含报告的 `id`、`title`、`parentTaskId`、`provider`、`routedFrom`、`model`、可选的 `actualModel`、`status`、`source`、`jobCardPath`、`role`、脱敏的 `cwd`、`observedTurns` 和 `usage`，不可用值的 null 规则相同。
 
 | 字段 | 内容 | 省略标记 |
 | --- | --- | --- |

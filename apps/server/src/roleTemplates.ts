@@ -1,4 +1,4 @@
-import { type TaskRole } from '@relaydock/protocol'
+import { roles, type TaskRole } from '@relaydock/protocol'
 
 // Unified skeleton required by every role template.
 const sharedLines = [
@@ -39,6 +39,17 @@ const roleLines: Record<TaskRole, string[]> = {
 
 export function rolePromptPrefix(role: TaskRole): string {
   return [...sharedLines, ...roleLines[role]].join('\n')
+}
+
+// A rerun may supply the stored first turn, which already has its role prefix.
+// Match the whole template so ordinary prompts starting with "True target:" survive.
+export function withoutRoleTemplate(prompt: string, role?: TaskRole): string {
+  if (!prompt.startsWith(sharedLines[0]!)) return prompt
+  for (const candidate of role ? [role] : roles) {
+    const prefix = rolePromptPrefix(candidate)
+    if (prompt === prefix || prompt.startsWith(prefix + '\n')) return prompt.slice(prefix.length).trim()
+  }
+  return prompt
 }
 
 // The role template is the prompt prefix. A supplied prompt, when any, follows

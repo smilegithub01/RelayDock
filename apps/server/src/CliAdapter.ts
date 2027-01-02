@@ -146,7 +146,8 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       initialized: cwd !== undefined, tools: new Map(),
       card: {
         observedTurns: 0, suspectedStuck: false,
-        id: taskId, taskType, ...(model && { model }), cwdLabel: this.redact(basename(workspace.cwd)), title: this.redact(prompt),
+        id: taskId, taskType, ...(model && { model }), cwdLabel: this.redact(basename(workspace.cwd)),
+        title: this.redact(input.title ?? prompt),
         provider: this.provider, executor: this.provider,
         ...(worktree && { worktree }),
         parentTaskId: input.parentTaskId ?? null,

@@ -282,7 +282,7 @@ test('CLI report matches the waited task, accumulated counters and net file chan
   await mkdir(cwd)
   git(cwd, 'init', '-q')
   await writeFile(join(cwd, 'sample.txt'), 'original\n')
-  const input = { provider: 'opencode', source: 'xiaolian', jobCardPath: '/remote/card.md', cwd }
+  const input = { provider: 'opencode', title: 'Update the sample', source: 'xiaolian', jobCardPath: '/remote/card.md', cwd }
   const response = await post('tasks/dispatch', { ...input, taskType: 'coding', prompt: 'changed' })
   assert.equal(response.status, 201)
   const { id, createdAt }: TaskCardState = await response.json()
@@ -315,6 +315,7 @@ test('CLI report matches the waited task, accumulated counters and net file chan
     diff_captured: true, not_interrupted: true, not_stuck: null
   })
   const handoff = await brief()
+  assert.equal(handoff.title, input.title)
   assert.deepEqual(handoff.changedFilePaths, ['sample.txt'])
   assert.equal(handoff.changedFilePathsTruncated, false)
   assert.equal(handoff.cwd, first.cwd)

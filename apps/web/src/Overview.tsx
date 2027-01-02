@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, GitBranch, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { attentionReason, awaitingFollowUp, matchesTitle, providers, reportedTokens, roles, statuses, taskTypes } from '@relaydock/protocol'
+import { attentionReason, awaitingFollowUp, isDispatchTitle, matchesTitle, providers, reportedTokens, roles, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, ExecutorHealth, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType, TaskRole } from '@relaydock/protocol'
 import { api, taskCommands } from './feed'
 import { modelLabel, unspecifiedModel } from './model'
@@ -86,7 +86,12 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
       if (retry) {
         await commands.steer(task.id, { instruction: task.turn.prompt })
       } else if (closed) {
-        await commands.dispatch({ provider: task.provider, model: task.model, prompt: task.title, taskType: task.taskType })
+        const prompt = task.turn.index === 1 ? task.turn.prompt : (await api.detail(task.id)).turns[0]?.prompt
+        if (prompt === undefined) throw new Error('Original prompt unavailable')
+        await commands.dispatch({
+          provider: task.provider, model: task.model, taskType: task.taskType, role: task.role,
+          prompt, title: isDispatchTitle(task.title) ? task.title : undefined
+        })
         return 'Dispatched again'
       } else if (awaitingFollowUp(task)) {
         await commands.steer(task.id, { cancel: task.pending.map(item => item.id) })
@@ -108,7 +113,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         <ObservedTurns task={task}/>
         {task.role && <small className="task-role truncate" title={'角色 · ' + task.role}><span>角色 · </span>{task.role}</small>}
       </div>
-      <h3 className="line-clamp-1" title={task.title}>{task.title}</h3>
+      <h3 className="truncate" title={task.title}>{task.title}</h3>
       {review ? <div className="row card-footer">{stats}</div> :
         <div className="summary line-clamp-2" role={message ? 'status' : undefined} title={summary}>{summary || '—'}</div>}
       <Bot state={botKey(task)}/>
