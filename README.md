@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Dispatch tasks to **Claude Code, Codex, Antigravity and OpenCode**, follow their progress and review changes in one browser tab.
+RelayDock is a self-hosted multi-agent workbench. Dispatch tasks to **Claude Code, Codex, Antigravity and OpenCode**, follow their progress and review changes from a desktop or phone.
 
 在一个工作台中派发任务、跟进多轮对话并审查代码改动。
 
@@ -10,9 +10,9 @@ Dispatch tasks to **Claude Code, Codex, Antigravity and OpenCode**, follow their
 [![Run tests with pnpm test](https://img.shields.io/badge/tests-pnpm%20test-3769A2)](#development)
 [![Node.js 22.13+ on 22.x or 24+](https://img.shields.io/badge/Node.js-22.13%2B%20on%2022.x%20or%2024%2B-417E38)](#one-click-installer)
 
-[Quick start](#quick-start) · [First task](#first-task) · [Executors](#executors) · [Doctor](#first-run-doctor) · [Architecture](#architecture) · [Contribute](CONTRIBUTING.md) · [API for agents](llms.txt)
+[Quick start](#quick-start) · [First task](#first-task) · [FAQ and comparison](docs/FAQ.md) · [Executors](#executors) · [Doctor](#first-run-doctor) · [Architecture](#architecture) · [Changelog](CHANGELOG.md) · [Contribute](CONTRIBUTING.md) · [API for agents](llms.txt)
 
-**Demo** · [Run locally](#manual-development) · [Build the browser-only demo](#static-demo)
+**Demo (mock data)** · Hosted demo link pending · [Run locally](#manual-development) · [Build the browser-only demo](#static-demo)
 
 ![RelayDock Demo showing six animated task states, a streaming reply and live logs](docs/assets/demo.gif)
 
@@ -151,7 +151,9 @@ For configured development, set [server variables](#configuration) in your shell
 
 After installing dependencies, run `pnpm build:demo` from the repository root. The entire contents of `apps/web/demo/dist/` can be served from a static HTTPS site at the root or a subdirectory. To preview locally, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory apps/web/demo/dist` and open `http://127.0.0.1:8080/`.
 
-MockAdapter runs in the browser and supports dispatch, follow-ups, reviews, logs and the **用量** page. Hash routes work without rewrites. No API server, CLI or token is required. Refreshing resets simulated tasks. Use practice prompts because the browser can retain drafts.
+Look for **Mock data** in the header. MockAdapter runs in the browser and supports dispatch, follow-ups, reviews, logs and the **Usage** page. Hash routes work without rewrites. No API server, CLI or token is required. Refreshing resets simulated tasks. Use practice prompts because the browser can retain drafts.
+
+Publish only the static demo output. Keep the unauthenticated `pnpm dev:demo` server on loopback. See [network exposure and tunnels](SECURITY.md#network-exposure-and-tunnels).
 
 ## Release from a checkout
 
@@ -574,7 +576,7 @@ The CLI tests use [local fixtures](apps/server/test/fixtures) and require no pro
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, test expectations and the pull request workflow. The [engineering guide](AGENTS.md) covers implementation conventions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, test expectations and the pull request workflow. The [engineering guide](AGENTS.md) covers implementation conventions. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ### Automatic pull requests
 

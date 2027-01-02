@@ -49,6 +49,7 @@ export const messages = {
   online: { en: 'Online', zh: '在线' },
   offline: { en: 'Offline', zh: '离线' },
   demo: { en: 'Demo', zh: '演示' },
+  mockData: { en: 'Mock data', zh: '模拟数据' },
   demoData: { en: 'Demo data', zh: '演示数据' },
   // Tasks and actions
   coding: { en: 'Coding', zh: '编程' },

@@ -1,17 +1,34 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { cliProviders, pushTitleLimit } from '@relaydock/protocol'
 
-test('manifest declares the standalone RelayDock install shell', async () => {
-  const manifest = JSON.parse(await readFile(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8')) as Record<string, unknown>
+test('manifest keeps the install shell and icons under the site root or demo subdirectory', async () => {
+  const manifest: {
+    name: string
+    display: string
+    start_url: string
+    scope: string
+    theme_color: string
+    background_color: string
+    icons: { src: string }[]
+  } = JSON.parse(await readFile(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'))
   assert.equal(manifest.name, 'RelayDock')
   assert.equal(manifest.display, 'standalone')
-  assert.equal(manifest.start_url, '/')
   assert.equal(manifest.theme_color, '#0A0A0C')
   assert.equal(manifest.background_color, '#0A0A0C')
   assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0)
+  for (const icon of manifest.icons) await access(new URL('../public/' + icon.src, import.meta.url))
+  for (const base of ['https://example.org/', 'https://example.org/RelayDock/']) {
+    const url = new URL('manifest.webmanifest', base)
+    assert.equal(new URL(manifest.start_url, url).href, base)
+    assert.equal(new URL(manifest.scope, url).href, base)
+    for (const icon of manifest.icons) {
+      const src = new URL(icon.src, url)
+      assert.equal(new URL('.', src).href, base)
+    }
+  }
 })
 
 test('the iOS viewport and app container respect all four safe area insets', async () => {
