@@ -7,9 +7,9 @@ First release of RelayDock, a self-hosted workbench for coding agents.
 ### Added
 
 - Dispatch tasks to Claude Code, Codex, Antigravity and OpenCode from a browser. Follow streaming replies and tool calls, then send follow-ups in the same session.
-- Review per-turn patches and cumulative changes, search tasks and resume supported [local history](README.md#local-history).
-- Track work on desktop or mobile in English or Simplified Chinese. Use the inbox and opt in to [browser notifications](README.md#mobile-approval-notifications) for reviews and completions.
-- [Run locally](README.md#quick-start) with Docker Compose or the installer, or try the [static demo](README.md#static-demo) with simulated tasks and usage.
+- Review per-turn patches and cumulative changes, search tasks and resume supported [local history](docs/api.md#local-history).
+- Track work on desktop or mobile in English or Simplified Chinese. Use the inbox and opt in to [browser notifications](docs/configuration.md#mobile-approval-notifications) for reviews and completions.
+- [Run locally](README.md#quick-start) with Docker Compose or the installer, or try the [static demo](docs/configuration.md#static-demo) with simulated tasks and usage.
 
 ### Limits and security
 

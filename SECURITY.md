@@ -51,7 +51,7 @@ If a fix takes longer, we will explain why and agree on a disclosure date with y
 - By default the server listens on `127.0.0.1`. `--container` listens on all interfaces inside the container, and the bundled Compose file publishes only `127.0.0.1:8787`. RelayDock provides no TLS and starts no tunnel or reverse proxy.
 - Remote access requires a trusted HTTPS reverse proxy or tunnel plus a strong `RELAYDOCK_TOKEN`. The tunnel, proxy or cloudflared process is outside RelayDock and is the operator's responsibility. A quick-tunnel hostname is public and rotates; it is not an authentication factor. Anyone who obtains the URL and token has full operator access.
 - Before exposing a server, verify that an anonymous `GET /api/overview` returns `401`. Never expose `dev:demo` or the in-memory demo server; it ignores tokens by design. There is no built-in rate limiting or brute-force protection, so use a long random token, restrict access at the proxy or network layer, and monitor for abuse.
-- A temporary tunnel hostname is a different browser origin. The installed PWA and its cache do not carry over, and users must sign in and reinstall on the new hostname. See [PWA and temporary tunnel domains](README.md#pwa-and-temporary-tunnel-domains).
+- A temporary tunnel hostname is a different browser origin. The installed PWA and its cache do not carry over, and users must sign in and reinstall on the new hostname. See [PWA and temporary tunnel domains](docs/configuration.md#pwa-and-temporary-tunnel-domains).
 
 ### Stored data and local history
 
