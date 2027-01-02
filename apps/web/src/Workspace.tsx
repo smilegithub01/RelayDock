@@ -1,31 +1,13 @@
 import { useEffect, useState } from 'react'
-import { providers, reportedTokens } from '@relaydock/protocol'
-import type { HubSettings, Overview, ResourceSnapshot, TaskCardState } from '@relaydock/protocol'
+import { providers } from '@relaydock/protocol'
+import type { HubSettings, ResourceSnapshot, TaskCardState } from '@relaydock/protocol'
 import { Link } from 'react-router'
 import { HistoryList } from './History'
 import { Restore, VisibilityControls } from './Visibility'
 import { api } from './feed'
 import { Panel, ProviderIcon, providerNames, useCommand } from './shared'
 
-export function Quotas({ overview }: { overview: Overview }) {
-  const quotas = Object.values(overview.resources.providerQuotas)
-  if (!quotas.length) return <p className="empty">No CLI usage available.</p>
-  return <div className="quota-grid">
-    {quotas.map(({ executor, usedTokens, reported }) => {
-      const tasks = overview.tasks.filter(task => task.executor === executor && reportedTokens(task.metrics) !== undefined)
-      return <Panel key={executor}>
-        <h2 className="row gap-2"><ProviderIcon provider={executor}/>{providerNames[executor]} CLI</h2>
-        {reported ? <>
-          <p className="mt-5 mb-2">{usedTokens.toLocaleString()} tokens reported</p>
-          <small>Reported input and output including archived tasks.</small>
-          {tasks.map(({ id, title, metrics }) => <p className="row justify-between flex-wrap gap-3 mt-2" key={id}>
-            <span>{title}</span><span>{reportedTokens(metrics)?.toLocaleString()}</span>
-          </p>)}
-        </> : <p className="mt-3 muted">No usage reported</p>}
-      </Panel>
-    })}
-  </div>
-}
+export { Quotas } from './Quotas'
 
 export function Settings({ resources }: { resources: ResourceSnapshot }) {
   const [draft, setDraft] = useState<HubSettings>()

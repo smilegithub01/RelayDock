@@ -6,6 +6,7 @@ import { App } from './App'
 import './style.css'
 import './detail.css'
 import './dashboard.css'
+import './quotas.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, GitBranch, SlidersHorizontal, Terminal } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, GitBranch, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { attentionReason, awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
@@ -179,14 +179,15 @@ function Sidebar({ overview, tasks }: { overview: Snapshot; tasks: TaskCardState
     <Health key={overview.cursor.split(':')[0]} overview={overview}/>
     {quotas.length > 0 && <Panel>
       <div className="row justify-between">
-        <h2>Provider usage</h2>
-        <Link className="icon-link" to="/quotas" aria-label="View usage"><ArrowRight size={16}/></Link>
+        <h2>用量摘要</h2>
+        <Link className="icon-link" to="/quotas">用量详情 →</Link>
       </div>
-      {quotas.map(({ executor, usedTokens, activeSlots, reported }) => <div key={executor} className="quota row justify-between flex-wrap gap-1">
-        <span className="row gap-2"><ProviderIcon provider={executor}/>{providerNames[executor]} CLI</span>
-        <small>{activeSlots} active</small>
-        <span className="muted">{reported ? usedTokens.toLocaleString() + ' tokens' : 'No usage reported'}</span>
+      {quotas.map(({ executor, usedTokens, activeSlots, reported, online }) => <div key={executor} className="quota row justify-between flex-wrap gap-1">
+        <span className="row gap-2"><ProviderIcon provider={executor}/>{providerNames[executor]}</span>
+        <small>{online ? '在线' : '离线'} · 槽位 {activeSlots}/{overview.resources.global.maxSlots}</small>
+        <span className="muted">{reported ? usedTokens.toLocaleString() + ' tokens' : '未上报'}</span>
       </div>)}
+      <small className="quota-footnote">累计已上报（不含剩余额度/费用）</small>
     </Panel>}
     {recent.length > 0 && <Panel className="recent">
       <h2 className="mb-2">Latest activity</h2>
