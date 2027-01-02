@@ -243,7 +243,7 @@ test('cards and task headings show model and source, with job card paths in task
   assert.equal(container.querySelector('.info-panel:not([hidden]) .job-card-path')?.textContent, '任务书路径' + jobCardPath)
 })
 
-test('detail header keeps title controls on one row, clamps the title and expands it on tap', async t => {
+test('detail header keeps its controls and truncates a long title on a plain heading', async t => {
   const { store } = createApp(undefined, {})
   const detail = store.detail(store.tasks().find(task => task.status === 'completed')!.id)!
   const title = 'True target: state what the task must achieve, not how. ' + 'Long title sentence '.repeat(12)
@@ -263,22 +263,15 @@ test('detail header keeps title controls on one row, clamps the title and expand
   assert.ok(bar.querySelector('.detail-bar-actions [aria-label="任务信息"]'))
   assert.ok(bar.querySelector('.detail-bar-actions [aria-label="查看产物"]'))
   assert.ok(bar.querySelector('.detail-bar-actions .actions'))
-  const toggle = container.querySelector<HTMLButtonElement>('.detail-title .title-toggle')!
-  assert.equal(toggle.textContent, title)
-  assert.equal(toggle.getAttribute('title'), title)
-  assert.equal(toggle.getAttribute('aria-expanded'), 'false')
-  assert.ok(!toggle.closest('.detail-title')!.classList.contains('expanded'))
-  await act(() => toggle.click())
-  assert.equal(toggle.getAttribute('aria-expanded'), 'true')
-  assert.ok(toggle.closest('.detail-title')!.classList.contains('expanded'))
-  await act(() => toggle.click())
-  assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+  const heading = container.querySelector('h1.detail-title.truncate')!
+  assert.equal(heading.textContent, title)
+  assert.equal(heading.childElementCount, 0)
+  assert.equal(heading.closest('button, [role="button"], [aria-expanded]'), null)
   const modelNode = container.querySelector('.task-meta .task-model')!
   assert.equal(modelNode.textContent, '模型 · ' + model)
   assert.equal(modelNode.getAttribute('title'), model)
   const css = await readFile(new URL('../src/detail.css', import.meta.url), 'utf8')
-  assert.match(css, /\.detail-heading \.detail-title \.title-toggle\s*\{[^}]*-webkit-line-clamp:\s*2/)
-  assert.match(css, /\.detail-title\.expanded \.title-toggle\s*\{[^}]*display:\s*block/)
+  assert.match(css, /\.detail-title\s*\{[^}]*font-size:\s*18px/)
   assert.match(css, /\.task-heading \.task-meta small\s*\{[^}]*white-space:\s*nowrap/)
   assert.doesNotMatch(css, /\.detail-heading h1\s*\{[^}]*max-height/)
 })
@@ -341,7 +334,7 @@ test('all statuses share four fixed card slots with a reserved two-line summary'
   assert.equal(cards.length, 3)
   for (const card of cards) {
     assert.ok(card.querySelector('.provider time'))
-    assert.ok(card.querySelector('h3.line-clamp-1'))
+    assert.ok(card.querySelector('h3.truncate'))
     assert.ok(card.querySelector('.summary.line-clamp-2'))
     assert.equal(card.querySelector('.card-footer .truncate')?.textContent, long)
   }
@@ -350,6 +343,29 @@ test('all statuses share four fixed card slots with a reserved two-line summary'
   assert.match(css, /\n\.task-card\s*\{\s*height: 156px;[^}]*overflow: hidden/)
   assert.match(css, /\.card-link \.summary\s*\{[^}]*line-height: 18px; min-height: 36px/)
   assert.doesNotMatch(css, /\.task-card [^{]*\.summary[^{}]*\{[^}]*display: none/)
+})
+
+test('Rerun keeps the title and replays the original instructions once, even after a follow-up', async t => {
+  const { app, store, tick } = createApp(undefined, {})
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
+  const prompt = 'Inspect the files.\n\n' + 'Check the output. '.repeat(80).trim()
+  const original = await api.dispatch({ provider: 'mock', taskType: 'coding', role: 'executor', title: 'Inspect files', prompt })
+  tick()
+  await api.steer(original.id, { instruction: 'Follow-up' })
+  for (let i = 0; i < 23; i++) tick()
+  await api.act(original.id, { action: 'approve' })
+  assert.equal(store.detail(original.id)!.task.turn.index, 2)
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter><Overview overview={store.overview()}/></MemoryRouter>))
+  const card = container.querySelector('a[href="/tasks/' + original.id + '"]')!.closest('article')!
+  await act(async () => { card.querySelector<HTMLButtonElement>('button.accept')!.click() })
+  const next = store.overview().tasks[0]!
+  assert.notEqual(next.id, original.id)
+  assert.equal(next.title, original.title)
+  assert.equal(next.role, original.role)
+  assert.equal(next.turn.prompt, original.turn.prompt)
 })
 
 test('virtual rows stay bounded at full log capacity', async t => {
@@ -484,7 +500,7 @@ test('failed and stopped prompts stay editable, and expired sessions can dispatc
     [running, 'Resume with new instructions...']
   ] as const) {
     const detail = store.detail(task.id)!
-    if (detail.task.status === 'stopped') detail.task = { ...detail.task, sessionIssue: 'expired' }
+    if (detail.task.status === 'stopped') detail.task = { ...detail.task, title: 'Short label', sessionIssue: 'expired' }
     await act(() => root.render(<MemoryRouter><Detail key={task.id} now={store.overview().resources.ts}
       task={detail.task} detail={detail}/></MemoryRouter>))
     const field = container.querySelector('textarea')!
@@ -498,8 +514,10 @@ test('failed and stopped prompts stay editable, and expired sessions can dispatc
   const next = store.overview().tasks[0]!
   assert.notEqual(next.id, running.id)
   assert.equal(next.parentTaskId, running.id)
-  assert.ok(next.title.includes(running.title))
-  assert.ok(next.title.includes('Last result:'))
+  assert.ok(next.title.includes(running.turn.prompt))
+  assert.ok(next.turn.prompt.includes(running.turn.prompt))
+  assert.ok(next.turn.prompt.includes('Last result:'))
+  assert.ok(!next.title.includes('Last result:'))
 })
 
 const simulatedLabels = /Mock|Claude Code|Ollama|Demo|cost|context window|ctx |budget|daily|\$|NaN|Infinity/i

@@ -6,12 +6,12 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
-import { actions, isTerminalStatus, historyProviders, availableActions, isEventCursor, providers, roles, statuses, taskTypes } from '@relaydock/protocol'
+import { actions, dispatchTitleLimit, isDispatchTitle, isTerminalStatus, historyProviders, availableActions, isEventCursor, providers, roles, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, HubSettings, TaskCardState, TaskRole, VisibilityInput } from '@relaydock/protocol'
 import { planWorktree, WorktreeError } from './gitWorktree.js'
 import { childEnvironment } from './cliWorkspace.js'
 import { FollowUpUnavailable } from './CliAdapter.js'
-import { applyRoleTemplate } from './roleTemplates.js'
+import { applyRoleTemplate, withoutRoleTemplate } from './roleTemplates.js'
 import { createHub } from './hub.js'
 import { createModelCatalog } from './modelCatalog.js'
 import { isModelId } from './modelId.js'
@@ -19,7 +19,7 @@ import { redactor } from './redact.js'
 import { historyIndex, exists } from './history/index.js'
 import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
-import { searchTasks, taskBrief, taskDigest, taskReport, waitForTask } from './taskQueries.js'
+import { compactTitle, searchTasks, taskBrief, taskDigest, taskReport, waitForTask } from './taskQueries.js'
 import { pushService } from './push.js'
 import { pushEndpoint, registration } from './webPush.js'
 import { buildHandoffPrompt } from './handoff.js'
@@ -109,6 +109,20 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     if (value === undefined) return
     if (!isModelId(value, redact) || value.length > 64) invalid('Invalid ' + field + ' identifier (1–64 characters)')
     return value
+  }
+
+  function dispatchTitle(value: unknown) {
+    if (value === undefined) return
+    if (!isDispatchTitle(value) || redact(value) !== value)
+      invalid('title must be a single line of 1–' + dispatchTitleLimit + ' characters without secrets')
+    return value.trim()
+  }
+
+  function deriveTitle(prompt: string, role?: TaskRole) {
+    const content = withoutRoleTemplate(prompt.replace(/\r\n?/g, '\n'))
+    // Redact before shortening so a secret crossing the cutoff cannot leak a fragment.
+    const firstLine = redact(content).split(/[\n\u2028\u2029]/, 1)[0]!.replace(/\s+/g, ' ').trim()
+    return compactTitle(firstLine || role || 'Task')
   }
 
   async function once(c: Context, value: unknown, kind: 'dispatch' | 'steer' | 'resume' | 'handoff',
@@ -336,6 +350,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     if (worktree !== undefined && typeof worktree !== 'boolean') invalid('worktree must be a boolean')
     if (!choice(providers, provider) || !choice(taskTypes, taskType)) invalid('Invalid provider or task type')
     const taskRole = roleValue(role)
+    const title = dispatchTitle(input.title)
     if (fallbackProvider !== undefined && (!choice(providers, fallbackProvider) || fallbackProvider === provider))
       invalid('fallbackProvider must be a different known provider')
     if (parentTaskId !== undefined && (typeof parentTaskId !== 'string' || !store.detail(parentTaskId)))
@@ -357,18 +372,19 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
       })
       const selected = model ?? (adapter.provider === 'mock' ? (await catalog(target)).defaultModel : undefined)
       let text: string
-      if (prompt === undefined || prompt === null || (typeof prompt === 'string' && !prompt.trim())) {
+      const instruction = taskRole && typeof prompt === 'string' ? withoutRoleTemplate(prompt, taskRole) : prompt
+      if (instruction === undefined || instruction === null || (typeof instruction === 'string' && !instruction.trim())) {
         if (taskRole === undefined) invalid('Enter 1–2000 characters')
         text = ''
       } else {
-        text = command(prompt, token)
+        text = command(instruction, token)
       }
-      if (taskRole) text = applyRoleTemplate(text, taskRole)
       assertWorkspaceAvailable(directory)
       const tree = worktree ? await planWorktree(directory!, taskId, childEnvironment(env), redact) : undefined
       await adapter.dispatch({
         provider: target, routedFrom: target === provider ? undefined : provider,
-        taskType, model: selected, prompt: text, taskId, parentTaskId, cwd: directory, source, jobCardPath,
+        taskType, model: selected, title: title ?? deriveTitle(text, taskRole), prompt: applyRoleTemplate(text, taskRole),
+        taskId, parentTaskId, cwd: directory, source, jobCardPath,
         role: taskRole ?? null, worktree: tree
       })
     })

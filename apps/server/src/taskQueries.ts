@@ -2,6 +2,12 @@ import { attentionReason, cumulativeDiffs, handoffSuggested, isRunningTask, isTe
 import type { ExecutorHealth, SearchField, SearchResponse, SearchExcerpt, TaskBrief, TaskCardState, TaskDetail, TaskDigest, TaskEvidence, TaskReport, TaskSearchResult, TaskWaitResult } from '@relaydock/protocol'
 import type { EventStore } from './store.js'
 
+const compactTitleLimit = 80
+export function compactTitle(text: string) {
+  const chars = Array.from(text.slice(0, compactTitleLimit * 2 + 1))
+  return chars.length > compactTitleLimit ? chars.slice(0, compactTitleLimit - 1).join('') + '…' : text
+}
+
 export function taskDigest(tasks: TaskCardState[], health: ExecutorHealth[]): TaskDigest {
   const executors: TaskDigest['executors'] = {}
   for (const { provider, enabled, runningTasks, suspectedStuckTasks } of health)
@@ -13,8 +19,7 @@ export function taskDigest(tasks: TaskCardState[], health: ExecutorHealth[]): Ta
     counts[status]++
     const reason = attentionReason(task)
     if (!reason) continue
-    const chars = Array.from(task.title.slice(0, 161))
-    const title = chars.length > 80 ? chars.slice(0, 79).join('') + '…' : task.title
+    const title = compactTitle(task.title)
     attention.push({ id, status, provider, source, updatedAt, title, reason,
       ...(task.suspectedStuck && { suspectedStuck: true }) })
   }
@@ -25,7 +30,7 @@ function taskSummary(task: TaskCardState, cwd: string | null) {
   const { id, parentTaskId, provider, source, status, observedTurns, model, jobCardPath, metrics } = task
   const { input_tokens, output_tokens } = metrics
   return {
-    id, parentTaskId, provider, routedFrom: task.routedFrom ?? null, source, status, observedTurns,
+    id, title: task.title, parentTaskId, provider, routedFrom: task.routedFrom ?? null, source, status, observedTurns,
     model: model ?? null, ...(task.actualModel && { actualModel: task.actualModel }),
     jobCardPath: jobCardPath ?? null, cwd,
     usage: task.executor === 'mock' || reportedTokens(metrics) === undefined ? null : { input_tokens, output_tokens },

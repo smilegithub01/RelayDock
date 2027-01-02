@@ -75,6 +75,7 @@ export function taskCommands() {
 
 export const api = {
   ...taskCommands(),
+  detail: (id: string) => request<TaskDetail>('tasks/' + encodeURIComponent(id)),
   pushConfig: (signal: AbortSignal) => request<PushConfig>('push/config', { signal }),
   pushStatus: (endpoint: string) => post<PushStatus>('push/status', { endpoint }),
   subscribe: (input: PushRegistration) => post<PushStatus>('push/subscribe', input),

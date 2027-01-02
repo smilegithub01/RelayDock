@@ -153,7 +153,7 @@ export interface TaskWaitResult extends Pick<TaskCardState, 'id' | 'status' | 'u
   timedOut: boolean
 }
 
-interface TaskSummary extends Pick<TaskCardState, 'id' | 'parentTaskId' | 'provider' | 'source' | 'status' | 'observedTurns'> {
+interface TaskSummary extends Pick<TaskCardState, 'id' | 'title' | 'parentTaskId' | 'provider' | 'source' | 'status' | 'observedTurns'> {
   routedFrom: AgentProvider | null
   model: string | null
   actualModel?: string
@@ -323,6 +323,12 @@ export interface ModelCatalog {
 
 export type TaskCommandResult = TaskCardState & { deduplicated?: true }
 
+export const dispatchTitleLimit = 120
+export function isDispatchTitle(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim() && Array.from(value).length <= dispatchTitleLimit &&
+    !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)
+}
+
 export interface DispatchInput {
   idempotencyKey?: string
   parentTaskId?: string
@@ -332,6 +338,8 @@ export interface DispatchInput {
   source?: string
   jobCardPath?: string
   role?: TaskRole | null
+  /** Optional single-line title, up to dispatchTitleLimit Unicode code points. */
+  title?: string
   prompt: string
   taskType: TaskType
   cwd?: string

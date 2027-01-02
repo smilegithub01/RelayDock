@@ -21,6 +21,7 @@ test('dispatch stores each of the five roles and puts the role skeleton in the p
     assert.equal(response.status, 201)
     const task: TaskCardState = await response.json()
     assert.equal(task.role, role)
+    assert.equal(task.title, 'Do the work.')
     assert.equal(task.turn.prompt.startsWith(rolePromptPrefix(role)), true)
     assert.ok(task.turn.prompt.includes('True target'))
     assert.ok(task.turn.prompt.includes('Scope'))
@@ -43,7 +44,61 @@ test('a dispatch with a role and no prompt uses the skeleton placeholder', async
   assert.equal(response.status, 201)
   const task: TaskCardState = await response.json()
   assert.equal(task.role, 'research')
+  assert.equal(task.title, 'research')
   assert.equal(task.turn.prompt, rolePromptPrefix('research'))
+})
+
+test('dispatch uses an explicit title for search, brief and report without rewriting the role prompt', async () => {
+  const { dispatch, request } = setup()
+  const title = 'Cache rollout'
+  const prompt = 'Inspect the eviction policy.\n\nExplain the tradeoffs.'
+  const response = await dispatch({ provider: 'mock', taskType: 'coding', role: 'executor', prompt, title })
+  assert.equal(response.status, 201)
+  const task: TaskCardState = await response.json()
+  assert.equal(task.title, title)
+  assert.equal(task.turn.prompt, rolePromptPrefix('executor') + '\n' + prompt)
+  const { results } = await (await request('search?q=rollout')).json()
+  assert.equal(results.length, 1)
+  assert.equal(results[0].id, task.id)
+  assert.equal(results[0].title, title)
+  assert.deepEqual(results[0].matchedFields, ['title'])
+  for (const endpoint of ['brief', 'report']) {
+    const summary: TaskBrief | TaskReport = await (await request('tasks/' + task.id + '/' + endpoint)).json()
+    assert.equal(summary.title, title)
+  }
+})
+
+test('dispatch validates a single-line title by Unicode code point before creating a task', async () => {
+  const { dispatch, store } = setup()
+  const input = { provider: 'mock', taskType: 'general', prompt: 'Inspect the cache.' }
+  const before = store.tasks().length
+  const limit = '💡'.repeat(120)
+  for (const title of [null, 42, {}, '', '  ', 'a\nb', limit + 'a', 'password=private']) {
+    const response = await dispatch({ ...input, title })
+    assert.equal(response.status, 400)
+    assert.match((await response.json()).error, /title/)
+  }
+  assert.equal(store.tasks().length, before)
+  const accepted = await dispatch({ ...input, title: limit })
+  assert.equal(accepted.status, 201)
+  assert.equal((await accepted.json()).title, limit)
+})
+
+test('derived titles skip pasted templates, preserve genuine headings and shorten only after redaction', async () => {
+  const { dispatch } = setup()
+  const input = { provider: 'mock', taskType: 'general' }
+  for (const [prompt, expected] of [
+    [rolePromptPrefix('lander') + '\n\n  Check the build.\n\nDetails follow.', 'Check the build.'],
+    ['True target: fix the cache.\n\nScope: tests', 'True target: fix the cache.'],
+    ['题'.repeat(79) + '💡', '题'.repeat(79) + '💡'],
+    ['💡'.repeat(81), '💡'.repeat(79) + '…'],
+    ['a'.repeat(65) + ' password=confidential', 'a'.repeat(65) + ' password=[red…']
+  ] as const) {
+    const response = await dispatch({ ...input, prompt })
+    const task: TaskCardState = await response.json()
+    assert.equal(task.title, expected)
+    assert.equal(task.turn.prompt, prompt)
+  }
 })
 
 test('an invalid role returns 400 without creating a task', async () => {
@@ -79,7 +134,7 @@ test('tasks without a role store null and legacy tasks without the role field st
   const roleDetail = store.detail(roleTask.id)!
   const roleBrief = taskBrief(roleDetail, null)
   assert.equal(roleBrief.role, 'research')
-  assert.ok(roleTask.title.includes('True target'))
+  assert.equal(roleTask.title, 'Research the cache.')
 })
 
 test('a role-bearing dispatch exposes the role in report and brief', async () => {
