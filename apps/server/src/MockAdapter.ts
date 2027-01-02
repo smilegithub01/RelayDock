@@ -1,9 +1,9 @@
 import { awaitingFollowUp } from '@relaydock/protocol'
 import type {
-  DispatchInput, HubSettings, ResourceSnapshot,
+  HubSettings, ResourceSnapshot,
   SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep, TaskType, ToolCallRecord
 } from '@relaydock/protocol'
-import type { AgentAdapter } from './adapter.js'
+import type { AdapterDispatch, AgentAdapter } from './adapter.js'
 import { changePending, setStatus, startFollowUp } from './turns.js'
 import { AdapterEvents } from './adapter.js'
 
@@ -52,7 +52,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       ['Audit dependencies', 'codex', 'audit', 5, 'src/audit.ts']
     ] as const
     for (const [i, [prompt, provider, taskType, step, file]] of Array.from(seeds.entries()).reverse()) {
-      const run = this.create({ prompt, provider, taskType }, `t_${106 - i}`, file, 180 + i * 30)
+      const run = this.create({ prompt, provider, taskType, taskId: `t_${106 - i}` }, file, 180 + i * 30)
       if (step === 0) run.readyAt = 120
       else {
         this.move(run, step)
@@ -78,13 +78,15 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     if (task.status === 'queued') this.queue.push(run)
   }
 
-  private create(input: DispatchInput, id: string, file: string, interval: number) {
+  private create(input: AdapterDispatch, file: string, interval: number) {
+    const { taskId: id } = input
     const run: Run = {
       ticks: 0, interval, file, readyAt: this.clock,
       steps: this.steps(1),
       card: {
         observedTurns: 0, suspectedStuck: false,
         id, executor: 'mock', cwdLabel: 'demo', provider: input.provider, ...(input.model && { model: input.model }),
+        ...(input.routedFrom && { routedFrom: input.routedFrom }),
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
         taskType: input.taskType, title: input.prompt,
         turn: { index: 1, prompt: input.prompt, status: 'queued' }, pending: [],
@@ -241,9 +243,9 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     this.snapshot()
   }
 
-  async dispatch(input: DispatchInput & { taskId: string }) {
+  async dispatch(input: AdapterDispatch) {
     // The API validates cwd in demo mode too. Simulated tasks never use the directory.
-    this.create(input, input.taskId, input.taskType === 'streaming_doc' ? 'docs/guide.md' : 'src/options.ts', 4)
+    this.create(input, input.taskType === 'streaming_doc' ? 'docs/guide.md' : 'src/options.ts', 4)
     this.snapshot()
   }
 

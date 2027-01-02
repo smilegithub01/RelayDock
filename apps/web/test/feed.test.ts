@@ -207,7 +207,7 @@ test('detail commits ordered unique updates, replays gaps and recovers a silent 
   assert.equal(frames.at(-1)?.detail?.blocks?.filter(b => b.kind === 'reply').length, 1)
 })
 
-test('a silent detail stream falls back to scoped REST polling and resumes live on an event', async t => {
+test('silent detail polling requests only deltas, then overlapping SSE resumes from the published cursor', async t => {
   const { app, store, tick } = createApp(undefined, {})
   const task = store.overview().tasks.find(item => item.status === 'running')!
   const frames: Feed[] = []
@@ -224,23 +224,103 @@ test('a silent detail stream falls back to scoped REST polling and resumes live 
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(paths, ['/api/overview', '/api/tasks/' + task.id])
 
+  const delta = () => '/api/events?since=' + encodeURIComponent(store.cursor)
+  const start = delta()
+  const before = store.cursor
+  tick()
   t.mock.timers.tick(silenceMs)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(states.at(-1), 'Polling')
-  assert.deepEqual(paths.slice(-2), ['/api/overview', '/api/tasks/' + task.id])
+  assert.deepEqual(paths.slice(2), [start])
+  assert.deepEqual(frames.at(-1)?.detail, store.detail(task.id))
+  assert.deepEqual(frames.at(-1)?.overview, store.overview())
 
   t.mock.timers.tick(pollMs)
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(frames.at(-1)?.detail, store.detail(task.id))
+  assert.deepEqual(paths.slice(2), [start, delta()])
+  assert.equal(frames.length, 2)
   const polled = paths.length
-  tick()
-  const event = store.next(frames.at(-1)!.overview.cursor)
+  const event = store.next(before)
   assert.ok(event)
   Stream.current.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event) }))
   t.mock.timers.tick(batchMs)
   assert.equal(states.at(-1), 'Live')
+  assert.equal(frames.length, 2)
+  const cursor = store.cursor
+  tick()
+  for (let next = store.next(cursor); next; next = store.next(next.id))
+    Stream.current.dispatchEvent(new MessageEvent(next.type, { data: JSON.stringify(next) }))
+  t.mock.timers.tick(batchMs)
+  assert.deepEqual(frames.at(-1)?.detail, store.detail(task.id))
+  assert.deepEqual(frames.at(-1)?.overview, store.overview())
   t.mock.timers.tick(pollMs)
   assert.equal(paths.length, polled)
+})
+
+test('polling drains truncated pages from the last delivered event without skipping global logs', async t => {
+  const { app, store } = createApp(undefined, {})
+  const paths: string[] = []
+  const frames: Feed[] = []
+  t.mock.method(globalThis, 'fetch', (path: string) => {
+    paths.push(path)
+    return app.request(path)
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  Object.defineProperty(globalThis, 'EventSource', { configurable: true, value: Stream })
+  const close = connect('logs', feed => frames.push(feed), () => {})
+  t.after(() => { close(); Reflect.deleteProperty(globalThis, 'EventSource') })
+  await new Promise(resolve => setImmediate(resolve))
+  const start = store.cursor
+  const taskId = store.tasks()[0]!.id
+  const emit = (line: string) => store.append({ type: 'task.log', line, taskId, turnIndex: 1, stream: 'stdout', ts: new Date().toISOString() })
+  for (let i = 0; i < 500; i++) emit(String(i))
+  const boundary = store.cursor
+  emit('last')
+  t.mock.timers.tick(silenceMs)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(frames.at(-1)?.overview.cursor, boundary)
+  t.mock.timers.tick(0)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(paths, ['/api/overview', '/api/logs', '/api/events?since=' + encodeURIComponent(start),
+    '/api/events?since=' + encodeURIComponent(boundary)])
+  assert.deepEqual(frames.at(-1)?.globalLogs, store.logSnapshot())
+  assert.equal(frames.at(-1)?.overview.cursor, store.cursor)
+})
+
+test('polling reloads only the selected scope on reset, HTTP error or an incomplete delta', async t => {
+  const { app, store, tick } = createApp(16, {})
+  const task = store.tasks()[0]!
+  const paths: string[] = []
+  const frames: Feed[] = []
+  let mode = 'reset'
+  t.mock.method(globalThis, 'fetch', (path: string) => {
+    paths.push(path)
+    if (path.startsWith('/api/events?')) {
+      if (mode === 'error') return new Response(null, { status: 503 })
+      if (mode === 'gap') return Response.json({ events: [], cursor: store.cursor, truncated: false, reset: false })
+    }
+    return app.request(path)
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  Object.defineProperty(globalThis, 'EventSource', { configurable: true, value: Stream })
+  const close = connect('tasks/' + task.id, feed => frames.push(feed), () => {})
+  t.after(() => { close(); Reflect.deleteProperty(globalThis, 'EventSource') })
+  await new Promise(resolve => setImmediate(resolve))
+  for (mode of ['reset', 'error', 'gap', 'ok']) {
+    paths.length = 0
+    const cursor = store.cursor
+    tick()
+    if (mode === 'reset') {
+      for (let n = 0; n < 5; n++) tick()
+      assert.equal(store.next(cursor), null)
+    }
+    t.mock.timers.tick(mode === 'reset' ? silenceMs : pollMs)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(paths, ['/api/events?since=' + encodeURIComponent(cursor),
+      ...(mode === 'ok' ? [] : ['/api/overview', '/api/tasks/' + task.id])])
+    assert.deepEqual(frames.at(-1)?.detail, store.detail(task.id))
+    assert.deepEqual(frames.at(-1)?.overview, store.overview())
+  }
 })
 
 test('snapshot polling never regresses a newer stream frame', () => {
@@ -250,4 +330,13 @@ test('snapshot polling never regresses a newer stream frame', () => {
   tick()
   const current: Feed = { overview: store.overview(), detail: store.detail(task.id) }
   assert.equal(mergeSnapshot(current, older), current)
+})
+
+test('a reset after restart drops the old detail if the new hub no longer knows the task', async () => {
+  const { app, store } = createApp(undefined, {})
+  const { id } = await (await app.request('/api/tasks/dispatch', { method: 'POST',
+    body: JSON.stringify({ provider: 'mock', taskType: 'general', prompt: 'Temporary' }) })).json()
+  const previous: Feed = { overview: store.overview(), detail: store.detail(id) }
+  const next: Feed = { overview: createApp(undefined, {}).store.overview(), missing: id }
+  assert.deepEqual(mergeSnapshot(previous, next), next)
 })

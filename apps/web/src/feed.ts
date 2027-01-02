@@ -1,6 +1,6 @@
-import { eventNames, logLimit, updateDetail } from '@relaydock/protocol'
+import { eventNames, isEventCursor, logLimit, updateDetail } from '@relaydock/protocol'
 import type {
-  ActionInput, AgentEvent, AgentProvider, DispatchInput, HubSettings, LogSnapshot, ModelCatalog, Overview,
+  ActionInput, AgentEvent, AgentProvider, DispatchInput, EventPage, ExecutorHealth, HubSettings, LogSnapshot, ModelCatalog, Overview,
   SteerInput, TaskBrief, TaskCommandResult, TaskCardState, TaskDetail, TaskReport, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult
 } from '@relaydock/protocol'
 
@@ -74,6 +74,7 @@ export function taskCommands() {
 
 export const api = {
   ...taskCommands(),
+  health: (signal: AbortSignal) => request<ExecutorHealth[]>('executors/health', { signal }),
   models: (provider: AgentProvider, signal: AbortSignal) =>
     request<ModelCatalog>('models?provider=' + encodeURIComponent(provider), { signal }),
   visibility: (input: VisibilityInput) => post<VisibilityResult>('visibility', input),
@@ -161,6 +162,7 @@ function cursorAfter(candidate: string, current: string) {
 
 /** Merge a REST snapshot without regressing state received from the stream. */
 export function mergeSnapshot(feed: Feed, snapshot: Feed): Feed {
+  if (cursorParts(snapshot.overview.cursor).epoch !== cursorParts(feed.overview.cursor).epoch) return snapshot
   const overview = cursorAfter(snapshot.overview.cursor, feed.overview.cursor) ? snapshot.overview : feed.overview
   const detail = snapshot.detail && (!feed.detail || cursorAfter(snapshot.detail.cursor, feed.detail.cursor))
     ? snapshot.detail : feed.detail
@@ -174,6 +176,18 @@ export function mergeSnapshot(feed: Feed, snapshot: Feed): Feed {
     detail,
     globalLogs,
   }
+}
+
+// The page cursor is the hub head. Only the last contiguous event is safe to acknowledge.
+function mergePage(feed: Feed, page: EventPage) {
+  if (page.reset !== false || !Array.isArray(page.events) || !isEventCursor(page.cursor)) return
+  const { epoch, sequence: start } = cursorParts(feed.overview.cursor)
+  const head = cursorParts(page.cursor)
+  const end = start + page.events.length
+  if (head.epoch !== epoch || end > head.sequence || page.truncated !== (end < head.sequence) ||
+      (page.truncated && !page.events.length) ||
+      page.events.some((event, i) => event.id !== `${epoch}:${start + i + 1}` || !eventNames.includes(event.type))) return
+  return page.events.length ? mergeBatch(feed, page.events) : feed
 }
 
 // Keep a single EventSource per route. Only request the full detail/log window when needed.
@@ -253,9 +267,20 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
     pollInFlight = true
     const before = current
     const run = generation
+    const active = () => polling && current === before && run === generation && !signal.aborted
+    let delay = pollMs
     try {
-      const next = mergeSnapshot(before, await snapshot())
-      if (polling && current === before && run === generation && !signal.aborted) {
+      let next: Feed | undefined
+      try {
+        const page = await request<EventPage>('events?since=' + encodeURIComponent(before.overview.cursor), { signal })
+        if (!active()) return
+        next = mergePage(before, page)
+        if (next && page.truncated) delay = 0
+      } catch (error) {
+        if (!active() || (error instanceof ApiError && error.status === 401)) return
+      }
+      if (!next) next = mergeSnapshot(before, await snapshot())
+      if (active()) {
         current = next
         if (next !== before) publish(next)
       }
@@ -264,7 +289,7 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
       // recover before the buffered stream produces another event.
     } finally {
       pollInFlight = false
-      schedulePoll(pollMs)
+      schedulePoll(delay)
     }
   }
 
@@ -299,10 +324,9 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
   }
 
   function subscribe(initial: Feed) {
-    let feed = initial
     // Explicit reconnects start at the last *published* cursor. Uncommitted
     // events in the old 160 ms buffer will therefore be replayed too.
-    const query = new URLSearchParams({ since: feed.overview.cursor })
+    const query = new URLSearchParams({ since: initial.overview.cursor })
     const token = accessToken()
     if (token) query.set('token', token)
     const stream = new EventSource('/api/events/stream?' + query)
@@ -337,11 +361,14 @@ export function connect(scope: string, publish: (feed: Feed) => void, status: (s
       timer ??= setTimeout(() => {
         timer = undefined
         const batch = pending.splice(0)
+        // Polling may have advanced the feed while the SSE connection was silent.
+        const feed = current
+        if (!feed || source !== stream) return
         const epoch = feed.overview.cursor.split(':')[0]
         if (batch.some(event => event.id.split(':')[0] !== epoch)) return void bootstrap()
         const next = mergeBatch(feed, batch)
         if (next.overview.cursor !== feed.overview.cursor) {
-          current = feed = next
+          current = next
           publish(next)
           armWatchdog(stream)
         }

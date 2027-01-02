@@ -6,12 +6,12 @@ import { redactor } from './redact.js'
 import { isModelId } from './modelId.js'
 import { changePending, setStatus, startFollowUp } from './turns.js'
 import type {
-  CliProvider, DispatchInput, HubSettings, ResourceSnapshot, SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep,
+  CliProvider, HubSettings, ResourceSnapshot, SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep,
   TokenMetrics, ToolCallRecord
 } from '@relaydock/protocol'
 import { AdapterEvents } from './adapter.js'
 import type { CliCheckpoint } from './taskFiles.js'
-import type { AgentAdapter } from './adapter.js'
+import type { AdapterDispatch, AgentAdapter } from './adapter.js'
 import { CliProcess } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
 import { childEnvironment, CliWorkspace } from './cliWorkspace.js'
@@ -134,7 +134,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     return new CliWorkspace(cwd ? this.snapshots : this.root, taskId, this.env, cwd)
   }
 
-  async dispatch(input: DispatchInput & { taskId: string }) {
+  async dispatch(input: AdapterDispatch) {
     const { taskId, taskType, prompt, cwd, model = this.defaultModel } = input
     const workspace = this.workspace(taskId, cwd)
     const job: Job = {
@@ -145,6 +145,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
         observedTurns: 0, suspectedStuck: false,
         id: taskId, taskType, ...(model && { model }), cwdLabel: this.redact(basename(workspace.cwd)), title: this.redact(prompt),
         provider: this.provider, executor: this.provider,
+        ...(input.routedFrom && { routedFrom: input.routedFrom }),
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
         turn: { index: 1, prompt: this.redact(prompt), status: 'queued' }, pending: [],
         createdAt: now(), updatedAt: now(), status: 'queued', stepCurrent: 0, stepTotal: 1,

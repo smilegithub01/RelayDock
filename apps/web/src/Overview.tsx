@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowRight, ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { attentionReason, awaitingFollowUp, matchesTitle, providers, reportedTokens, statuses, taskTypes } from '@relaydock/protocol'
-import type { AgentProvider, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
+import type { AgentProvider, ExecutorHealth, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType } from '@relaydock/protocol'
 import { api, taskCommands } from './feed'
 import { useDispatchModel } from './useDispatchModel'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
@@ -123,12 +123,56 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
   </motion.article>
 }
 
-function Sidebar({ overview }: { overview: Snapshot }) {
-  const { tasks, resources } = overview
+function Health({ overview }: { overview: Snapshot }) {
+  const [rows, setRows] = useState<ExecutorHealth[]>()
+  const [hover, setHover] = useState<AgentProvider>()
+  const [pinned, setPinned] = useState<AgentProvider>()
+  const selected = hover ?? pinned
+  const { resources, tasks } = overview
+  // Changes to hidden tasks don't appear in the grid. Recheck on the feed's
+  // clock as well, more often while someone is inspecting a timestamp.
+  const sample = Math.floor(Date.parse(resources.ts) / (selected ? 5000 : 60000))
+  const switches = JSON.stringify(resources.enabled)
+  const stuck = tasks.filter(task => task.suspectedStuck).map(task => task.id).join(',')
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    void api.health(signal).then(data => {
+      if (!signal.aborted) setRows(data)
+    }).catch(() => {
+      if (!signal.aborted) setRows([])
+    })
+    return () => controller.abort()
+  }, [switches, stuck, resources.visibilityRevision, sample, selected])
+  const current = rows?.find(row => row.provider === selected)
+  return <Panel className="health">
+    <h2>Executor health</h2>
+    <div className="health-list">
+      {rows?.map(({ provider, enabled, suspectedStuckTasks }) => {
+        const state = !enabled ? 'Disabled' : suspectedStuckTasks ? 'Suspected stall' : 'Enabled'
+        return <button key={provider} data-health={state} aria-pressed={pinned === provider}
+          aria-label={providerNames[provider] + ' · ' + state}
+          onPointerEnter={event => { if (event.pointerType === 'mouse') setHover(provider) }}
+          onPointerLeave={() => setHover(undefined)}
+          onClick={() => setPinned(pinned === provider ? undefined : provider)}>
+          <i className="dot"/>{providerNames[provider]}
+          {!enabled ? <small>停用</small> : suspectedStuckTasks > 0 && <small>疑似卡住</small>}
+        </button>
+      })}
+    </div>
+    <small role="status">{current ? <>最近事件 · {current.lastEventAt
+      ? <time dateTime={current.lastEventAt}>{new Date(current.lastEventAt).toLocaleString('zh-CN', { hour12: false })}</time>
+      : '暂无记录'}</> : rows?.length === 0 ? '健康信息暂不可用' : '点击查看最近事件'}</small>
+  </Panel>
+}
+
+function Sidebar({ overview, tasks }: { overview: Snapshot; tasks: TaskCardState[] }) {
+  const { resources } = overview
   const quotas = Object.values(resources.providerQuotas)
   const recent = tasks.filter(t => t.recentLogs.length)
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
   return <aside className="summary-rail">
+    <Health key={overview.cursor.split(':')[0]} overview={overview}/>
     {quotas.length > 0 && <Panel>
       <div className="row justify-between">
         <h2>Provider usage</h2>
@@ -273,7 +317,7 @@ export function Overview({ overview }: { overview: Snapshot }) {
               </> : <p>Enable a provider to start dispatching tasks.</p>}
             </Panel>)}
         </div>
-        <Sidebar overview={{ ...overview, tasks }}/>
+        <Sidebar overview={overview} tasks={tasks}/>
       </div>
     </div>
     {api.historyEnabled() && <HistoryList query={query} revision={overview.resources.visibilityRevision}/>}
