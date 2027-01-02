@@ -1,6 +1,7 @@
 {
   "name": "@relaydock/server",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev:demo": "tsx --conditions=development src/index.ts --demo",

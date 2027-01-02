@@ -1,0 +1,13 @@
+services:
+  relaydock:
+    build: .
+    init: true
+    environment:
+      RELAYDOCK_TOKEN: ${RELAYDOCK_TOKEN:?Set RELAYDOCK_TOKEN before starting RelayDock}
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - relaydock-data:/data
+
+volumes:
+  relaydock-data:

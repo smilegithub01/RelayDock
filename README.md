@@ -37,27 +37,57 @@ RelayDock includes an installable PWA shell and a needs-you inbox at `/inbox`. T
 
 ## Quick start
 
-Tested with **Node.js 26.15.1** and **pnpm 12.31.0** (pinned in [package.json](package.json)).
+Choose [Docker](#docker) for an isolated setup, the [one-click installer](#one-click-installer) to use local tools, or [manual development](#manual-development) for hot reload. Start from a checkout in Bash.
 
-### ① Demo（no CLI, no token）
+```bash
+git clone https://github.com/smilegithub01/RelayDock.git
+cd RelayDock
+```
+
+**A fresh checkout starts in Demo mode.** Tasks and provider activity are simulated. For real work, install Git and your chosen CLI (`codex`, `agy` or `opencode`), sign in as the server user and [enable the executor](#configuration). Neither the installer nor the image installs or signs in to a provider.
+
+### Docker
+
+Use Docker with Compose v2. Generate a strong, unique token in a password manager and paste it at the hidden prompt. Compose requires it at runtime. Keep the same shell open for subsequent Compose commands.
+
+```bash
+read -rsp 'RelayDock token: ' RELAYDOCK_TOKEN && echo
+export RELAYDOCK_TOKEN
+docker compose up --build -d --wait
+```
+
+Open [http://127.0.0.1:8787](http://127.0.0.1:8787) and enter the token. Compose publishes only on loopback. The container runs as `node` and keeps state and workspaces in the `relaydock-data` volume under `/data`. Stop with `docker compose down` to retain that volume. Docker administrators can inspect container environment variables.
+
+Host CLIs and logins are unavailable inside the container. For real tasks, extend the image with Git and the CLI, provide its login at runtime and set the executor switch in Compose. Keep credentials out of image layers.
+
+### One-click installer
+
+Use Node.js 22.13+ on the 22.x line or Node.js 24+ and [pnpm 12.31.0](package.json) (`npm install -g pnpm@12.31.0`). Use a dedicated account or point [local history](#local-history) at test data first. Enabling a token also enables access to that account's supported sessions.
+
+```bash
+scripts/install.sh
+node --env-file="$HOME/.config/relaydock/.env" apps/server/dist/index.js --serve-web
+```
+
+The [installer](scripts/install.sh) checks versions, installs locked dependencies, builds all workspaces and prints the start command. Use `scripts/install.sh --dry-run` to preview. Rerunning preserves the private token file. Open it in a trusted editor and copy the value after `RELAYDOCK_TOKEN=` into the login form at [http://127.0.0.1:8787](http://127.0.0.1:8787) (or the printed URL). Exported variables take precedence over the file.
+
+The built dashboard and API share `RELAYDOCK_PORT` on loopback. Press **Ctrl+C** to stop. To enable a signed-in CLI, set its switch, such as `RELAYDOCK_CODEX=1`, in the private file and restart the server.
+
+### Manual development
+
+Use the same Node.js and pnpm versions as the installer. For a local trial with simulated tasks, run
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm dev:demo
 ```
 
-Open [http://localhost:5173](http://localhost:5173) and look for **Demo** in the header. Press **Ctrl+C** to stop both processes.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173) and look for **Demo** in the header. This command ignores executor settings and tokens, keeps state in memory and uses API port 8790. Press **Ctrl+C** to stop both processes.
 
-### ② Real use
+For configured development, set [server variables](#configuration) in your shell, run `pnpm run doctor` and resolve any failures. Run `pnpm dev` for hot reload at `http://localhost:5173` or `pnpm start` to build and preview at `http://127.0.0.1:4173`. Both proxy to the local API on port 8787 by default.
 
-```bash
-git clone <your-repo-url> && cd RelayDock
-pnpm install --frozen-lockfile
-pnpm run doctor
-pnpm start
-```
-
-`pnpm run doctor` checks Node, CLI executables/versions, ports, writable data dirs, token presence (never prints the token value), and each effective config source (`env` / `config` / `default`). Fix any `FAIL` items it reports, then run `pnpm start` (builds web+server and serves the preview). For local development with hot reload, use `pnpm dev` instead.
+> [!IMPORTANT]
+> **Remote access** requires a trusted HTTPS tunnel or reverse proxy and a strong `RELAYDOCK_TOKEN`. Point it at the authenticated dashboard, verify that anonymous `GET /api/overview` returns `401` and redact SSE query strings from logs. Keep `dev:demo` local. RelayDock starts no tunnel. A temporary hostname change requires a fresh sign-in and [PWA installation](#pwa-and-temporary-tunnel-domains). See [Security](#security).
 
 <details>
 <summary>Try a review in Demo mode</summary>
@@ -68,7 +98,7 @@ pnpm start
 
 </details>
 
-### Release from a checkout
+## Release from a checkout
 
 On Linux with Bash, `ss`, `flock`, `nohup` and curl, install the locked dependencies first. From a clean repository root, select the branch and commit you intend to run. **Match the ports and data directory of the running instance.** A release interrupts active work.
 
@@ -106,7 +136,8 @@ The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `
 | `RELAYDOCK_ANTIGRAVITY` | Off | Set to `1` to run [`agy`](apps/server/src/AntigravityAdapter.ts). |
 | `RELAYDOCK_OPENCODE` | Off | Set to `1` to run [`opencode run`](apps/server/src/OpenCodeAdapter.ts). |
 | `RELAYDOCK_TOKEN` | Unset | Require a shared access token for all API requests and enable local history. |
-| `RELAYDOCK_PORT` | `8787` | API port on `127.0.0.1`. |
+| `RELAYDOCK_PORT` | `8787` | API port on loopback. Also serves the dashboard with `--serve-web`. Only `--container` listens on all container interfaces. |
+| `RELAYDOCK_WEB_PORT` | `4173` | Vite preview port for `pnpm start`. |
 | `RELAYDOCK_DATA_DIR` | `~/.local/share/relaydock` | Task snapshots / flags (separate dirs for demo vs real). |
 | `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | Parent dir for isolated CLI workspaces. |
 | `RELAYDOCK_<CLI>_MAX` | `2` | Concurrent tasks per executor (`<CLI>` = `CODEX`/`ANTIGRAVITY`/`OPENCODE`). |
@@ -254,7 +285,7 @@ For a handoff, send the previous task's `id` as `parentTaskId` with a fresh disp
 
 Click **续自** on a card to open its parent. In task detail, **谱系** links to the parent and lists direct children from the overview with their titles and statuses. An archived parent remains reachable by ID. The section stays hidden for tasks without a parent or visible children.
 
-Try this with the [Demo server](#quick-start), curl and jq. For a secured server, change the base URL and use your private curl configuration for authentication.
+Try this with the [in-memory Demo server](#manual-development), curl and jq. For a secured server, change the base URL and use your private curl configuration for authentication.
 
 ```bash
 api=http://127.0.0.1:8790/api
@@ -406,7 +437,7 @@ pnpm test
 pnpm build
 ```
 
-All **141 tests** passed on Node.js 26.15.1. The CLI tests use [local fixtures](apps/server/test/fixtures) and require no provider credentials.
+The CLI tests use [local fixtures](apps/server/test/fixtures) and require no provider credentials.
 
 ## Contributing
 
@@ -420,4 +451,4 @@ The workflow uses the built-in `GITHUB_TOKEN` with `contents: read` and `pull-re
 
 ## License
 
-No license has been chosen yet. All rights reserved for now.
+RelayDock is licensed under the [MIT License](LICENSE).
