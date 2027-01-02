@@ -1,5 +1,7 @@
 # RelayDock
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 Dispatch tasks to **Claude Code, Codex, Antigravity and OpenCode**, follow their progress and review changes in one browser tab.
 
 在一个工作台中派发任务、跟进多轮对话并审查代码改动。
@@ -445,6 +447,8 @@ Local history requires `RELAYDOCK_TOKEN`. By default, RelayDock reads supported 
 **Resuming runs the CLI.** Enable the matching executor and send a follow-up with **续聊** (resume). RelayDock creates a task using the original session ID and working directory. If the directory is missing, supply an existing absolute path. The CLI must still recognize the session and can write to its history and project files. RelayDock skips automatic Git patches for tasks resumed from imported history.
 
 ## Security
+
+See [SECURITY.md](SECURITY.md) for supported versions, private vulnerability reporting and the full trust model.
 
 - **Use only test or practice data.** Keep production code, personal data, and secrets out of tasks and history sources. [History import](#local-history) is read-only, but anyone with the shared token can read available sessions and control enabled executors.
 - **Workspace isolation is not a strong sandbox.** Agents inherit the server account's permissions. Use a dedicated, low-privilege account. Codex bypasses approvals and sandboxing, and Antigravity skips permission prompts. Review happens after execution. Rejecting a result does not undo file changes.

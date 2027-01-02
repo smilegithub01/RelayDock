@@ -1,6 +1,6 @@
 # RelayDock API
 
-> JSON over HTTP. Send Authorization: Bearer <token> on REST requests when RELAYDOCK_TOKEN is set. Missing or invalid credentials return 401. Use HTTPS for remote access. Keep task text and paths private. [Security](README.md#security)
+> JSON over HTTP. Send Authorization: Bearer <token> on REST requests when RELAYDOCK_TOKEN is set. Missing or invalid credentials return 401. Use HTTPS for remote access. Keep task text and paths private. [Security](README.md#security) · [Security policy](SECURITY.md) · [简体中文](README.zh-CN.md) (community translation; English README is canonical)
 
 ## Installation
 
@@ -11,7 +11,7 @@ Start from the [checkout](README.md#quick-start). Tasks are simulated in Demo mo
 - [Manual development](README.md#manual-development) — use the same Node.js and pnpm versions. Run `pnpm install --frozen-lockfile`, then `pnpm dev:demo` for a local, unauthenticated simulation at http://127.0.0.1:5173. For configured development run `pnpm run doctor` and `pnpm dev`. Never expose the unauthenticated demo through a tunnel.
 - [Offline doctor](README.md#first-run-doctor) — after installing dependencies, run `scripts/doctor.sh` or `pnpm run doctor` before startup. Use `scripts/doctor.sh --installed` for the installer environment. Plain `pnpm doctor` is pnpm's own command. RelayDock checks versions, loopback ports, token presence, executable paths and directory permissions. Login instructions are manual. No provider, model discovery or configuration writes. Exit 0 means checks passed, 2 means a missing local development token, 1 means failure. Installed mode requires a token.
 - [First task](README.md#first-task) — in Dispatch, 示例任务 fills an editable Git status check (general) or a request to create hi.txt if absent (coding). Selection keeps provider/model, clears role and never submits. Explicit Dispatch uses the normal window source and API. Demo · 演示数据 signals simulated results. Real mode sends the prompt to a local CLI with the server user's permissions.
-- [Contributing](CONTRIBUTING.md) covers setup, tests and pull requests.
+- [Contributing](CONTRIBUTING.md) covers setup, tests and pull requests. [SECURITY.md](SECURITY.md) covers supported versions, private GitHub Security Advisory reporting, the trust model and out-of-scope reports. Issue templates (bug and feature) and the pull request Done Checks template live in `.github/`. The English [README](README.md) is the canonical source; [README.zh-CN.md](README.zh-CN.md) is a community translation that may lag.
 
 ## Executors and usage
 
