@@ -35,7 +35,7 @@ export function App() {
       disconnect()
     }
   }, [scope, locked])
-  if (locked) return <main className="grid min-h-dvh place-items-center">
+  if (locked) return <main className="grid min-h-(--safe-height) place-items-center">
     <form className="panel grid gap-4 w-full max-w-sm" onSubmit={event => {
       event.preventDefault()
       const value = event.currentTarget.querySelector('input')!.value.trim()
