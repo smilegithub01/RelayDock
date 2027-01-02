@@ -1,12 +1,14 @@
-import type { AgentProvider, CliProvider, TaskCardState } from '@relaydock/protocol'
+import { cliProviders as quotaExecutors } from '@relaydock/protocol'
+import type { AgentProvider, TaskCardState } from '@relaydock/protocol'
+import { modelLabel } from './model'
 
-export const quotaExecutors = ['codex', 'antigravity', 'opencode'] as const satisfies readonly CliProvider[]
+export { quotaExecutors }
 export type QuotaExecutor = typeof quotaExecutors[number]
 export type QuotaExecutorFilter = QuotaExecutor | 'all'
 export type QuotaWindow = 7 | 14 | 30
 export type QuotaMetric = 'total' | 'output'
 
-export type QuotaTask = Pick<TaskCardState, 'id' | 'parentTaskId' | 'provider' | 'executor' | 'source' | 'model' | 'status' | 'observedTurns' | 'createdAt' | 'metrics'>
+export type QuotaTask = Pick<TaskCardState, 'id' | 'parentTaskId' | 'provider' | 'executor' | 'source' | 'model' | 'actualModel' | 'status' | 'observedTurns' | 'createdAt' | 'metrics'>
 
 export interface DailyUsage {
   date: string
@@ -75,6 +77,21 @@ export function tasksInWindow(tasks: readonly QuotaTask[], window: QuotaWindow, 
   })
 }
 
+// A missing counter is unknown, even if the other side reported a positive value.
+export function inputShare(tasks: readonly QuotaTask[], window: QuotaWindow, now: string, executor: QuotaExecutorFilter) {
+  let input = 0
+  let output = 0
+  for (const { metrics } of tasksInWindow(tasks, window, now, executor)) {
+    const incoming = validToken(metrics.input_tokens)
+    const outgoing = validToken(metrics.output_tokens)
+    if (incoming === undefined || outgoing === undefined) continue
+    input += incoming
+    output += outgoing
+  }
+  const total = input + output
+  return total ? { input, output, ratio: input / total } : undefined
+}
+
 export function aggregateDailyUsage(tasks: readonly QuotaTask[], window: QuotaWindow, now: string,
   executor: QuotaExecutorFilter = 'all'): DailyUsage[] {
   const dates = windowDates(window, now)
@@ -113,7 +130,7 @@ export function compositionBuckets(tasks: readonly QuotaTask[], window: QuotaWin
     const input = validToken(task.metrics.input_tokens)
     const output = validToken(task.metrics.output_tokens)
     if (input === undefined && output === undefined) continue
-    const label = mode === 'source' ? (task.source || '未记录来源') : (task.model || '未记录模型')
+    const label = mode === 'source' ? (task.source || '未记录来源') : modelLabel(task)
     const bucket = buckets.get(label) ?? { label, input: 0, output: 0, total: 0, tasks: 0 }
     bucket.input += input ?? 0
     bucket.output += output ?? 0

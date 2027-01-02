@@ -1,6 +1,6 @@
 # RelayDock
 
-A multi-agent command workbench for running **Codex**, **Antigravity**, and **OpenCode** from one browser tab.
+A multi-agent command workbench for running **Claude Code**, **Codex**, **Antigravity**, and **OpenCode** from one browser tab.
 
 在一个工作台中派发任务、跟进多轮对话并审查代码改动。
 
@@ -27,7 +27,7 @@ RelayDock includes an installable PWA shell and a needs-you inbox at `/inbox`. T
 
 | Workflow | What you can do |
 | --- | --- |
-| Dispatch tasks | Choose a CLI or prefix a prompt with `@codex`, `@antigravity`, or `@opencode`. [Pick a model](#model-selection) or leave the default. Each CLI task gets its own Git workspace by default. The [dispatch API](#dispatch-api) can target an existing directory. |
+| Dispatch tasks | Choose a CLI or prefix a prompt with `@claude`, `@codex`, `@antigravity`, or `@opencode`. [Pick a model](#model-selection) or leave the default. Each CLI task gets its own Git workspace by default. The [dispatch API](#dispatch-api) can target an existing directory. |
 | Follow the conversation | Your prompt appears immediately, before the server confirms delivery. The stream shows Markdown replies and inline tool calls as the CLI reports them. Scroll up to pause auto-scroll and return to the bottom to resume. |
 | Review changes | Open a diff summary card to inspect one turn's patch, switch to the cumulative diff, or download individual `.patch` files. |
 | Continue a session | Send a follow-up in the same CLI session and workspace, or queue instructions while a turn runs. [Import local history](#local-history) to pick up an earlier conversation. |
@@ -125,13 +125,14 @@ Use the [server configuration](#configuration) for `RELAYDOCK_PORT` (8787), `REL
 
 The [Adapter Hub](apps/server/src/hub.ts) selects its mode at startup: **Demo** (default) when no CLI switch is `1`; **Real** when any CLI switch is `1` (only selected executors accept tasks; failures do not fall back to simulation). For real tasks, configure the CLI's own auth and keep `RELAYDOCK_TOKEN` out of Vite (no `VITE_*`).
 
-The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `dataDir`, `port`, `webPort`, `stuckThresholdMs`, and `executors`. Each executor (`codex`, `antigravity`, `opencode`) accepts `enabled`, `bin` (absolute path), `defaultModel`, `models`, and `discoverModels`. Environment variables take priority over individual config fields. All fields are optional.
+The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `dataDir`, `port`, `webPort`, `stuckThresholdMs`, and `executors`. Each executor (`claude`, `codex`, `antigravity`, `opencode`) accepts `enabled`, `bin` (absolute path), `defaultModel`, `models`, and `discoverModels`. Environment variables take priority over individual config fields. All fields are optional.
 
 <details>
 <summary>Environment variables</summary>
 
 | Server variable | Default | Purpose |
 | --- | --- | --- |
+| `RELAYDOCK_CLAUDE` | Off | Set to `1` to run [Claude Code](apps/server/src/ClaudeAdapter.ts) with `claude --print`. |
 | `RELAYDOCK_CODEX` | Off | Set to `1` to run [`codex exec`](apps/server/src/CodexAdapter.ts). |
 | `RELAYDOCK_ANTIGRAVITY` | Off | Set to `1` to run [`agy`](apps/server/src/AntigravityAdapter.ts). |
 | `RELAYDOCK_OPENCODE` | Off | Set to `1` to run [`opencode run`](apps/server/src/OpenCodeAdapter.ts). |
@@ -140,22 +141,35 @@ The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `
 | `RELAYDOCK_WEB_PORT` | `4173` | Vite preview port for `pnpm start`. |
 | `RELAYDOCK_DATA_DIR` | `~/.local/share/relaydock` | Task snapshots / flags (separate dirs for demo vs real). |
 | `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | Parent dir for isolated CLI workspaces. |
-| `RELAYDOCK_<CLI>_MAX` | `2` | Concurrent tasks per executor (`<CLI>` = `CODEX`/`ANTIGRAVITY`/`OPENCODE`). |
+| `RELAYDOCK_<CLI>_MAX` | `2` | Concurrent tasks per executor (`<CLI>` = `CLAUDE`/`CODEX`/`ANTIGRAVITY`/`OPENCODE`). |
 | `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | Per-turn timeout ms. |
 | `RELAYDOCK_STUCK_THRESHOLD_MS` | `720000` | Warn after 12 minutes without a task event. Accepts positive integer milliseconds. |
+| `RELAYDOCK_<CLI>_BIN` | CLI command on PATH | Absolute path to the executable. |
 | `RELAYDOCK_<CLI>_MODEL` | CLI default | Default model for new tasks. |
 | `RELAYDOCK_<CLI>_MODELS` | Unset | Comma-separated model IDs without spaces. |
-| `RELAYDOCK_<CLI>_DISCOVER_MODELS` | On unless a list is supplied | Set to `1` to try the CLI first or `0` to skip discovery. |
+| `RELAYDOCK_<CLI>_DISCOVER_MODELS` | On unless a list is supplied | Set to `1` to try a supported CLI first or `0` to skip discovery. Claude Code uses configured options only. |
 
 In **Settings** you can pause a provider or change the shared concurrency limit (resets on restart). Daily usage counts CLI-reported tokens by each turn's start date in `Asia/Shanghai` (archived included; simulated/pre-import excluded).
 
 </details>
 
+### Claude Code
+
+Install `claude` and sign in as the server user. Set `RELAYDOCK_CLAUDE=1` or enable `executors.claude` in the config. Use `RELAYDOCK_CLAUDE_BIN` if the command is outside PATH. Run `pnpm run doctor` to check the executable. Select **Claude Code CLI** or type `@claude` in Dispatch. API clients can use `claude` for either `provider` or `fallbackProvider`.
+
+RelayDock sends the prompt over stdin to `claude --print --verbose --output-format stream-json` and keeps Claude's permission checks in place. Configure allowed tools for noninteractive use in Claude Code. Follow-ups pass `--resume` with the private session ID saved for that task. Local history import covers only the [listed sources](#local-history). Old `claude_code` Demo tasks remain simulated.
+
+For the model picker, set `RELAYDOCK_CLAUDE_MODELS` to a comma-separated list of IDs or aliases available to your account. `GET /api/models?provider=claude` reads this configuration without starting a conversation.
+
 ### Model selection
 
-In **Dispatch**, choose an executor and then a model. A prompt prefix such as `@codex` also switches the picker. The browser remembers the last selection per executor in local storage. Choose **默认模型** to clear it and use the executor default. A saved choice that's no longer in the list falls back to this option.
+In **Dispatch**, choose an executor and then a model. A prompt prefix such as `@codex` also switches the picker. The browser remembers the last selection per executor in local storage. Choose the first option to clear it and use the executor default. The picker shows the configured default or **默认（未指定）**. A saved choice that's no longer in the list falls back to this option.
 
-Task cards and detail pages show the selected, configured, or CLI-reported model. **默认** means the CLI chose a model without reporting its ID. Follow-ups keep the task's model and session across restarts. Changing a default affects new tasks.
+Set a default for new tasks with `RELAYDOCK_CLAUDE_MODEL`, `RELAYDOCK_OPENCODE_MODEL`, `RELAYDOCK_CODEX_MODEL`, or `RELAYDOCK_ANTIGRAVITY_MODEL`. The task's `model` keeps the explicit ID, the configured default or, when both are absent, the first model ID the CLI reports. Follow-ups keep that choice and session across restarts.
+
+Cards, details and Quotas prefer `actualModel`, the latest valid model ID reported by the CLI. This can differ from a selected alias. The UI falls back to `model` and then **默认（未指定）**. Reports and briefs omit `actualModel` when the CLI supplies no ID. A missing `model` remains `null` in those responses.
+
+**Quotas** shows the share of input tokens for the selected executor and time window. It divides total input by total input plus output, using only tasks with both counters. A zero denominator shows **暂不可用**. Claude's turn result reports fresh input, cache writes and cache reads separately. RelayDock adds these once. A high share can signal repeated context reads. Review the prompts before drawing conclusions about costs. RelayDock does not estimate charges.
 
 RelayDock queries enabled CLIs on demand with `opencode models --standalone`, `codex debug models`, or `agy models`. Each lookup has a five-second timeout and a five-minute cache. Overview loading is independent. Run `pnpm run doctor` to see each executor's default model, list source, and count.
 
@@ -173,7 +187,7 @@ To pin the picker options, set `models` in `relaydock.config.json`. Replace thes
 }
 ```
 
-Add `"discoverModels": true` to that executor to use the list only when CLI discovery fails, times out, or returns no valid IDs. With no available IDs, the picker offers only **默认模型**. Restart RelayDock after editing the config.
+Add `"discoverModels": true` to that executor to use the list only when CLI discovery fails, times out, or returns no valid IDs. With no available IDs, the picker offers only the default option. Restart RelayDock after editing the config.
 
 ### Dispatch API
 
@@ -195,9 +209,11 @@ IDs must start with an ASCII letter or digit and contain at most 256 characters.
 
 Every role template shares a skeleton with the true target, the scope and the explicit out-of-scope items, falsifiable done checks, evidence requirements, stop conditions and red lines (never fabricate numbers, never present mock or demo data as real, process documents must not enter the public repository). The server assembles the role's prompt prefix from the skeleton plus the role constraints. A supplied prompt follows the prefix. If the prompt is empty or missing, the prefix is the prompt placeholder.
 
+Every role asks agents to stop and report before exceeding three handoff round trips by default, isolate routine and scheduled work in separate sessions, and reuse skills for repeatable capabilities. These are prompt instructions. The server does not automatically hand off tasks or enforce a turn cap.
+
 The Web dispatch form has a role selector (optional, default no role). Task cards and the task detail show the role when a task has one.
 
-Send a JSON body to `POST /api/tasks/dispatch`. Omit `cwd` to create an isolated Git workspace. To run Codex, Antigravity, or OpenCode in an existing project, supply its absolute path **on the server**.
+Send a JSON body to `POST /api/tasks/dispatch`. Omit `cwd` to create an isolated Git workspace. To run Claude Code, Codex, Antigravity, or OpenCode in an existing project, supply its absolute path **on the server**.
 
 ```json
 {
@@ -299,7 +315,7 @@ curl -fsS "$api/tasks/$id/report" | jq
 
 `GET /api/tasks/:id/wait` returns `id`, `status`, `updatedAt` and `timedOut`. It returns immediately for `completed`, `failed`, `stopped` or `needs_review`. Otherwise it waits for one of those states or the deadline. Supply one integer `timeoutMs` from 1 to 600,000 (default 30,000). Invalid values return HTTP 400. A timeout returns HTTP 200 with the latest state and `timedOut: true`. Call again to keep waiting. Waiting uses no executor slot, and disconnecting leaves the task running.
 
-`GET /api/tasks/:id/report` works in any state. Both reads return HTTP 404 for an unknown task. The report includes `id`, `parentTaskId`, `provider`, `routedFrom`, `model`, `source`, `jobCardPath`, `role`, absolute `cwd`, `status`, `createdAt` and `updatedAt`. Missing parent, model, job card, workspace or creation time is `null`; a missing role is `null`. Treat the report as private because it can include local paths and reply text.
+`GET /api/tasks/:id/report` works in any state. Both reads return HTTP 404 for an unknown task. The report includes `id`, `parentTaskId`, `provider`, `routedFrom`, `model`, optional `actualModel`, `source`, `jobCardPath`, `role`, absolute `cwd`, `status`, `createdAt` and `updatedAt`. Missing parent, model, job card, workspace or creation time is `null`; a missing role is `null`. Treat the report as private because it can include local paths and reply text.
 
 | Report field | Interpretation |
 | --- | --- |
@@ -327,7 +343,7 @@ RelayDock derives evidence and checks from the stored task snapshot without runn
 
 ### Handoff brief
 
-Use `GET /api/tasks/:id/brief` before changing executors or continuing a long conversation. It reads the stored snapshot in any state, calls no model and returns HTTP 404 for an unknown task. Treat the response as private. It includes the report's `id`, `parentTaskId`, `provider`, `routedFrom`, `model`, `status`, `source`, `jobCardPath`, `role`, masked `cwd`, `observedTurns` and `usage`, including the same nulls for unavailable values.
+Use `GET /api/tasks/:id/brief` before changing executors or continuing a long conversation. It reads the stored snapshot in any state, calls no model and returns HTTP 404 for an unknown task. Treat the response as private. It includes the report's `id`, `parentTaskId`, `provider`, `routedFrom`, `model`, optional `actualModel`, `status`, `source`, `jobCardPath`, `role`, masked `cwd`, `observedTurns` and `usage`, including the same nulls for unavailable values.
 
 | Field | Content | Omission flag |
 | --- | --- | --- |
@@ -383,7 +399,7 @@ flowchart LR
     Web[React web UI] -->|REST| API[Hono server]
     API -->|SSE| Web
     API <--> Hub[Adapter Hub]
-    Hub <--> CLI["Codex · Antigravity · OpenCode"]
+    Hub <--> CLI["Claude Code · Codex · Antigravity · OpenCode"]
     Hub <--> Mock["MockAdapter (demo only)"]
 ```
 
@@ -423,7 +439,7 @@ After a restart, queued tasks stay paused until you choose **Resume**. A previou
 
 ## Roadmap
 
-- **Planned executors** — Claude Code and Local Ollama. Both currently appear only as simulated providers in Demo mode.
+- **Planned executor** — Local Ollama currently appears only in Demo mode.
 - **Planned desktop app** — Tauri.
 
 ## Development

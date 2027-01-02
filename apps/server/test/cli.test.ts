@@ -19,7 +19,7 @@ function git(cwd: string, ...args: string[]) {
 
 async function setup(t: TestContext, enabled: readonly CliProvider[], persist = false) {
   const fixtures = join(import.meta.dirname, 'fixtures')
-  for (const cli of ['codex', 'agy', 'opencode']) await access(join(fixtures, cli), constants.X_OK)
+  for (const cli of ['codex', 'agy', 'opencode', 'claude']) await access(join(fixtures, cli), constants.X_OK)
   const root = await mkdtemp(join(tmpdir(), 'relaydock-cli-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const env: NodeJS.ProcessEnv = {
@@ -518,16 +518,16 @@ for (const [provider, tool, input, output] of [
   })
 }
 
-test('three independent queues share global capacity and retain all CLI metrics across hub ticks', async t => {
+test('all independent queues share global capacity and retain all CLI metrics across hub ticks', async t => {
   const { resources, dispatch, detail, post, action, tick, until } = await setup(t, cliProviders)
   const enabled = Object.fromEntries(cliProviders.map(key => [key, true]))
-  const configure = () => post('settings', { enabled, maxSlots: 3 })
+  const configure = () => post('settings', { enabled, maxSlots: cliProviders.length })
   const base = resources().global.activeSlots
   assert.equal(base, 0)
   const first = await Promise.all(cliProviders.map(p => dispatch(p, 'wait')))
   const next = await Promise.all(cliProviders.map(p => dispatch(p, 'next')))
   const queued = (provider: CliProvider) => next.find(id => detail(id).task.provider === provider)!
-  assert.equal(resources().global.activeSlots, base + 3)
+  assert.equal(resources().global.activeSlots, base + cliProviders.length)
   assert.ok(first.every(id => detail(id).task.status === 'running'))
   assert.ok(next.every(id => detail(id).task.status === 'queued'))
   enabled.opencode = false
@@ -541,7 +541,8 @@ test('three independent queues share global capacity and retain all CLI metrics 
   tick()
   const { providerQuotas, taskMetrics, global } = resources()
   assert.equal(global.activeSlots, base)
-  assert.deepEqual(resources().today, { input_tokens: 58, output_tokens: 11 })
+  assert.deepEqual(resources().today, { input_tokens: 74, output_tokens: 15 })
+  assert.equal(providerQuotas.claude?.usedTokens, 20)
   assert.equal(providerQuotas.antigravity?.usedTokens, 14)
   assert.equal(providerQuotas.opencode?.usedTokens, 35)
   assert.equal(providerQuotas.codex?.usedTokens, 20)
@@ -829,3 +830,117 @@ test('a damaged CLI checkpoint recovers its session, interrupted turn and steer 
   assert.equal(final.task.observedTurns, 3)
   assert.ok(final.steps.some(step => step.turnIndex === 3 && step.label.startsWith('Resume')))
 })
+
+test('Claude stream-json fixture routes fallback, records actual model and accounts for one result per turn', async t => {
+  const { get, post, until, restart, resources } = await setup(t, ['claude'], true)
+  const env = {
+    RELAYDOCK_CLAUDE_MODEL: 'alias', RELAYDOCK_CLAUDE_MODELS: 'alias,other',
+    FIXTURE_MODEL: 'alias', FIXTURE_INIT_MODEL: 'initial', FIXTURE_REPORTED_MODEL: 'fixture-resolved'
+  }
+  const store = restart(env)
+  const start = store.cursor
+  const response = await post('tasks/dispatch', {
+    provider: 'codex', fallbackProvider: 'claude', taskType: 'coding', prompt: 'duplicate'
+  })
+  assert.equal(response.status, 201)
+  const { id, model, executor, routedFrom }: TaskCardState = await response.json()
+  assert.equal(model, 'alias')
+  assert.equal(executor, 'claude')
+  assert.equal(routedFrom, 'codex')
+  const path = 'tasks/' + id
+  const completed = () => until(id, detail => detail.task.status === 'completed')
+  const first = await completed()
+  assert.equal(first.task.actualModel, 'fixture-resolved')
+  assert.deepEqual(first.task.turn.usage, { input_tokens: 16, output_tokens: 4 })
+  assert.equal(resources().providerQuotas.claude?.usedTokens, 20)
+  assert.deepEqual(first.logs.map(entry => entry.line), ['Starting', 'OK'])
+  assert.deepEqual(first.blocks?.map(block => block.kind), ['reply', 'tool', 'tool', 'reply'])
+  assert.deepEqual(first.tools.map(tool => [tool.name, tool.status, tool.inputPreview, tool.outputPreview]), [
+    ['Read', 'error', '{"file_path":"sample.txt"}', 'missing'], ['Write', 'ok', '{"content":"duplicate"}', 'saved']
+  ])
+  const events = store.eventsSince(start).events
+  assert.ok(events.some(event => event.type === 'task.state' && event.payload.actualModel === 'fixture-resolved'))
+  assert.ok(!JSON.stringify(events).includes('fixture-claude-session'))
+  const health: ExecutorHealth[] = await (await get('executors/health')).json()
+  assert.equal(health[0]?.provider, 'claude')
+  assert.deepEqual(health[0]?.quota, { reported: true, online: true, usedTokens: 20 })
+  assert.equal((await (await get('search?q=fixture-resolved')).json()).results[0].id, id)
+  restart({ ...env, RELAYDOCK_CLAUDE_MODEL: 'changed', FIXTURE_REPORTED_MODEL: 'fixture-next' })
+  for (const endpoint of ['report', 'brief']) {
+    const summary: TaskReport | TaskBrief = await (await get(path + '/' + endpoint)).json()
+    assert.equal(summary.actualModel, 'fixture-resolved')
+    assert.equal(summary.model, 'alias')
+    assert.equal(summary.routedFrom, 'codex')
+  }
+  const instruction = '--literal prompt\nwith spaces'
+  assert.equal((await post(path + '/steer', { instruction })).status, 200)
+  const next = await completed()
+  assert.equal(next.task.model, 'alias')
+  assert.equal(next.task.actualModel, 'fixture-next')
+  assert.deepEqual(next.task.recentLogs, ['Resuming', 'OK'])
+  assert.equal(next.tools.at(-1)?.inputPreview, JSON.stringify({ content: instruction }))
+  assert.equal(resources().providerQuotas.claude?.usedTokens, 40)
+  assert.equal((await post(path + '/steer', { instruction: 'expired' })).status, 200)
+  const expired = await until(id, detail => detail.task.status === 'failed')
+  assert.equal(expired.task.sessionIssue, 'expired')
+  assert.ok(!JSON.stringify(expired).includes('fixture-claude-session'))
+})
+
+test('Claude rejects incomplete and error results, masks diagnostics and handles result-only output', async t => {
+  const { dispatch, until, restart, secret } = await setup(t, ['claude'])
+  restart({ FIXTURE_REPORTED_MODEL: secret })
+  const partial = await dispatch('claude', 'partial')
+  const incomplete = await until(partial, d => d.task.status === 'failed')
+  assert.match(incomplete.task.recentLogs.join(' '), /did not report completion/)
+  assert.equal(incomplete.task.actualModel, undefined)
+  assert.equal(incomplete.task.turn.usage, undefined)
+  const error = await dispatch('claude', 'fail')
+  const failed = await until(error, d => d.task.status === 'failed')
+  assert.match(failed.task.recentLogs.join(' '), /denied \[redacted\]/)
+  assert.ok(!JSON.stringify(failed).includes(secret))
+  const limited = await dispatch('claude', 'limit')
+  const limit = await until(limited, d => d.task.status === 'failed')
+  assert.match(limit.task.recentLogs.join(' '), /429/)
+  assert.deepEqual(limit.task.turn.usage, { input_tokens: 0, output_tokens: 3 })
+  const only = await dispatch('claude', 'result only')
+  const { task } = await until(only, d => d.task.status === 'completed')
+  assert.deepEqual(task.recentLogs, ['Result text'])
+  assert.equal(task.actualModel, 'fixture-only')
+  assert.equal(task.turn.usage, undefined)
+})
+
+test('Claude is opt-in and legacy claude_code snapshots without model fields stay simulated', async t => {
+  const { post, root, restart, get } = await setup(t, [], true)
+  const input = { provider: 'claude', taskType: 'general', prompt: 'Old demo' }
+  const card: TaskCardState = await (await post('tasks/dispatch', input)).json()
+  assert.equal(card.executor, 'mock')
+  const file = join(root, 'state', card.id + '.json')
+  const snapshot = JSON.parse(await readFile(file, 'utf8'))
+  snapshot.detail.task.provider = 'claude_code'
+  await writeFile(file, JSON.stringify(snapshot))
+  const restored = restart().detail(card.id)!.task
+  assert.equal(restored.executor, 'mock')
+  assert.equal(restored.provider, 'claude')
+  for (const endpoint of ['report', 'brief']) {
+    const result = await (await get('tasks/' + card.id + '/' + endpoint)).json()
+    assert.equal(result.model, null)
+    assert.equal(result.actualModel, undefined)
+  }
+  restart({ RELAYDOCK_CODEX: '1' })
+  assert.equal((await get('models?provider=claude')).status, 409)
+  assert.equal((await post('tasks/dispatch', input)).status, 409)
+})
+
+for (const provider of cliProviders) {
+  test(provider + ' distinguishes a reported model from the pinned dispatch choice', async t => {
+    const { post, restart, until, get } = await setup(t, [provider])
+    restart({ FIXTURE_MODEL: 'alias', FIXTURE_REPORTED_MODEL: 'fixture-actual' })
+    const response = await post('tasks/dispatch', { provider, model: 'alias', taskType: 'general', prompt: 'first' })
+    const { id }: TaskCardState = await response.json()
+    const { task } = await until(id, detail => detail.task.status === 'completed')
+    assert.equal(task.model, 'alias')
+    assert.equal(task.actualModel, 'fixture-actual')
+    assert.equal((await (await get('tasks/' + id + '/report')).json()).actualModel, 'fixture-actual')
+    assert.equal((await (await get('tasks/' + id + '/brief')).json()).actualModel, 'fixture-actual')
+  })
+}

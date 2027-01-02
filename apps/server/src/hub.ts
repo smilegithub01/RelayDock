@@ -4,6 +4,7 @@ import { AdapterRegistry } from './adapter.js'
 import type { CliAdapter } from './CliAdapter.js'
 import { AntigravityAdapter } from './AntigravityAdapter.js'
 import { OpenCodeAdapter } from './OpenCodeAdapter.js'
+import { ClaudeAdapter } from './ClaudeAdapter.js'
 import { CodexAdapter } from './CodexAdapter.js'
 import type { EventStore } from './store.js'
 import { Idempotency } from './idempotency.js'
@@ -21,6 +22,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   const cliFor = (provider: string) => adapters.find(adapter => adapter.provider === provider)
   const restoredCwds = new Map<string, string>()
   const activeSlots = () => adapters.reduce((sum, adapter) => sum + adapter.activeSlots, 0)
+  if (env.RELAYDOCK_CLAUDE === '1') adapters.push(new ClaudeAdapter(env, refresh))
   if (env.RELAYDOCK_CODEX === '1') adapters.push(new CodexAdapter(env, refresh))
   if (env.RELAYDOCK_ANTIGRAVITY === '1') adapters.push(new AntigravityAdapter(env, refresh))
   if (env.RELAYDOCK_OPENCODE === '1') adapters.push(new OpenCodeAdapter(env, refresh))

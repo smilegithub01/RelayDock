@@ -28,6 +28,9 @@ test('dispatch stores each of the five roles and puts the role skeleton in the p
     assert.ok(task.turn.prompt.includes('Evidence'))
     assert.ok(task.turn.prompt.includes('Stop conditions'))
     assert.ok(task.turn.prompt.includes('Red lines'))
+    assert.match(task.turn.prompt, /handoffs between agents to 3 round trips by default.*stop and report/)
+    assert.match(task.turn.prompt, /routine and scheduled tasks in separate sessions/)
+    assert.match(task.turn.prompt, /Use skills.*Do not create a bot for each skill/)
     assert.equal(task.turn.prompt.endsWith('Do the work.'), true)
     // The stored task and the overview expose the same role.
     assert.equal(store.overview().tasks.find(item => item.id === task.id)!.role, role)

@@ -10,10 +10,12 @@ import { redactor } from './redact.js'
 
 const execute = promisify(execFile)
 const args = {
+  // Use the configured Claude catalog so discovery cannot start a paid prompt.
+  claude: undefined,
   opencode: ['models', '--standalone'],
   antigravity: ['models'],
   codex: ['debug', 'models']
-} satisfies Record<CliProvider, string[]>
+} satisfies Record<CliProvider, string[] | undefined>
 
 function parse(provider: CliProvider, stdout: string): unknown[] {
   if (provider === 'codex') {
@@ -43,9 +45,10 @@ export function createModelCatalog(env: NodeJS.ProcessEnv, timeout = 5000) {
     const defaultModel = env[prefix + '_MODEL']
     const base = { provider, ...(isModelId(defaultModel, redact) && { defaultModel }) }
     const discover = env[prefix + '_DISCOVER_MODELS'] ?? (configured === undefined ? '1' : '0')
-    if (env[prefix] === '1' && discover === '1') {
+    const listArgs = args[provider]
+    if (listArgs && env[prefix] === '1' && discover === '1') {
       try {
-        const { stdout } = await execute(env[prefix + '_BIN'] ?? commands[provider], args[provider], {
+        const { stdout } = await execute(env[prefix + '_BIN'] ?? commands[provider], listArgs, {
           env: child, timeout, killSignal: 'SIGKILL', shell: false, maxBuffer: 4 * 1024 * 1024
         })
         const models = ids(parse(provider, stdout))

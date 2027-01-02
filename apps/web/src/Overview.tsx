@@ -5,6 +5,7 @@ import { motion } from 'motion/react'
 import { attentionReason, awaitingFollowUp, matchesTitle, providers, reportedTokens, roles, statuses, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, ExecutorHealth, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType, TaskRole } from '@relaydock/protocol'
 import { api, taskCommands } from './feed'
+import { modelLabel, unspecifiedModel } from './model'
 import { useDispatchModel } from './useDispatchModel'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
 import { HistoryList } from './History'
@@ -100,7 +101,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         <time className="ml-auto" dateTime={task.updatedAt} title={task.updatedAt}>{relativeTime(task.updatedAt, resources.ts)}</time>
       </div>
       <div className="task-meta row gap-3">
-        <small className="task-model truncate" title={task.model}><span>模型 · </span>{task.model ?? '默认'}</small>
+        <small className="task-model truncate" title={modelLabel(task)}><span>模型 · </span>{modelLabel(task)}</small>
         <small className="task-source truncate" title={'来源 · ' + task.source}><span>来源 · </span>{task.source}</small>
         <ObservedTurns task={task}/>
         {task.role && <small className="task-role truncate" title={'角色 · ' + task.role}><span>角色 · </span>{task.role}</small>}
@@ -210,7 +211,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   const mention = providers.find(key => prefix === '@' + key)
   const preferred = mention ?? selected
   const provider = preferred && choices.includes(preferred) ? preferred : choices[0]
-  const { model, models, select, loading, restoring } = useDispatchModel(provider)
+  const { model, models, defaultModel, select, loading, restoring } = useDispatchModel(provider)
   const [taskType, setTaskType] = useState<TaskType>('coding')
   const [role, setRole] = useState<TaskRole | undefined>()
   const { run, busy, message } = useCommand()
@@ -256,7 +257,7 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
           {key => key === '' ? '无角色' : roleNames[key]}
         </Select>
         <Select label="Dispatch model" value={model} options={['', ...models]} onChange={select}>
-          {id => id || (loading ? '加载模型…' : '默认模型')}
+          {id => id || (loading ? '加载模型…' : defaultModel ? '默认 · ' + defaultModel : unspecifiedModel)}
         </Select>
         <button className="primary ml-auto" disabled={busy || restoring || !prompt.trim()}>
           Dispatch <kbd>↵</kbd><ArrowUp size={15}/>

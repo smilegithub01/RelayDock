@@ -1,11 +1,13 @@
 
-export const cliProviders = ['opencode', 'codex', 'antigravity'] as const
-export const providers = ['claude_code', ...cliProviders, 'ollama', 'mock'] as const
+export const historyProviders = ['opencode', 'codex', 'antigravity'] as const
+export const cliProviders = ['claude', ...historyProviders] as const
+export const providers = [...cliProviders, 'ollama', 'mock'] as const
 export const statuses = ['queued', 'running', 'streaming', 'building', 'needs_review', 'completed', 'failed', 'stopped'] as const
 export const taskTypes = ['coding', 'streaming_doc', 'building', 'review', 'audit', 'general'] as const
 export const actions = ['pause', 'resume', 'stop', 'approve', 'reject'] as const
 export const roles = ['research', 'formalizer', 'executor', 'perf', 'lander'] as const
 
+export type HistoryProvider = typeof historyProviders[number]
 export type CliProvider = typeof cliProviders[number]
 export type AgentProvider = typeof providers[number]
 export type TaskStatus = typeof statuses[number]
@@ -87,7 +89,8 @@ export interface TaskCardState {
   provider: AgentProvider;
   routedFrom?: AgentProvider
   executor: 'mock' | CliProvider;
-  model?: string; // Omitted when the CLI chooses an unreported default.
+  model?: string // Pinned argument for follow-ups, including the first reported native default.
+  actualModel?: string // Latest model ID reported by the CLI. Absent on legacy and simulated tasks.
   source: string;
   role?: TaskRole | null; // Omitted for tasks dispatched before role templates.
   jobCardPath?: string;
@@ -143,6 +146,7 @@ export interface TaskWaitResult extends Pick<TaskCardState, 'id' | 'status' | 'u
 interface TaskSummary extends Pick<TaskCardState, 'id' | 'parentTaskId' | 'provider' | 'source' | 'status' | 'observedTurns'> {
   routedFrom: AgentProvider | null
   model: string | null
+  actualModel?: string
   jobCardPath: string | null
   cwd: string | null
   usage: NonNullable<TaskTurn['usage']> | null
@@ -349,14 +353,14 @@ export function matchesTitle(title: string, query: string) {
 
 export interface HistoryItem {
   id: string
-  provider: CliProvider
+  provider: HistoryProvider
   title: string
   updatedAt: string
 }
 export interface HistoryPage {
   items: HistoryItem[]
   total: number
-  skipped: Record<CliProvider, number>
+  skipped: Record<HistoryProvider, number>
 }
 export interface ResumeInput { instruction: string; cwd?: string; idempotencyKey?: string }
 export interface HistoryDetail {

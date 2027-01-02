@@ -4,7 +4,7 @@ import type { Visibility } from '../visibility.js'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import type { CliProvider, HistoryItem, HistoryPage } from '@relaydock/protocol'
+import type { HistoryProvider, HistoryItem, HistoryPage } from '@relaydock/protocol'
 import { redactor } from '../redact.js'
 import { codex } from './codex.js'
 import { openCode } from './opencode.js'
@@ -81,7 +81,7 @@ export function historyIndex(env: NodeJS.ProcessEnv, visibility: Visibility) {
         source: item.provider, external_id: session, eligible: Date.parse(item.updatedAt) < cutoff
       }))
     },
-    async page(provider: CliProvider | undefined, offset: number, limit: number,
+    async page(provider: HistoryProvider | undefined, offset: number, limit: number,
       query: string, hidden: boolean): Promise<HistoryPage> {
       const { items, skipped } = await get()
       const matches = items.filter(item => visibility.hidden(item.id) === hidden &&

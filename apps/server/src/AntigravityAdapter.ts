@@ -25,7 +25,7 @@ const antigravity: CliDriver = {
         const usage = isObject(result.usage) ? result.usage : {}
         const response = typeof result.response === 'string' ? result.response.trim() : ''
         return {
-          completed: true, session: typeof result.conversation_id === 'string' ? result.conversation_id : undefined,
+          completed: true, model: result.model, session: typeof result.conversation_id === 'string' ? result.conversation_id : undefined,
           log: response !== lastResponse ? response : undefined,
           usage: { input: usage.input_tokens, output: usage.output_tokens }
         }

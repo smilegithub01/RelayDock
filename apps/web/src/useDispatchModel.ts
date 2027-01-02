@@ -35,7 +35,7 @@ export function useDispatchModel(provider?: AgentProvider) {
     } catch { /* The selection still works with storage disabled. */ }
   }
   return {
-    models, select, model: models.includes(selected) ? selected : '',
+    models, select, defaultModel: current?.defaultModel, model: models.includes(selected) ? selected : '',
     loading: !current, restoring: !current && !!selected
   }
 }

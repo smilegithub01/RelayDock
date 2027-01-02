@@ -7,6 +7,9 @@ const sharedLines = [
   'Done checks: each check must be falsifiable (it can pass or fail by observable evidence).',
   'Evidence: every done check must be backed by stored evidence (diff, reply, log or command output).',
   'Stop conditions: stop when all done checks pass or a red line is hit, and report the reason.',
+  'Limit handoffs between agents to 3 round trips by default. Before another round, stop and report progress and blockers.',
+  'Run routine and scheduled tasks in separate sessions to keep the main conversation clear.',
+  'Use skills for repeatable capabilities. Do not create a bot for each skill.',
   'Red lines: never fabricate numbers; never present mock or demo data as real; process documents must not enter the public repository.'
 ]
 

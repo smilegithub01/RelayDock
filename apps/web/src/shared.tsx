@@ -5,7 +5,7 @@ import type { AgentProvider, ResourceSnapshot, TaskCardState, TaskStatus, TaskTy
 import { attentionReason, providers, resolveBotState } from '@relaydock/protocol'
 
 export const providerNames: Record<AgentProvider, string> = {
-  claude_code: 'Claude Code', opencode: 'OpenCode', codex: 'Codex', antigravity: 'Antigravity', ollama: 'Local Ollama', mock: 'Mock'
+  claude: 'Claude Code', opencode: 'OpenCode', codex: 'Codex', antigravity: 'Antigravity', ollama: 'Local Ollama', mock: 'Mock'
 }
 export function enabledProviders(resources: ResourceSnapshot) {
   return providers.filter(provider => resources.enabled[provider])
@@ -44,7 +44,7 @@ export function MetricSummary({ metrics }: { metrics: TokenMetrics }) {
 export function ProviderIcon({ provider }: { provider: AgentProvider }) {
   if (provider === 'mock') return <Box size={17} color="var(--muted)" />
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    {provider === 'claude_code' && <g stroke="#ec9266" strokeWidth="2.5" strokeLinecap="round">
+    {provider === 'claude' && <g stroke="#ec9266" strokeWidth="2.5" strokeLinecap="round">
       {Array.from({ length: 12 }, (_, i) =>
         <path key={i} d={i % 2 ? 'M12 12V3.5' : 'M12 12V1.5'} transform={`rotate(${i * 30} 12 12)`} />)}
     </g>}

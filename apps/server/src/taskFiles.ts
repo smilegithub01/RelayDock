@@ -82,6 +82,10 @@ function decode(name: string, value: unknown) {
   const saved = value as SavedTask
   const { detail, cli, receipts } = saved
   const { task } = detail
+  // The former Claude identifier belonged exclusively to Demo. Keep its executor unchanged.
+  const legacyClaude: string = 'claude_code'
+  if (task.executor === 'mock' && task.provider === legacyClaude) task.provider = 'claude'
+  if (task.routedFrom === legacyClaude) task.routedFrom = 'claude'
   if (![1, 2].includes(saved.version) || name !== task.id + '.json' ||
       !statuses.includes(task.status) || !providers.includes(task.provider) ||
       (task.executor !== 'mock' && !cliProviders.includes(task.executor)) ||

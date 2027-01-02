@@ -85,3 +85,19 @@ test('manual lists skip the CLI, discovery failures use the configured list then
   const demo = createModelCatalog({ PATH: process.env.PATH, RELAYDOCK_OPENCODE_BIN: bin })
   assert.deepEqual(await demo('opencode'), { provider: 'opencode', source: 'default', models: [] })
 })
+
+test('Claude catalog returns configured choices or native default without invoking a prompt', async t => {
+  const { config, file } = fixture(t)
+  const env = config({ enabled: false }, {
+    RELAYDOCK_CLAUDE: '1', RELAYDOCK_CLAUDE_BIN: bin, RELAYDOCK_CLAUDE_DISCOVER_MODELS: '1',
+    RELAYDOCK_CLAUDE_MODEL: 'alias', RELAYDOCK_CLAUDE_MODELS: 'alias,other,alias'
+  })
+  const { app, shutdown } = createApp(undefined, env)
+  t.after(shutdown)
+  assert.deepEqual(await (await app.request('/api/models?provider=claude')).json(), {
+    provider: 'claude', source: 'configured', defaultModel: 'alias', models: ['alias', 'other']
+  })
+  const native = createModelCatalog({ ...env, RELAYDOCK_CLAUDE_MODEL: undefined, RELAYDOCK_CLAUDE_MODELS: undefined })
+  assert.deepEqual(await native('claude'), { provider: 'claude', source: 'default', models: [] })
+  assert.equal(existsSync(file), false)
+})

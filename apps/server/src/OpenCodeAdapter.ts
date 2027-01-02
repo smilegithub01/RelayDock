@@ -21,8 +21,13 @@ const openCode: CliDriver = {
       const part = event.part
       const id = event.sessionID ?? part.sessionID
       const session = typeof id === 'string' ? id : undefined
-      if (event.type === 'step_start') return { session, model: event.model ?? part.model, completed: false }
-      if (event.type === 'text' && typeof part.text === 'string') return { session, log: part.text }
+      const rawModel = event.model ?? part.model
+      const source = isObject(rawModel) ? rawModel : part
+      const model = typeof rawModel === 'string' ? rawModel
+        : typeof source.providerID === 'string' && typeof source.modelID === 'string'
+          ? source.providerID + '/' + source.modelID : source.modelID
+      if (event.type === 'step_start') return { session, model, completed: false }
+      if (event.type === 'text' && typeof part.text === 'string') return { session, model, log: part.text }
       if (event.type === 'step_finish') {
         // Each model request emits one step. A tool call still needs a follow-up step.
         if (typeof part.id === 'string') {
@@ -31,7 +36,7 @@ const openCode: CliDriver = {
         }
         const tokens = isObject(part.tokens) ? part.tokens : {}
         return {
-          session, completed: part.reason === 'stop',
+          session, model, completed: part.reason === 'stop',
           usage: { input: tokens.input, output: tokens.output }
         }
       }
@@ -45,7 +50,7 @@ const openCode: CliDriver = {
       const time = isObject(state.time) ? state.time : {}
       const durationMs = typeof time.start === 'number' && typeof time.end === 'number'
         ? Math.max(0, time.end - time.start) : undefined
-      return { session, tool: {
+      return { session, model, tool: {
         id: call, name: part.tool, status, durationMs,
         input: preview(state.input), output: preview(state.output ?? state.error)
       } }

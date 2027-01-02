@@ -11,7 +11,7 @@ export const demoEnv: NodeJS.ProcessEnv = { RELAYDOCK_PORT: '8790', RELAYDOCK_WE
 
 export const defaultStuckThresholdMs = 12 * 60 * 1000
 
-export const commands = { codex: 'codex', antigravity: 'agy', opencode: 'opencode' } satisfies Record<CliProvider, string>
+export const commands = { claude: 'claude', codex: 'codex', antigravity: 'agy', opencode: 'opencode' } satisfies Record<CliProvider, string>
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const filename = 'relaydock.config.json'
 type Source = 'env' | 'config' | 'default'

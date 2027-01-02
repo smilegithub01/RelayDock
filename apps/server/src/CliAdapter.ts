@@ -305,9 +305,12 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   private receive(job: Job, update: CliUpdate, started: number) {
-    const reported = !job.card.model && isModelId(update.model, this.redact) ? update.model : undefined
-    if (reported || (update.session && !job.session)) {
-      if (reported) job.card.model = reported
+    const reported = isModelId(update.model, this.redact) ? update.model : undefined
+    if ((reported && reported !== job.card.actualModel) || (update.session && !job.session)) {
+      if (reported) {
+        job.card.actualModel = reported
+        job.card.model ??= reported
+      }
       job.session ??= update.session
       this.state(job)
     }
