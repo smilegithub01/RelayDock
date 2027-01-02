@@ -6,16 +6,17 @@ import { availableActions, cumulativeDiffs, handoffSuggested, isTerminalStatus, 
 import type { DiffHunk, HistoryDetail, TaskCardState, TaskDetail } from '@relaydock/protocol'
 import { api, connectionLabel } from './feed'
 import type { Connection } from './feed'
+import { TaskPager, taskPage, taskPageSize } from './TaskPager'
 import { WorktreePanel } from './Worktree'
 import { Steer } from './Steer'
 import { ApprovalCard } from './ApprovalCard'
 import { EvidencePanel, HandoffConfirm, TurnWarning } from './TaskEvidence'
 import { Conversation } from './Conversation'
 import type { Delivery } from './Conversation'
-import { LogList } from './Logs'
 import { modelLabel } from './model'
 import { botKey, MetricSummary, ObservedTurns, ProviderIcon, providerNames, Status, elapsed, StepProgress, useCommand, warnAboutTurns } from './shared'
 
+const LogList = lazy(() => import('./Logs').then(module => ({ default: module.LogList })))
 const Chart = lazy(() => import('./Chart'))
 const tabs = ['Diff', 'Artifacts', '原始日志'] as const
 type Tab = typeof tabs[number]
@@ -42,7 +43,9 @@ function Outputs({ detail, tab, select, turn, clear, close }: {
       {tabs.map(name => <button key={name} aria-pressed={tab === name} onClick={() => select(name)}>{name}</button>)}
       <button className="drawer-toggle" aria-label="收起面板" onClick={close}><X size={16}/></button>
     </div>
-    {tab === '原始日志' ? <LogList logs={detail.logs}/> : <>
+    {tab === '原始日志' ? <Suspense fallback={<p className="empty">Loading logs…</p>}>
+      <LogList logs={detail.logs}/>
+    </Suspense> : <>
       {turn && <div className="row justify-between"><small>Turn {turn}</small><button onClick={clear}>全部变更</button></div>}
       {diffs.length === 0 ? <p className="empty">暂无变更</p> :
         diffs.map(hunk => tab === 'Diff' ? <Diff key={hunk.filePath} hunk={hunk}/> :
@@ -104,7 +107,7 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
         <h2>Resource usage</h2>
         {metrics.input_tokens !== undefined && <div className="row justify-between"><small>Input tokens</small>{metrics.input_tokens.toLocaleString()}</div>}
         {metrics.output_tokens !== undefined && <div className="row justify-between"><small>Output tokens</small>{metrics.output_tokens.toLocaleString()}</div>}
-        {detail && detail.history.length > 1 && <Suspense fallback={null}><Chart history={detail.history}/></Suspense>}
+        {show && detail && detail.history.length > 1 && <Suspense fallback={null}><Chart history={detail.history}/></Suspense>}
       </>}
       {actions}
     </aside>
@@ -140,6 +143,9 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
   const review = params.get('review')
   const [tab, select] = useState<Tab>(params.get('tab') === 'logs' ? '原始日志' : 'Diff')
   const [drawer, open] = useState(tab === '原始日志' || params.get('tab') === 'diff')
+  const [switcherPage, setSwitcherPage] = useState<number>()
+  const currentPage = Math.floor(tasks.findIndex(item => item.id === task.id) / taskPageSize) + 1
+  const range = taskPage(tasks.length, switcherPage ?? currentPage)
   const [turn, filter] = useState<number>()
   const [delivery, deliver] = useState<Delivery>()
   const [handoffOpen, setHandoffOpen] = useState(false)
@@ -159,7 +165,8 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
       <nav className="task-switcher">
         <Link to="/">RelayDock</Link>
         <h2>Agent tasks</h2>
-        {tasks.map(t => <Link key={t.id} to={'/tasks/' + t.id} aria-current={t.id === task.id ? 'page' : undefined}>
+        <TaskPager range={range} onChange={setSwitcherPage}/>
+        {tasks.slice(range.start, range.end).map(t => <Link key={t.id} to={'/tasks/' + t.id} aria-current={t.id === task.id ? 'page' : undefined}>
           <ProviderIcon provider={t.provider}/><span>{t.title}</span>
         </Link>)}
         {archive && <Link aria-current="page" to={'/history/' + task.id}><ProviderIcon provider={task.provider}/><span>{task.title}</span></Link>}

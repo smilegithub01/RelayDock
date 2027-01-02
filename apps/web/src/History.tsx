@@ -2,12 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { ChevronLeft, ChevronRight, History } from 'lucide-react'
 import { historyProviders } from '@relaydock/protocol'
-import type { HistoryProvider, HistoryPage, HistoryDetail, Overview } from '@relaydock/protocol'
-import type { Connection } from './feed'
+import type { HistoryProvider, HistoryPage } from '@relaydock/protocol'
 import { api } from './feed'
 import { ProviderIcon, providerNames, Select } from './shared'
 import { ListItem, Restore } from './Visibility'
-import { Detail } from './Detail'
 
 const limit = 15
 
@@ -62,21 +60,4 @@ export function HistoryList({ query = '', revision, hidden = false }: {
         </ListItem>
       })}
   </section>
-}
-
-export function HistoryView({ id, overview, connection }: { id: string; overview: Overview; connection: Connection }) {
-  const [archive, setArchive] = useState<HistoryDetail>()
-  const [error, failed] = useState(false)
-  useEffect(() => {
-    const controller = new AbortController()
-    void api.transcript(id, controller.signal).then(setArchive, () => {
-      if (!controller.signal.aborted) failed(true)
-    })
-    return () => controller.abort()
-  }, [id])
-  if (!archive) return <p className="empty">{error ? '会话不可用' : '正在加载…'} <Link to="/">返回总览</Link></p>
-  const { detail } = archive
-  return <Detail task={detail.task} detail={detail} archive={archive} tasks={overview.tasks}
-    now={overview.resources.ts} connection={connection}
-    readOnly={overview.resources.mode !== 'real' || !overview.resources.enabled[detail.task.provider]}/>
 }

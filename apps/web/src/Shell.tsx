@@ -101,6 +101,7 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
       <Search size={14}/><input type="search" placeholder="搜索任务、回复与文件…" ref={search} aria-label="搜索任务、回复与文件"
         value={params.get('q') ?? ''} onChange={e => {
           const next = new URLSearchParams(params)
+          next.delete('page')
           if (e.target.value) next.set('q', e.target.value)
           else next.delete('q')
           navigate('/search?' + next, { replace: true })
