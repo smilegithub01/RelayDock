@@ -4,7 +4,7 @@ Use a local Demo session to reproduce the behavior you want to change. Keep prod
 
 ## Local development
 
-Install Git, Node.js 24 LTS and [pnpm 12.31.0](package.json). See [supported Node versions](README.md#one-click-installer) for other options. From your clone, create a branch and start Demo.
+Install Git, Node.js 24 LTS and [pnpm 12.31.0](package.json). See [supported Node versions](docs/configuration.md#one-click-installer) for other options. From your clone, create a branch and start Demo.
 
 ```bash
 git switch -c feat/your-change
@@ -12,9 +12,9 @@ pnpm install --frozen-lockfile
 pnpm dev:demo
 ```
 
-Open `http://127.0.0.1:5173`. The API listens on loopback port 8790. This session ignores configured executors and uses in-memory simulated tasks without authentication. Try [an example task](README.md#first-task), then stop both processes with **Ctrl+C**.
+Open `http://127.0.0.1:5173`. The API listens on loopback port 8790. This session ignores configured executors and uses in-memory simulated tasks without authentication. Try [an example task](docs/configuration.md#first-task), then stop both processes with **Ctrl+C**.
 
-For configured development, read [Security](README.md#security), run [the doctor](README.md#first-run-doctor) and use `pnpm dev`. Keep credentials in the server environment. Never put them in `VITE_*` variables or fixtures.
+For configured development, read [Security](docs/configuration.md#security), run [the doctor](docs/configuration.md#first-run-doctor) and use `pnpm dev`. Keep credentials in the server environment. Never put them in `VITE_*` variables or fixtures.
 
 ## Making a change
 
@@ -41,6 +41,6 @@ For UI changes, inspect the overview and a task detail at 1280 px and around 390
 
 Review `git diff --check` and the staged diff. Use a descriptive commit subject and keep each PR focused on one outcome. Push your branch with `git push -u origin HEAD`.
 
-In the upstream repository, [GitHub Actions](README.md#automatic-pull-requests) opens a PR from a new `feat/**` branch to `main`. Check for the existing PR before creating one. For a fork, open a PR against upstream `main` on GitHub.
+In the upstream repository, [GitHub Actions](docs/release.md#automatic-pull-requests) opens a PR from a new `feat/**` branch to `main`. Check for the existing PR before creating one. For a fork, open a PR against upstream `main` on GitHub.
 
 Explain what changed, how to reproduce it and which checks you ran. Include relevant test results, limitations and sanitized screenshots for visible changes. Label Demo data explicitly. Leave merging to a human reviewer.
