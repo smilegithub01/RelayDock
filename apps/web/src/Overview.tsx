@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, ArrowUpRight, Boxes, ChartColumn, CheckCheck, Cpu, GitBranch, SlidersHorizontal, Terminal, Wallet } from 'lucide-react'
 import { Link, useSearchParams, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { attentionReason, awaitingFollowUp, isDispatchTitle, matchesTitle, providers, reportedTokens, roles, statuses, taskTypes } from '@relaydock/protocol'
+import { attentionReason, awaitingFollowUp, isDispatchTitle, matchesTitle, providers, reportedTokens, roles, statuses, taskGraphEdges, taskTypes } from '@relaydock/protocol'
 import type { AgentProvider, ExecutorHealth, Overview as Snapshot, ResourceSnapshot, TaskCardState, TaskType, TaskRole } from '@relaydock/protocol'
 import { api, standalone, taskCommands } from './feed'
 import { relativeTime } from './inbox'
@@ -94,6 +94,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         if (prompt === undefined) throw new UiError('noPrompt')
         await commands.dispatch({
           provider: task.provider, model: task.model, taskType: task.taskType, role: task.role,
+          dependsOn: task.dependsOn?.length ? task.dependsOn : undefined,
           parentTaskId: task.role === 'verifier' ? task.parentTaskId ?? undefined : undefined,
           prompt, title: task.explicitTitle && isDispatchTitle(task.title) ? task.title : undefined
         })
@@ -339,6 +340,40 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
   </div>
 }
 
+function TaskGraph({ tasks }: { tasks: TaskCardState[] }) {
+  const { t, titleOf, fmt } = useI18n()
+  const edges = taskGraphEdges(tasks)
+  const byId = new Map(tasks.map(task => [task.id, task]))
+  const related = new Set(edges.flatMap(edge => [edge.from, edge.to]))
+  const groups = statuses.map(status => ({ status, nodes: tasks.filter(task => related.has(task.id) && task.status === status) }))
+    .filter(group => group.nodes.length)
+  return <section className="panel task-graph" aria-label={t('taskGraph')}>
+    <div className="row justify-between"><h2>{t('taskGraph')}</h2><span className="count">{fmt.number(related.size)}</span></div>
+    {!edges.some(edge => edge.kind === 'dependency') && <p className="empty">{t('noDependencies')}</p>}
+    {groups.length > 0 && <div className="task-graph-groups">
+      {groups.map(group => <section key={group.status}>
+        <h3>{t(statusNames[group.status])} <span className="count">{fmt.number(group.nodes.length)}</span></h3>
+        <ul>{group.nodes.map(task => <li key={task.id} data-status={task.status}>
+          <Link to={'/tasks/' + task.id} title={task.id}>{titleOf(task)}</Link>
+          <code title={task.id}>{task.id.slice(0, 10)}</code>
+        </li>)}</ul>
+      </section>)}
+    </div>}
+    {edges.length > 0 && <div className="task-graph-edges">
+      {edges.map(({ from, to, kind }) => {
+        const source = byId.get(from)!
+        const target = byId.get(to)!
+        const blocked = kind === 'dependency' && target.blockedBy.includes(from)
+        return <div className="task-graph-edge" key={`${kind}:${from}:${to}`}>
+          <span title={from}>{titleOf(source)}</span><b>→</b><span title={to}>{titleOf(target)}</span>
+          <small>{blocked ? t(target.status === 'needs_review' ? 'dependencyFailed' : 'blockedBy', { task: titleOf(source) })
+            : t(kind === 'dependency' ? 'dependencyEdge' : 'parentEdge')}</small>
+        </div>
+      })}
+    </div>}
+  </section>
+}
+
 export function Overview({ overview }: { overview: Snapshot }) {
   const { t, fmt, titleOf } = useI18n()
   const [params, setParams] = useSearchParams()
@@ -404,6 +439,7 @@ export function Overview({ overview }: { overview: Snapshot }) {
               <Cleanup/>
             </div>
           </div>
+          <TaskGraph tasks={overview.tasks}/>
           <TaskPager range={range} onChange={changePage}/>
           {group('inbox', t('inbox'), inbox, 0)}
           {group('running', t('running'), running, inbox.length)}

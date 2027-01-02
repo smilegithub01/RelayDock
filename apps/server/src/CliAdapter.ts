@@ -9,7 +9,7 @@ import type {
   CliProvider, HubSettings, ResourceSnapshot, SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep,
   TokenMetrics, ToolCallRecord, WorktreeInput
 } from '@relaydock/protocol'
-import { AdapterEvents } from './adapter.js'
+import { AdapterEvents, updateBlockers } from './adapter.js'
 import type { CliCheckpoint } from './taskFiles.js'
 import type { AdapterDispatch, AgentAdapter } from './adapter.js'
 import { CliProcess } from './cliProcess.js'
@@ -154,6 +154,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
         provider: this.provider, executor: this.provider,
         ...(worktree && { worktree }),
         parentTaskId: input.parentTaskId ?? null,
+        dependsOn: input.dependsOn ?? [], blockedBy: input.blockedBy ?? [],
         ...(input.routedFrom && { routedFrom: input.routedFrom }),
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
         role: input.role ?? null,
@@ -207,7 +208,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
 
   drain(freeSlots: number) {
     while (this.enabled && this.activeSlots < this.max && freeSlots > 0) {
-      const next = this.queue.findIndex(job => !job.card.paused && !this.active.has(job))
+      const next = this.queue.findIndex(job => !job.card.paused && !job.card.blockedBy.length && !this.active.has(job))
       if (next < 0) break
       const job = this.queue.splice(next, 1)[0]!
       this.active.add(job)
@@ -216,7 +217,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     }
     let position = 0
     for (const job of this.queue) {
-      const next = job.card.paused ? undefined : ++position
+      const next = job.card.paused || job.card.blockedBy.length ? undefined : ++position
       if (next !== job.card.queuePosition) {
         job.card.queuePosition = next
         this.state(job)
@@ -330,6 +331,12 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       this.active.delete(job)
       this.refresh()
     }
+  }
+
+  updateDependencies(id: string, blockedBy: string[], failed: boolean) {
+    const job = this.jobs.get(id)!
+    updateBlockers(this.queue, job, blockedBy, failed)
+    this.state(job)
   }
 
   private receive(job: Job, update: CliUpdate, started: number) {
@@ -450,6 +457,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     const job = this.jobs.get(id)!
     this.log(job, 'Approved by operator')
     this.finish(job, 'completed')
+    this.refresh()
   }
   async reject(id: string) { this.finish(this.jobs.get(id)!, 'stopped', 'Review rejected') }
 

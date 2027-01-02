@@ -326,6 +326,14 @@ In a Git working tree, `GET /api/tasks/:id` returns `diffs` with file paths rela
 
 **The CLI edits files in place.** Path validation helps prevent mistakes. It provides no sandbox. Anyone with the server token can already use prompts to run commands with the server account's permissions. Keep the data directory private and outside the project because snapshots can contain file contents.
 
+#### Task dependencies
+
+To run B after A, include `"dependsOn": ["<A's task ID>"]` in B’s dispatch. B stays `queued` without taking a slot. Its `blockedBy` list shrinks as prerequisites finish. When all are `completed`, B competes for a slot under the usual concurrency limits. After a restart, queued tasks keep their dependencies and require **Resume**.
+
+If a prerequisite fails or stops, B moves to `needs_review` with the responsible IDs in `blockedBy`. B will not start automatically. A self-reference, cycle, duplicate or unknown ID returns HTTP 400 without creating a task.
+
+The overview and `GET /api/graph` show visible tasks and directed edges. A `dependency` edge points from prerequisite to dependent. A `parent` edge records lineage and has no scheduling effect.
+
 ### Linked Git worktrees
 
 Turn on **独立工作树** in **派发任务** and enter the repository’s absolute path on the server. The equivalent request to `POST /api/tasks/dispatch` is

@@ -85,6 +85,32 @@ test('overview and route panels render data from the same adapter, including all
   assert.ok(container.querySelector('.log-row'))
 })
 
+test('the overview graph shows blockers across status filters and updates when a prerequisite stops', async t => {
+  const { app, store } = createApp(undefined, {})
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const render = () => act(() => root.render(<MemoryRouter initialEntries={['/?status=queued']}>
+    <Overview overview={store.overview()}/>
+  </MemoryRouter>))
+  await render()
+  const graph = () => container.querySelector('.task-graph')!
+  assert.match(graph().textContent, /暂无任务依赖关系/)
+  const response = await app.request('/api/tasks/dispatch', { method: 'POST', body: JSON.stringify({
+    provider: 'mock', taskType: 'general', prompt: 'Check result', dependsOn: ['t_106']
+  }) })
+  assert.equal(response.status, 201)
+  const { id } = await response.json() as TaskCardState
+  await render()
+  assert.equal(graph().querySelectorAll('section').length, 2)
+  assert.ok(graph().querySelector(`[data-status="queued"] a[href="/tasks/${id}"]`))
+  assert.match(graph().querySelector('.task-graph-edge')!.textContent, /重构认证中间件→Check result等待 重构认证中间件 完成/)
+  await app.request('/api/tasks/t_106/action', { method: 'POST', body: JSON.stringify({ action: 'stop' }) })
+  await render()
+  assert.ok(graph().querySelector('[data-status="needs_review"]'))
+  assert.match(graph().textContent, /依赖任务失败或已停止 · 重构认证中间件/)
+})
+
 test('global search renders results and the explicit empty state at 390px', async t => {
   const { app } = createApp(undefined, {})
   t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))

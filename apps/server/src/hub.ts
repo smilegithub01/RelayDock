@@ -34,6 +34,23 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   }
   const mock = adapters.length ? undefined : new MockAdapter(settings, ts => store.dashboard(ts, 'demo'))
 
+  function reconcileDependencies(task: TaskCardState) {
+    if (task.status !== 'queued' || !task.dependsOn.length) return
+    const blockedBy: string[] = []
+    const failed: string[] = []
+    for (const id of task.dependsOn) {
+      const status = store.detail(id)?.task.status
+      // An unavailable snapshot must never be treated as a completed prerequisite.
+      if (status !== 'completed') blockedBy.push(id)
+      if (status === 'failed' || status === 'stopped') failed.push(id)
+    }
+    if (!failed.length && blockedBy.length === task.blockedBy.length &&
+        blockedBy.every((id, index) => id === task.blockedBy[index])) return
+    const adapter = registry.resolve(task.executor)
+    if (adapter?.provider === task.executor)
+      adapter.updateDependencies(task.id, failed.length ? failed : blockedBy, failed.length > 0)
+  }
+
   function refresh() {
     if (mock) return mock.snapshot()
     const { maxSlots, enabled } = settings
@@ -82,11 +99,22 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   }
 
   function append(event: AgentEvent) {
+    const previous = event.type === 'task.state' && store.detail(event.payload.id)?.task.status
     store.append(event)
     if (restoring || event.type !== 'task.state') return
+    // Reconcile before the adapter drains its queue. Streaming updates with
+    // unchanged eligibility must not rescan the graph or claim another slot.
+    const { id, status } = event.payload
+    if (previous !== status) {
+      reconcileDependencies(event.payload)
+      if (previous === 'completed' || status === 'completed' || status === 'failed' || status === 'stopped') {
+        for (const task of store.tasks()) {
+          if (task.status === 'queued' && task.dependsOn.includes(id)) reconcileDependencies(task)
+        }
+      }
+    }
     if (event.payload.role === 'verifier') updateVerifier(event.payload)
     if (!files) return
-    const { id, status } = event.payload
     if (untouchedSeeds.has(id)) return
     // Coalesce high-frequency streaming writes. Commands and terminal states
     // are committed before returning to the caller.
@@ -120,8 +148,9 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
     store.restore(detail)
     requests.restore(task.id, receipts)
   }
-  refresh()
   restoring = false
+  for (const task of store.tasks()) reconcileDependencies(task)
+  refresh()
   return {
     registry, configured, cliFor, recordVerification,
     submit(key: string, id: string, operation: (id: string) => Promise<void>) {

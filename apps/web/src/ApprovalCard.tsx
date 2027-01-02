@@ -11,11 +11,12 @@ export function ApprovalCard({ task, inspect, intent }: {
 }) {
   const { t, summaryOf } = useI18n()
   // An intent from a notification link is never authorization to submit.
-  const [confirming, confirm] = useState(intent)
+  const blocked = !!task.blockedBy?.length
+  const [confirming, confirm] = useState(blocked && intent === 'approve' ? undefined : intent)
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
   const locked = useRef(false)
   const busy = status === 'sending' || status === 'sent'
-  const latest = summaryOf(task)
+  const latest = blocked ? t('dependencyFailed', { task: task.blockedBy.join(', ') }) : summaryOf(task)
 
   async function decide(action: Decision) {
     if (locked.current) return
@@ -47,7 +48,7 @@ export function ApprovalCard({ task, inspect, intent }: {
         </button>
         <button disabled={busy} onClick={() => { confirm(undefined); setStatus('idle') }}>{t('cancel')}</button>
       </> : <>
-        <button className="accept" disabled={busy} onClick={() => void decide('approve')}><Check size={15}/>{t('approve')}</button>
+        {!blocked && <button className="accept" disabled={busy} onClick={() => void decide('approve')}><Check size={15}/>{t('approve')}</button>}
         <button disabled={busy} onClick={() => { confirm('reject'); setStatus('idle') }}><X size={15}/>{t('reject')}</button>
       </>}
       <button disabled={busy} onClick={inspect}><FileDiff size={15}/>{t('viewChanges')}</button>
