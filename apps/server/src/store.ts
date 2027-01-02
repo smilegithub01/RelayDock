@@ -2,7 +2,7 @@ import { defaultStuckThresholdMs } from './config.js'
 import { Visibility } from './visibility.js'
 import { hostSampler, todayUsage } from './dashboard.js'
 import { randomUUID } from 'node:crypto'
-import { cliProviders, isRunningTask, isTerminalStatus, logLimit, projectTurns, providers, updateDetail } from '@relaydock/protocol'
+import { isRunningTask, isTerminalStatus, logLimit, projectTurns, providers, updateDetail } from '@relaydock/protocol'
 import type { AgentEvent, AgentProvider, EventPage, ExecutorHealth, LogEntry, Overview, ResourceSnapshot, TaskDetail, TaskCardState } from '@relaydock/protocol'
 
 type Incoming<T> = T extends AgentEvent ? Omit<T, 'id'> : never
@@ -39,23 +39,23 @@ export class EventStore {
     } })
   }
 
-  dashboard(ts: string) {
-    const host = this.sampleHost()
+  dashboard(ts: string, mode: ResourceSnapshot['mode'] = 'real') {
+    const host = mode === 'real' && this.sampleHost()
     return {
       ...(this.visibility.revision && { visibilityRevision: this.visibility.revision }),
-      today: todayUsage(this.details.values(), ts), ...(host && { host })
+      today: todayUsage(this.details.values(), ts, mode), ...(host && { host })
     }
   }
 
   get cursor() { return `${this.epoch}:${this.sequence}` }
 
   executorHealth(): ExecutorHealth[] {
-    const { enabled, providerQuotas } = this.resources!
+    const { enabled, providerQuotas, mode } = this.resources!
     const rows = new Map<AgentProvider, ExecutorHealth>()
     for (const provider of providers) {
       if (enabled[provider] === undefined) continue
-      const cli = cliProviders.find(key => key === provider)
-      const quota = cli && providerQuotas[cli]
+      // The health endpoint has no mode label. Only expose CLI reports here.
+      const quota = mode === 'real' && providerQuotas[provider]
       rows.set(provider, {
         provider, enabled: enabled[provider], runningTasks: 0, queuedTasks: 0, suspectedStuckTasks: 0,
         lastEventAt: this.lastEventAt.get(provider) ?? null, lastTerminal: this.lastTerminal.get(provider) ?? null,

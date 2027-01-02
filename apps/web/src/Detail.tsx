@@ -89,6 +89,8 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
       <h1 className="detail-title truncate">{task.title}</h1>
       <div className="task-meta">
         {task.executor === 'mock' && <small className="demo">Demo · 演示数据</small>}
+        {task.executor === 'mock' && metrics.demoCostUsd !== undefined &&
+          <small>模拟花费 · ${metrics.demoCostUsd.toFixed(2)}</small>}
         <small className="task-model" title={model}>模型 · {model}</small>
         <small className="task-source" title={task.source}>来源 · {task.source}</small>
         <ObservedTurns task={task}/>

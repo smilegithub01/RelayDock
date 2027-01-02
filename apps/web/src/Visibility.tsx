@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react'
 import { Archive, Ellipsis, EyeOff, RotateCcw } from 'lucide-react'
 import type { VisibilityInput, VisibilityScope } from '@relaydock/protocol'
-import { api } from './feed'
+import { api, standalone } from './feed'
 
 interface Notice {
   key: number
@@ -82,6 +82,7 @@ function Popover({ label, trigger, children, open, toggle }: {
 export function Cleanup() {
   const [open, toggle] = useState(false)
   const change = useContext(Change)
+  if (standalone) return null
   return <Popover label="清理" trigger="清理" open={open} toggle={toggle}>
     <button onClick={() => change({ scope: 'tasks', action: 'preview' })}>{presets.tasks}</button>
     {api.historyEnabled() && <button onClick={() => change({ scope: 'history', action: 'preview' })}>{presets.history}</button>}
@@ -93,6 +94,7 @@ export function ListItem({ scope, id, children }: { scope: VisibilityScope; id: 
   const [open, toggle] = useState(false)
   const start = useRef<{ x: number; y: number } | null>(null)
   const task = scope === 'tasks'
+  if (standalone) return <div className="list-item">{children}</div>
   return <div className="list-item" onTouchStart={e => {
     const point = e.touches[0]
     start.current = e.touches.length === 1 && point && point.clientX >= 24 && point.clientX <= window.innerWidth - 24

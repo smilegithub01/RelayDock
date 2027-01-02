@@ -1,8 +1,12 @@
+/// <reference types="vite/client" />
 import { eventNames, isEventCursor, logLimit, updateDetail } from '@relaydock/protocol'
 import type {
   ActionInput, AgentEvent, AgentProvider, DispatchInput, EventPage, ExecutorHealth, HandoffInput, HubSettings, LogSnapshot, ModelCatalog, Overview,
   PushConfig, PushDevice, PushRegistration, PushStatus, SteerInput, TaskBrief, TaskCommandResult, TaskCardState, TaskDetail, TaskReport, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult, SearchResponse, WorktreeInput
 } from '@relaydock/protocol'
+
+export const standalone = import.meta.env?.MODE === 'static-demo'
+const demo = standalone ? (await import('./staticDemo')).createStaticDemo() : undefined
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message) }
@@ -26,6 +30,7 @@ function accessToken() {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  if (standalone) throw new Error('Unavailable in the browser demo')
   const headers = new Headers(options?.headers)
   const token = accessToken()
   if (token) headers.set('Authorization', 'Bearer ' + token)
@@ -49,7 +54,7 @@ function post<T>(path: string, data: DispatchInput | ActionInput | HandoffInput 
 
 // One instance per composer or card. Retain the key after a lost response, but
 // never reuse it for a changed draft or an independent control.
-export function taskCommands() {
+function httpCommands() {
   let last: { body: string; key: string; until: number } | undefined
   async function send(path: string, input: DispatchInput | HandoffInput | SteerInput | ResumeInput) {
     const body = JSON.stringify([path, input])
@@ -73,7 +78,11 @@ export function taskCommands() {
   }
 }
 
-export const api = {
+export function taskCommands(): ReturnType<typeof httpCommands> {
+  return { ...httpCommands(), ...demo?.commands }
+}
+
+const httpApi = {
   ...taskCommands(),
   detail: (id: string) => request<TaskDetail>('tasks/' + encodeURIComponent(id)),
   pushConfig: (signal: AbortSignal) => request<PushConfig>('push/config', { signal }),
@@ -86,7 +95,7 @@ export const api = {
     request<ModelCatalog>('models?provider=' + encodeURIComponent(provider), { signal }),
   visibility: (input: VisibilityInput) => post<VisibilityResult>('visibility', input),
   archived: (signal: AbortSignal) => request<TaskCardState[]>('tasks?archived=1', { signal }),
-  historyEnabled: () => Boolean(accessToken()),
+  historyEnabled: () => !standalone && Boolean(accessToken()),
   history: (params: URLSearchParams, signal: AbortSignal) => request<HistoryPage>('history?' + params, { signal }),
   search: (query: string, signal: AbortSignal) => request<SearchResponse>('search?q=' + encodeURIComponent(query) + '&limit=20', { signal }),
   transcript: (id: string, signal: AbortSignal) => request<HistoryDetail>('history/' + encodeURIComponent(id), { signal }),
@@ -107,6 +116,8 @@ export const api = {
   },
   configure: (input: HubSettings) => post<Overview>('settings', input),
 }
+
+export const api: typeof httpApi = { ...httpApi, ...demo?.api }
 
 export type Connection = 'Connecting' | 'Live' | 'Polling' | 'Reconnecting' | 'Offline'
 export function connectionLabel(connection: Connection) {
@@ -201,6 +212,10 @@ function mergePage(feed: Feed, page: EventPage) {
 
 // Keep a single EventSource per route. Only request the full detail/log window when needed.
 export function connect(scope: string, publish: (feed: Feed) => void, status: (state: Connection) => void) {
+  if (demo) {
+    status('Live')
+    return demo.connect(scope, publish, batchMs)
+  }
   const controller = new AbortController()
   const { signal } = controller
   let source: EventSource | undefined

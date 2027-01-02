@@ -33,6 +33,17 @@ export const botKey = (task: TaskCardState) => resolveBotState(task.taskType, ta
 export const taskLabel = (task: TaskCardState) => task.paused ? 'Paused' :
   task.queuePosition ? 'Queued · #' + task.queuePosition : statusNames[task.status]
 
+export function DemoQuota({ used, limit }: { used: number; limit: number }) {
+  const percent = 100 * used / limit
+  return <div className="demo-quota">
+    <div className="row justify-between">
+      <small>{used.toLocaleString()} / {limit.toLocaleString()}</small>
+      <b>{Math.round(percent)}%</b>
+    </div>
+    <Progress percent={percent} color="var(--sky)"/>
+  </div>
+}
+
 export function MetricSummary({ metrics }: { metrics: TokenMetrics }) {
   return <>
     {metrics.tok_per_sec !== undefined && <span title="Average output rate for the latest turn">{metrics.tok_per_sec} tok/s</span>}
@@ -74,10 +85,10 @@ export function warnAboutTurns(task: TaskCardState) {
 
 export function ObservedTurns({ task }: { task: TaskCardState }) {
   const warning = warnAboutTurns(task)
-  const explanation = 'RelayDock 实测启动轮数，不含导入历史和排队中的追问'
+  const explanation = task.executor === 'mock' ? 'Demo · 模拟启动轮数' : 'RelayDock 实测启动轮数，不含导入历史和排队中的追问'
   return <small className="turn-count" data-warning={warning || undefined}
     title={warning ? explanation + '。已达 65 轮提醒水位，建议检查上下文。' : explanation}>
-    {warning && '⚠ '}实测 {task.observedTurns} 轮
+    {warning && '⚠ '}{task.executor === 'mock' ? '模拟' : '实测'} {task.observedTurns} 轮
   </small>
 }
 

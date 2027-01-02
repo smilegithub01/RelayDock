@@ -680,6 +680,7 @@ test('restart never auto-executes queued work and restores mock review turns', a
   const { id: mock }: TaskCardState = await response.json()
   for (let i = 0; i < 12; i++) tick()
   assert.equal(detail(mock).task.status, 'needs_review')
+  assert.ok(detail(mock).task.metrics.demoCostUsd! > 0)
   const live = restart()
   tick()
   assert.equal(live.detail(mock), undefined)
@@ -699,7 +700,11 @@ test('restart never auto-executes queued work and restores mock review turns', a
   assert.equal(detail(mock).turns[1]?.status, 'running')
   const real = restart()
   assert.ok(real.overview().tasks.every(task => task.executor === 'opencode'))
-  assert.equal(real.overview().resources.providerQuotas.opencode?.usedTokens, 35)
+  const snapshot = real.overview().resources
+  assert.equal(snapshot.providerQuotas.opencode?.usedTokens, 35)
+  assert.deepEqual(snapshot.today, { input_tokens: 30, output_tokens: 5 })
+  assert.doesNotMatch(JSON.stringify(snapshot), /demoLimitTokens|demoCostUsd/)
+  assert.equal(snapshot.taskMetrics[mock], undefined)
 })
 
 test('duplicate CLI results count once and structured upstream overload stops the fixture without retry', async t => {

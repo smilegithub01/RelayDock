@@ -31,7 +31,7 @@ export function createHub(env: NodeJS.ProcessEnv, store: EventStore) {
   let settings: HubSettings = {
     enabled: Object.fromEntries(configured.map(provider => [provider, true])), maxSlots: 6
   }
-  const mock = adapters.length ? undefined : new MockAdapter(settings, ts => store.dashboard(ts))
+  const mock = adapters.length ? undefined : new MockAdapter(settings, ts => store.dashboard(ts, 'demo'))
 
   function refresh() {
     if (mock) return mock.snapshot()

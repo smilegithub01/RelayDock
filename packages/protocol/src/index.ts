@@ -68,6 +68,8 @@ export function cumulativeDiffs(diffs: DiffHunk[]): DiffHunk[] {
 }
 
 export interface TokenMetrics {
+  /** Simulated session spend. Only MockAdapter supplies this field. */
+  demoCostUsd?: number;
   tok_per_sec?: number;
   input_tokens?: number;
   output_tokens?: number;
@@ -244,8 +246,10 @@ export interface ResourceSnapshot {
   ts: string
   enabled: HubSettings['enabled']
   global: { activeSlots: number; maxSlots: number }
-  providerQuotas: Partial<Record<CliProvider, {
-    executor: CliProvider
+  providerQuotas: Partial<Record<AgentProvider, {
+    executor: AgentProvider
+    /** Demo budget including earlier simulated activity. Never an upstream limit. */
+    demoLimitTokens?: number
     activeSlots: number
     reported: boolean
     usedTokens: number

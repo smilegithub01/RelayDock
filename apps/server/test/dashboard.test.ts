@@ -30,3 +30,19 @@ test('host uses CPU deltas, available memory and df usable capacity, rejecting i
   assert.throws(() => hostUsage(after, after, mem, disk))
   assert.throws(() => hostUsage(before, after, mem, { ...disk, bfree: 120 }))
 })
+
+test('demo day starts at Shanghai midnight and excludes saved CLI counters', () => {
+  const { store } = createApp(undefined, {})
+  const demo = store.detail('t_106')!
+  const start = '2026-12-31T16:00:00Z'
+  const turn = { ...demo.task.turn, startedAt: start }
+  assert.ok(turn.usage)
+  const details = [
+    { ...demo, turns: [turn] },
+    { ...demo, task: { ...demo.task, executor: 'codex' as const },
+      turns: [{ ...turn, usage: { input_tokens: 9 } }] }
+  ]
+  assert.deepEqual(todayUsage(details, start, 'demo'), turn.usage)
+  assert.deepEqual(todayUsage(details, start), { input_tokens: 9 })
+  assert.deepEqual(todayUsage(details, '2027-01-01T16:00:00Z', 'demo'), { input_tokens: 0, output_tokens: 0 })
+})

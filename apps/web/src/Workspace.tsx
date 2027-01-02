@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { HistoryList } from './History'
 import { PushSettings } from './PushSettings'
 import { Restore, VisibilityControls } from './Visibility'
-import { api } from './feed'
+import { api, standalone } from './feed'
 import { Panel, ProviderIcon, providerNames, useCommand } from './shared'
 
 export function Settings({ resources }: { resources: ResourceSnapshot }) {
@@ -13,7 +13,7 @@ export function Settings({ resources }: { resources: ResourceSnapshot }) {
   const config = draft ?? { enabled: resources.enabled, maxSlots: resources.global.maxSlots }
   const { run, message, busy } = useCommand()
   return <>
-    <PushSettings/>
+    {!standalone && <PushSettings/>}
     <form className="settings" onSubmit={event => {
       event.preventDefault()
       void run(async () => {
@@ -45,10 +45,10 @@ export function Settings({ resources }: { resources: ResourceSnapshot }) {
         {message && <p className="feedback mt-3" role="status">{message}</p>}
       </Panel>
     </form>
-    <VisibilityControls>
+    {!standalone && <VisibilityControls>
       <ArchivedTasks revision={resources.visibilityRevision}/>
       {api.historyEnabled() && <HistoryList revision={resources.visibilityRevision} hidden/>}
-    </VisibilityControls>
+    </VisibilityControls>}
   </>
 }
 

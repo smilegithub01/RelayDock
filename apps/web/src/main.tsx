@@ -1,8 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router'
+import { BrowserRouter, HashRouter } from 'react-router'
 import { MotionConfig } from 'motion/react'
 import { App } from './App'
+import { standalone } from './feed'
 import './style.css'
 import './detail.css'
 import './dashboard.css'
@@ -20,14 +21,15 @@ function registerServiceWorker() {
   void navigator.serviceWorker.register('/sw.js', { scope: '/' })
 }
 
+const Router = standalone ? HashRouter : BrowserRouter
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    <Router>
       <MotionConfig reducedMotion="user" transition={{ duration: 0.24, ease: 'easeOut' }}>
         <App/>
       </MotionConfig>
-    </BrowserRouter>
+    </Router>
   </StrictMode>
 )
 
-registerServiceWorker()
+if (!standalone) registerServiceWorker()
