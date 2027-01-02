@@ -1,0 +1,9 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and discussion
+    url: https://github.com/smilegithub01/RelayDock/issues
+    # GitHub Discussions (when enabled): https://github.com/smilegithub01/RelayDock/discussions
+    about: Search existing issues or open a general question while GitHub Discussions is unavailable.
+  - name: Report a vulnerability privately
+    url: https://github.com/smilegithub01/RelayDock/security/advisories/new
+    about: Use GitHub Security Advisories. Keep vulnerability details out of public issues.

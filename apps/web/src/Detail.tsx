@@ -5,7 +5,7 @@ import { motion } from 'motion/react'
 import { ArrowLeft, ArrowUpRight, Activity, Download, FileCode2, PanelRight, X } from 'lucide-react'
 import { availableActions, cumulativeDiffs, handoffSuggested, isTerminalStatus, turnIndex } from '@relaydock/protocol'
 import type { DiffHunk, HistoryDetail, TaskCardState, TaskDetail } from '@relaydock/protocol'
-import { api, connectionLabel } from './feed'
+import { api, connectionLabel, standalone } from './feed'
 import type { Connection } from './feed'
 import { TaskPager, taskPage, taskPageSize } from './TaskPager'
 import { WorktreePanel } from './Worktree'
@@ -93,7 +93,7 @@ function Heading({ task, detail, now, readOnly, open, onHandoff, handoffAvailabl
     <div className="task-heading">
       <h1 className="detail-title truncate">{titleOf(task)}</h1>
       <div className="task-meta">
-        {task.executor === 'mock' && <small className="demo">{t('demoData')}</small>}
+        {task.executor === 'mock' && <small className="demo">{t(standalone ? 'mockData' : 'demoData')}</small>}
         {task.executor === 'mock' && metrics.demoCostUsd !== undefined &&
           <small>{t('simulatedCost')} ${fmt.cost(metrics.demoCostUsd)}</small>}
         <small className="task-model" title={model}>{t('model')} · {model}</small>

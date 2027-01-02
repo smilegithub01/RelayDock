@@ -4,15 +4,15 @@
 
 > 本文是 [README.md](README.md) 的简体中文翻译，可能滞后于英文版。英文版是规范来源；如有冲突，以英文版为准。
 
-将任务派发给 **Claude Code、Codex、Antigravity 和 OpenCode**，在一个浏览器标签页中跟进进度并审查改动。
+RelayDock 是一个可自托管的多智能体工作台。用电脑或手机浏览器将任务派发给 **Claude Code、Codex、Antigravity 和 OpenCode**，跟进进度并审查改动。
 
 [![License MIT](https://img.shields.io/badge/license-MIT-417E38)](LICENSE)
 [![Run tests with pnpm test](https://img.shields.io/badge/tests-pnpm%20test-3769A2)](#development)
 [![Node.js 22.13+ on 22.x or 24+](https://img.shields.io/badge/Node.js-22.13%2B%20on%2022.x%20or%2024%2B-417E38)](#one-click-installer)
 
-[快速开始](#quick-start) · [第一个任务](#first-task) · [执行器](#executors) · [自检](#first-run-doctor) · [架构](#architecture) · [参与贡献](CONTRIBUTING.md) · [供 Agent 使用的 API](llms.txt)
+[快速开始](#quick-start) · [第一个任务](#first-task) · [常见问题与对比（英文）](docs/FAQ.md) · [执行器](#executors) · [自检](#first-run-doctor) · [架构](#architecture) · [更新日志（英文）](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md) · [供 Agent 使用的 API](llms.txt)
 
-**演示数据**　[本地运行](#manual-development) · [构建纯前端演示站](#static-demo)
+**演示（模拟数据）** · 在线演示链接待发布 · [本地运行](#manual-development) · [构建纯前端演示站](#static-demo)
 
 ![RelayDock 演示：六种机器人状态、流式回复与实时日志](docs/assets/demo.gif)
 
@@ -161,7 +161,9 @@ pnpm dev:demo
 
 安装依赖后，在仓库根目录运行 `pnpm build:demo`。将 `apps/web/demo/dist/` 下的全部文件放在静态 HTTPS 站点的根目录或子目录即可。也可在本地运行 `python3 -m http.server 8080 --bind 127.0.0.1 --directory apps/web/demo/dist`，打开 `http://127.0.0.1:8080/`。
 
-浏览器中的 MockAdapter 驱动总览、任务派发、追问、审批、日志和用量。页面使用哈希路由，无需 API 服务、CLI、令牌或路由重写。刷新会重置模拟任务。请使用练习内容，草稿可能保存在浏览器中。
+页头会显示**模拟数据**。浏览器中的 MockAdapter 驱动总览、任务派发、追问、审批、日志和用量。页面使用哈希路由，无需 API 服务、CLI、令牌或路由重写。刷新会重置模拟任务。请使用练习内容，草稿可能保存在浏览器中。
+
+仅发布纯前端演示站的构建产物。请将无鉴权的 `pnpm dev:demo` 服务限制在本机回环地址。详见[网络访问与隧道（英文）](SECURITY.md#network-exposure-and-tunnels)。
 
 <a name="release-from-a-checkout"></a>
 ## 从检出目录发布
@@ -606,7 +608,7 @@ CLI 测试使用[本地 fixture](apps/server/test/fixtures)，不需要提供方
 <a name="contributing"></a>
 ## 贡献
 
-参见 [CONTRIBUTING.md](CONTRIBUTING.md)，了解本地设置、测试要求和 Pull Request 流程。[工程指南](AGENTS.md)涵盖实现约定。
+参见 [CONTRIBUTING.md](CONTRIBUTING.md)，了解本地设置、测试要求和 Pull Request 流程。[工程指南](AGENTS.md)涵盖实现约定。请遵守[行为准则（英文）](CODE_OF_CONDUCT.md)。
 
 <a name="automatic-pull-requests"></a>
 ### 自动 Pull Request

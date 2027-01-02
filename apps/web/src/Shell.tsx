@@ -101,7 +101,7 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
     <button className="mobile-toggle" onClick={open} aria-label={t('openMenu')}><Menu size={18}/></button>
     <div className="crumb row gap-2">
       <Link to="/">RelayDock</Link>
-      {overview?.resources.mode === 'demo' && <b className="demo">{t('demo')}</b>}
+      {overview?.resources.mode === 'demo' && <b className="demo whitespace-nowrap">{t(standalone ? 'mockData' : 'demo')}</b>}
       <ChevronRight size={13}/>
       <span>{task ? titleOf(task) : title ? t(title) : t('task')}</span>
       {pathname === '/' && <small> / {t('scheduling')}</small>}
