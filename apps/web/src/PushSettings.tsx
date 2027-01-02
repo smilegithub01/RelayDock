@@ -1,3 +1,5 @@
+import type { MessageKey } from './messages'
+import { useI18n } from './i18n'
 import { useEffect, useState } from 'react'
 import { Bell, Send } from 'lucide-react'
 import { Link } from 'react-router'
@@ -6,9 +8,9 @@ import { api, ApiError } from './feed'
 import { Panel } from './shared'
 
 const labels = {
-  loading: '正在检查', unsupported: '环境不支持', locked: '未启用认证', error: '状态未知',
-  denied: '权限被拒绝', off: '未订阅', on: '已订阅',
-}
+  loading: 'checking', unsupported: 'unsupported', locked: 'locked', error: 'unknownStatus',
+  denied: 'denied', off: 'unsubscribed', on: 'subscribed',
+} as const
 type Status = keyof typeof labels
 type Device = { manager: PushManager; publicKey: Uint8Array<ArrayBuffer>; subscription: PushSubscription | null }
 
@@ -31,7 +33,7 @@ async function statusOf(device: Device): Promise<{ status: Status; notifyComplet
 
 async function register(subscription: PushSubscription, notifyCompleted: boolean) {
   const { p256dh, auth } = subscription.toJSON().keys ?? {}
-  if (!p256dh || !auth) throw new Error('缺少订阅密钥')
+  if (!p256dh || !auth) throw new Error('Missing subscription keys')
   await api.subscribe({ endpoint: subscription.endpoint, keys: { p256dh, auth }, notifyCompleted })
 }
 
@@ -44,11 +46,12 @@ async function enable(device: Device, notifyCompleted: boolean) {
 }
 
 export function PushSettings() {
+  const { t } = useI18n()
   const [status, setStatus] = useState<Status>('loading')
   const [notifyCompleted, setNotifyCompleted] = useState(true)
   const [device, setDevice] = useState<Device>()
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<MessageKey>()
   const [attempt, retry] = useState(0)
 
   useEffect(() => {
@@ -82,7 +85,7 @@ export function PushSettings() {
   async function change(action: 'enable' | 'disable' | 'test' | 'completion') {
     if (!device || busy) return
     setBusy(true)
-    setMessage('')
+    setMessage(undefined)
     try {
       if (action === 'enable') await enable(device, notifyCompleted)
       else if (device.subscription) {
@@ -93,11 +96,11 @@ export function PushSettings() {
           await register(device.subscription, !notifyCompleted)
         } else {
           await api.testPush(device.subscription.endpoint)
-          setMessage('推送服务已接收测试请求，请查看设备通知。')
+          setMessage('pushSent')
         }
       }
     } catch {
-      setMessage(action === 'test' ? '测试推送失败，请检查订阅和网络。' : '未能完成操作，请检查权限和网络后重试。')
+      setMessage(action === 'test' ? 'pushTestError' : 'pushError')
     } finally {
       try {
         const next = { ...device, subscription: await device.manager.getSubscription() }
@@ -114,33 +117,33 @@ export function PushSettings() {
   return <Panel className="push-settings mb-4">
     <div className="row gap-2 flex-wrap">
       <Bell size={17} aria-hidden="true"/>
-      <h2 className="grow">手机任务推送</h2>
-      <span className={active ? 'added' : 'muted'} role="status">{busy ? '处理中…' : labels[status]}</span>
+      <h2 className="grow">{t('push')}</h2>
+      <span className={active ? 'added' : 'muted'} role="status">{busy ? t('processing') : t(labels[status])}</span>
     </div>
-    <p>开启后会提醒待审批、任务失败、疑似卡住和交接建议。审批仍需确认。</p>
+    <p>{t('pushHint')}</p>
     {(active || status === 'off') && <>
-      <label className="row gap-2 switch">任务完成通知
+      <label className="row gap-2 switch">{t('completionAlerts')}
         <input type="checkbox" role="switch" className="ml-auto" checked={notifyCompleted} disabled={busy}
           aria-describedby="completion-note" onChange={event => {
             if (active) void change('completion')
             else setNotifyCompleted(event.target.checked)
           }}/>
       </label>
-      <p id="completion-note" className="muted">每分钟最多推送 {completionPushesPerMinute} 条完成通知。锁屏可能显示执行器和短标题，未单独命名时显示任务编号。</p>
+      <p id="completion-note" className="muted">{t('completionHint', { limit: completionPushesPerMinute })}</p>
     </>}
     <div className="row gap-2 flex-wrap">
       {status === 'error'
-        ? <button onClick={() => { setStatus('loading'); retry(attempt + 1) }}>重新检查</button>
+        ? <button onClick={() => { setStatus('loading'); retry(attempt + 1) }}>{t('recheck')}</button>
         : <button className={active ? '' : 'primary'} disabled={busy || (!active && status !== 'off')}
-            onClick={() => void change(active ? 'disable' : 'enable')}>{active ? '关闭推送' : '开启推送'}</button>}
-      <button disabled={busy || !active} onClick={() => void change('test')}><Send size={14}/>测试推送</button>
-      <Link to="/inbox">查看待处理任务</Link>
+            onClick={() => void change(active ? 'disable' : 'enable')}>{active ? t('disablePush') : t('enablePush')}</button>}
+      <button disabled={busy || !active} onClick={() => void change('test')}><Send size={14}/>{t('testPush')}</button>
+      <Link to="/inbox">{t('openInbox')}</Link>
     </div>
-    <p className="muted">iOS 16.4 及以上需先在 Safari 中选择「分享 → 添加到主屏幕」，再从主屏幕打开并授权。</p>
-    {status === 'denied' && <p role="alert">请在浏览器的站点设置或系统通知设置中允许 RelayDock 发送通知，然后刷新页面。</p>}
-    {status === 'unsupported' && <p role="alert">请在支持 Web Push 的浏览器中通过 HTTPS 或 localhost 打开。</p>}
-    {status === 'locked' && <p role="alert">需要在服务端设置 RELAYDOCK_TOKEN 并登录后才能订阅。</p>}
-    {status === 'error' && <p role="alert">无法读取订阅状态，请检查网络与服务端配置。</p>}
-    {message && <p role="status">{message}</p>}
+    <p className="muted">{t('iosPush')}</p>
+    {status === 'denied' && <p role="alert">{t('allowPush')}</p>}
+    {status === 'unsupported' && <p role="alert">{t('pushRequiresHttps')}</p>}
+    {status === 'locked' && <p role="alert">{t('pushRequiresAuth')}</p>}
+    {status === 'error' && <p role="alert">{t('pushStatusError')}</p>}
+    {message && <p role="status">{t(message)}</p>}
   </Panel>
 }

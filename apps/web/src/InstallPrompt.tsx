@@ -1,3 +1,4 @@
+import { useI18n } from './i18n'
 import { Download, Share } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
@@ -23,6 +24,7 @@ function isIosSafari() {
 }
 
 export function InstallPrompt() {
+  const { t } = useI18n()
   const [deferred, setDeferred] = useState<InstallPromptEvent>()
   const [ios, setIos] = useState(false)
   const [visible, setVisible] = useState(false)
@@ -54,10 +56,10 @@ export function InstallPrompt() {
   return <aside className="install-prompt panel" role="status">
     <div className="install-icon" aria-hidden="true">{ios ? <Share size={17}/> : <Download size={17}/>}</div>
     <div className="grow">
-      <strong>添加到主屏幕</strong>
-      {ios ? <p>在 Safari 中点分享，然后选择“添加到主屏幕”。</p> : <p>把 RelayDock 放到主屏幕，打开更快。</p>}
+      <strong>{t('homeScreen')}</strong>
+      {ios ? <p>{t('safariHint')}</p> : <p>{t('installHint')}</p>}
     </div>
-    {deferred && <button className="primary" onClick={() => void install()}>安装</button>}
-    <button className="install-dismiss" aria-label="关闭安装提示" onClick={dismiss}>稍后</button>
+    {deferred && <button className="primary" onClick={() => void install()}>{t('install')}</button>}
+    <button className="install-dismiss" aria-label={t('dismissInstall')} onClick={dismiss}>{t('later')}</button>
   </aside>
 }

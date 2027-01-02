@@ -1,3 +1,5 @@
+import type { MessageKey } from './messages'
+import { useI18n, type Translate } from './i18n'
 import { useState } from 'react'
 import { Box, ChevronDown } from 'lucide-react'
 import type { ReactNode, CSSProperties } from 'react'
@@ -16,32 +18,32 @@ export function canControl(task: TaskCardState, resources: ResourceSnapshot) {
     : resources.mode === 'real' && Object.hasOwn(resources.enabled, task.executor)
 }
 
-export const typeNames: Record<TaskType, string> = {
-  coding: '编程', streaming_doc: '文档', building: '构建',
-  review: '代码审查', audit: '审计', general: '通用'
+export const typeNames: Record<TaskType, MessageKey> = {
+  coding: 'coding', streaming_doc: 'documentation', building: 'build',
+  review: 'review', audit: 'audit', general: 'general'
 }
-export const statusNames: Record<TaskStatus, string> = {
-  queued: '排队中', completed: '已完成', running: '运行中', streaming: '输出中',
-  building: '构建中', needs_review: '待审批', failed: '失败', stopped: '已停止'
+export const statusNames: Record<TaskStatus, MessageKey> = {
+  queued: 'queued', completed: 'completed', running: 'running', streaming: 'streaming',
+  building: 'building', needs_review: 'reviewNeeded', failed: 'failed', stopped: 'stopped'
 }
-export const roleNames: Record<TaskRole, string> = {
-  research: '调研', formalizer: '需求整理', executor: '执行', perf: '性能优化', lander: '验收'
-}
-
-export const actionNames: Record<TaskAction, string> = {
-  pause: '暂停', resume: '继续', stop: '停止', approve: '接受', reject: '拒绝'
+export const roleNames: Record<TaskRole, MessageKey> = {
+  research: 'research', formalizer: 'formalize', executor: 'execute', perf: 'performance', lander: 'acceptance'
 }
 
-export const time = (date: string) => new Date(date).toLocaleTimeString('zh-CN', { hour12: false })
+export const actionNames: Record<TaskAction, MessageKey> = {
+  pause: 'pause', resume: 'resume', stop: 'stop', approve: 'approve', reject: 'reject'
+}
+
 export const botKey = (task: TaskCardState) => resolveBotState(task.taskType, task.status)
-export const taskLabel = (task: TaskCardState) => task.paused ? '已暂停' :
-  task.queuePosition ? '排队中 · #' + task.queuePosition : statusNames[task.status]
+export const taskLabel = (task: TaskCardState, t: Translate) => task.paused ? t('paused') :
+  task.queuePosition ? t('queuedPosition', { position: task.queuePosition }) : t(statusNames[task.status])
 
 export function DemoQuota({ used, limit }: { used: number; limit: number }) {
+  const { fmt } = useI18n()
   const percent = 100 * used / limit
   return <div className="demo-quota">
     <div className="row justify-between">
-      <small>{used.toLocaleString()} / {limit.toLocaleString()}</small>
+      <small>{fmt.number(used)} / {fmt.number(limit)}</small>
       <b>{Math.round(percent)}%</b>
     </div>
     <Progress percent={percent} color="var(--sky)"/>
@@ -49,10 +51,11 @@ export function DemoQuota({ used, limit }: { used: number; limit: number }) {
 }
 
 export function MetricSummary({ metrics }: { metrics: TokenMetrics }) {
+  const { t, fmt } = useI18n()
   return <>
-    {metrics.tok_per_sec !== undefined && <span title="最近一轮的平均输出速率">{metrics.tok_per_sec} Token/s</span>}
-    {metrics.input_tokens !== undefined && <span>输入 {metrics.input_tokens.toLocaleString()}</span>}
-    {metrics.output_tokens !== undefined && <span>输出 {metrics.output_tokens.toLocaleString()}</span>}
+    {metrics.tok_per_sec !== undefined && <span title={t('lastRate')}>{fmt.number(metrics.tok_per_sec)} Token/s</span>}
+    {metrics.input_tokens !== undefined && <span>{t('input')} {fmt.number(metrics.input_tokens)}</span>}
+    {metrics.output_tokens !== undefined && <span>{t('output')} {fmt.number(metrics.output_tokens)}</span>}
   </>
 }
 
@@ -77,10 +80,11 @@ export function ProviderIcon({ provider }: { provider: AgentProvider }) {
 }
 
 export function Status({ task }: { task: TaskCardState }) {
+  const { t } = useI18n()
   const reason = attentionReason(task)
-  const warning = reason === 'suspected_stuck' ? '疑似卡住' : reason === 'interrupted' ? '已中断' : undefined
+  const warning = reason === 'suspected_stuck' ? t('stuck') : reason === 'interrupted' ? t('interrupted') : undefined
   return <span className="badge" data-bot={botKey(task)} data-warning={warning ? reason : undefined}
-    title={warning && taskLabel(task)}><i className="dot"/>{warning ?? taskLabel(task)}</span>
+    title={warning && taskLabel(task, t)}><i className="dot"/>{warning ?? taskLabel(task, t)}</span>
 }
 
 export function warnAboutTurns(task: TaskCardState) {
@@ -88,11 +92,12 @@ export function warnAboutTurns(task: TaskCardState) {
 }
 
 export function ObservedTurns({ task }: { task: TaskCardState }) {
+  const { t, fmt } = useI18n()
   const warning = warnAboutTurns(task)
-  const explanation = task.executor === 'mock' ? '模拟启动轮数' : 'RelayDock 实测启动轮数，不含导入历史和排队中的追问'
+  const explanation = task.executor === 'mock' ? t('demoTurnsHint') : t('turnsHint')
   return <small className="turn-count" data-warning={warning || undefined}
-    title={warning ? explanation + '。已达 65 轮提醒水位，建议检查上下文。' : explanation}>
-    {warning && '⚠ '}{task.executor === 'mock' ? '模拟' : '实测'} {task.observedTurns} 轮
+    title={warning ? explanation + t('turnThreshold') : explanation}>
+    {warning && '⚠ '}{task.executor === 'mock' ? t('simulated') : t('observed')} {fmt.turns(task.observedTurns)}
   </small>
 }
 
@@ -119,14 +124,16 @@ export function Panel({ children, className = '' }: { children: ReactNode; class
 }
 
 export function useCommand() {
+  const { t, errorText } = useI18n()
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
-  async function run(operation: () => Promise<string>) {
+  const [result, setMessage] = useState<MessageKey | Error | ''>('')
+  const message = result instanceof Error ? errorText(result) : result && t(result)
+  async function run(operation: () => Promise<MessageKey | ''>) {
     if (busy) return
     setBusy(true)
     setMessage('')
     try { setMessage(await operation()) }
-    catch (error) { setMessage(error instanceof Error ? error.message : '操作失败') }
+    catch (error) { setMessage(error instanceof Error ? error : 'operationFailed') }
     finally { setBusy(false) }
   }
   return { busy, message, run }
@@ -144,14 +151,15 @@ export function elapsed(task: TaskCardState, now: string) {
 }
 
 export function StepProgress({ task }: { task: TaskCardState }) {
+  const { t, fmt, stepOf } = useI18n()
   // The CLI discovers steps as it runs and cannot predict a total.
   if (task.executor !== 'mock') return task.stepCurrent > 0 && <div className="step">
-    步骤 {task.stepCurrent}{task.stepLabel && ' · ' + task.stepLabel}
+    {t('step')} {fmt.number(task.stepCurrent)}{task.stepLabel && ' · ' + stepOf(task)}
   </div>
   const percent = Math.round(100 * task.stepCurrent / task.stepTotal)
   return <div className="step">
     <div className="row justify-between gap-2">
-      <span>步骤 {task.stepCurrent}/{task.stepTotal}{task.stepLabel && ' · ' + task.stepLabel}</span>
+      <span>{t('step')} {fmt.number(task.stepCurrent)}/{fmt.number(task.stepTotal)}{task.stepLabel && ' · ' + stepOf(task)}</span>
       <b>{percent}%</b>
     </div>
     <Progress percent={percent}/>

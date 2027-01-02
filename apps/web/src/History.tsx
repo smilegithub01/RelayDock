@@ -1,3 +1,4 @@
+import { useI18n } from './i18n'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { ChevronLeft, ChevronRight, History } from 'lucide-react'
@@ -12,6 +13,7 @@ const limit = 15
 export function HistoryList({ query = '', revision, hidden = false }: {
   query?: string; revision?: string; hidden?: boolean
 }) {
+  const { t, fmt } = useI18n()
   const [provider, select] = useState<HistoryProvider | 'all'>('all')
   const [position, change] = useState({ query, offset: 0 })
   const offset = position.query === query ? position.offset : 0
@@ -37,21 +39,21 @@ export function HistoryList({ query = '', revision, hidden = false }: {
   const skipped = historyProviders.filter(key => page?.skipped[key])
   return <section className="panel archive">
     <div className="toolbar">
-      <h2 className="row gap-2"><History size={17}/>{hidden ? '已隐藏的历史' : '本机历史'} {page && <span className="count">{page.total}</span>}</h2>
+      <h2 className="row gap-2"><History size={17}/>{hidden ? t('hiddenHistory') : t('localHistory')} {page && <span className="count">{fmt.number(page.total)}</span>}</h2>
       <div className="row gap-2">
-        <Select label="历史来源" options={['all', ...historyProviders]} value={provider} onChange={key => {
+        <Select label={t('historySource')} options={['all', ...historyProviders]} value={provider} onChange={key => {
           select(key); change({ query, offset: 0 })
-        }}>{key => key === 'all' ? '全部来源' : providerNames[key]}</Select>
-        <button disabled={!offset} aria-label="上一页" onClick={() => change({ query, offset: offset - limit })}><ChevronLeft size={15}/></button>
-        <button disabled={!page || offset + limit >= page.total} aria-label="下一页" onClick={() => change({ query, offset: offset + limit })}><ChevronRight size={15}/></button>
+        }}>{key => key === 'all' ? t('allSources') : providerNames[key]}</Select>
+        <button disabled={!offset} aria-label={t('previous')} onClick={() => change({ query, offset: offset - limit })}><ChevronLeft size={15}/></button>
+        <button disabled={!page || offset + limit >= page.total} aria-label={t('next')} onClick={() => change({ query, offset: offset + limit })}><ChevronRight size={15}/></button>
       </div>
     </div>
-    {!!skipped.length && <small>已跳过无法解析的记录 · {skipped.map(p => providerNames[p] + ' ' + page!.skipped[p]).join(' · ')}</small>}
-    {error ? <p role="alert">无法读取本机历史</p> : !page ? <small>正在读取本机历史…</small> :
-      !page.total ? <small>{query ? '没有匹配的历史会话' : '没有找到会话'}</small> : page.items.map(item => {
+    {!!skipped.length && <small>{t('skipped')} {skipped.map(p => providerNames[p] + ' ' + fmt.number(page!.skipped[p]!)).join(' · ')}</small>}
+    {error ? <p role="alert">{t('historyError')}</p> : !page ? <small>{t('loadingHistory')}</small> :
+      !page.total ? <small>{query ? t('noHistoryMatches') : t('noSessions')}</small> : page.items.map(item => {
         const summary = <>
           <span className="row gap-2"><ProviderIcon provider={item.provider}/>{providerNames[item.provider]}</span>
-          <b>{item.title}</b><time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleString('zh-CN')}</time>
+          <b>{item.title}</b><time dateTime={item.updatedAt}>{fmt.dateTime(item.updatedAt)}</time>
         </>
         return hidden ? <div className="restore-row" key={item.id}>
           <div className="archive-row">{summary}</div><Restore scope="history" id={item.id}/>

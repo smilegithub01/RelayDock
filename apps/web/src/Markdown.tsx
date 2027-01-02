@@ -1,3 +1,4 @@
+import { useI18n } from './i18n'
 import { isValidElement, memo, useState } from 'react'
 import type { ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
@@ -5,6 +6,7 @@ import remarkGfm from 'remark-gfm'
 import { Check, Copy } from 'lucide-react'
 
 function Code({ children }: { children?: ReactNode }) {
+  const { t } = useI18n()
   const [expanded, setExpanded] = useState(false)
   const [copied, setCopied] = useState<boolean>()
   if (!isValidElement<{ className?: string; children?: string }>(children)) return <pre>{children}</pre>
@@ -17,14 +19,15 @@ function Code({ children }: { children?: ReactNode }) {
       <button onClick={async () => {
         try { await navigator.clipboard.writeText(text); setCopied(true) }
         catch { setCopied(false) }
-      }}>{copied ? <Check size={13}/> : <Copy size={13}/>}{copied ? '已复制' : copied === false ? '复制失败' : '复制'}</button>
+      }}>{copied ? <Check size={13}/> : <Copy size={13}/>}{copied ? t('copied') : copied === false ? t('copyFailed') : t('copy')}</button>
     </div>
     <pre className={long && !expanded ? 'short-code' : ''}>{children}</pre>
-    {long && <button onClick={() => setExpanded(!expanded)}>{expanded ? '收起代码' : '展开代码'}</button>}
+    {long && <button onClick={() => setExpanded(!expanded)}>{expanded ? t('collapseCode') : t('expandCode')}</button>}
   </div>
 }
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  const { t } = useI18n()
   const [raw, setRaw] = useState(false)
   return <div className="markdown">
     {raw ? <pre className="raw">{text}</pre> :
@@ -36,6 +39,6 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
         a: ({ href, children }) => href && /^https?:\/\//i.test(href)
           ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>
       }}>{text}</ReactMarkdown>}
-    <button className="raw-toggle" onClick={() => setRaw(!raw)}>{raw ? 'Markdown' : '原始文本'}</button>
+    <button className="raw-toggle" onClick={() => setRaw(!raw)}>{raw ? 'Markdown' : t('rawText')}</button>
   </div>
 })

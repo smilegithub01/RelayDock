@@ -1,7 +1,9 @@
+import { useI18n } from './i18n'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { RotateCw } from 'lucide-react'
 
 export function Bubble({ text }: { text: string }) {
+  const { t } = useI18n()
   const ref = useRef<HTMLParagraphElement>(null)
   const [long, setLong] = useState(text.split('\n').length > 6)
   const [open, setOpen] = useState(false)
@@ -16,13 +18,14 @@ export function Bubble({ text }: { text: string }) {
   }, [text])
   return <div className="bubble">
     <p ref={ref} className={open ? '' : 'clamped'}>{text}</p>
-    {long && <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '收起' : '展开全部'}</button>}
+    {long && <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t('collapse') : t('expand')}</button>}
   </div>
 }
 
-export function Outgoing({ prompt, error, retry }: { prompt: string; error?: string; retry: () => void }) {
+export function Outgoing({ prompt, error, retry }: { prompt: string; error?: Error; retry: () => void }) {
+  const { t, errorText } = useI18n()
   return <div role="status" className={'outgoing' + (error ? ' failed' : '')}>
     <Bubble text={prompt}/>
-    {error ? <div>{error} <button onClick={retry}><RotateCw size={12}/>重发</button></div> : '发送中…'}
+    {error ? <div>{errorText(error)} <button onClick={retry}><RotateCw size={12}/>{t('resend')}</button></div> : t('sending')}
   </div>
 }

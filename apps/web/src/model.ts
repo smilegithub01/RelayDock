@@ -1,7 +1,6 @@
+import type { Translate } from './i18n'
 import type { TaskCardState } from '@relaydock/protocol'
 
-export const unspecifiedModel = '默认（未指定）'
-
-export function modelLabel(task: Pick<TaskCardState, 'actualModel' | 'model'>) {
-  return task.actualModel || task.model || unspecifiedModel
+export function modelLabel(task: Pick<TaskCardState, 'actualModel' | 'model'>, t: Translate) {
+  return task.actualModel || task.model || t('defaultModel')
 }
