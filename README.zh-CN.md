@@ -274,7 +274,7 @@ RelayDock 按需查询已启用的 CLI：`opencode models --standalone`、`codex
 
 ID 必须以 ASCII 字母或数字开头，长度不超过 256 个字符。后续字符可以包含字母、数字、`.`、`_`、`/`、`@`、`:`、`+` 和 `-`。支持 OpenCode 的 `#variant` 后缀。空值、非字符串或格式错误的值（包括空白或分号）会返回 HTTP 400，且不创建任务。
 
-**岗位角色。** `POST /api/tasks/dispatch` 接受可选的 `role` 字段，取值为：`research`、`formalizer`、`executor`、`perf`、`lander`。未知值或非字符串值会返回 HTTP 400，且不创建任务。角色会保存在任务上，并出现在任务卡片、任务详情、报告和 brief 中。未指定角色的任务保存 `null`，没有该字段的旧快照读取为 `null`。
+**岗位角色。** `POST /api/tasks/dispatch` 接受可选的 `role` 字段，取值为：`research`、`formalizer`、`executor`、`perf`、`lander`、`verifier`。未知值或非字符串值会返回 HTTP 400，且不创建任务。角色会保存在任务上，并出现在任务卡片、任务详情、报告和 brief 中。未指定角色的任务保存 `null`，没有该字段的旧快照读取为 `null`。
 
 | 角色 | 专属约束 |
 | --- | --- |
@@ -283,6 +283,7 @@ ID 必须以 ASCII 字母或数字开头，长度不超过 256 个字符。后�
 | `executor` | 实现并自测；推送分支并开启 PR；不合并。 |
 | `perf` | 先测量以定位瓶颈；优化必须在同一基准下报告前后数据；绝不编造数字。 |
 | `lander` | 审查分支和 PR，给出通过或退回；不写入 main，也绝不合并；合并属于所有者。 |
+| `verifier` | 只读核对任务卡、差异和证据包，逐条裁决验收项。绝不改代码或合并。 |
 
 每个角色模板都共享同一骨架：真实目标、范围与明确的非范围项、可证伪的完成检查、证据要求、停止条件和红线（绝不编造数字，绝不把模拟或演示数据当作真实数据，过程文档不得进入公开仓库）。服务端从骨架加上角色约束组装角色的提示词前缀。提供的提示词接在前缀之后。如果提示词为空或缺失，则以前缀作为提示词占位符。
 
@@ -400,7 +401,7 @@ Web 派发表单有角色选择器（可选，默认无角色）。有角色的�
 | `source` | 调用方标签，使用上述模型 ID 语法，限制为 64 个字符。Web UI 发送 `window`。省略或旧值显示为 `unknown`。该标签由调用方自行声明。 |
 | `jobCardPath` | 服务器路径语法中的绝对路径，最多 4,096 个 UTF-16 代码单元，不含控制字符。文件可以位于另一台机器上。RelayDock 原样保存路径，从不打开文件或检查其是否存在。在任务详情中打开 **任务信息** 可查看路径。 |
 | `parentTaskId` | 现有 RelayDock 任务的 ID，包括已归档任务。根任务请省略此字段。根任务和旧快照返回 `null`。 |
-| `role` | 五种岗位角色之一：`research`、`formalizer`、`executor`、`perf`、`lander`。省略或 `null` 会保存为 `null`。无效值返回 400。 |
+| `role` | 六种岗位角色之一：`research`、`formalizer`、`executor`、`perf`、`lander`、`verifier`。省略或 `null` 会保存为 `null`。无效值返回 400。 |
 
 交接时，请将前一任务的 `id` 作为 `parentTaskId`，并使用新的 dispatch 键。新任务拥有自己的提示词、会话和工作区选择。**New task with summary** 会自动设置父任务。[重试](#retrying-commands)会保留原始父任务。
 
@@ -448,6 +449,13 @@ RelayDock 从已保存的任务快照派生证据和检查，不运行工具或�
 | `merge_tree`（仅关联 Worktree） | Git 在已检查提交之间未发现文本冲突。 | 待检查、有未提交改动或无法验证的检出目录 |
 
 <a name="handoff-brief"></a>
+#### 独立验收
+
+1. 对已结束或等待审批的执行任务，向 `POST /api/tasks/:id/evidence` 提交证据包。`commit` 为 Git 提交哈希，`tests` 包含非空的 `command` 和相等的正整数 `passed`、`total`。`changedFiles` 为非空的文件路径数组，`screenshots` 为截图引用数组。`tunnelCheck` 包含数字型 HTTP 2xx 状态码 `status` 和带时区的 ISO 时间戳 `checkedAt`。
+2. 如省略隧道检查，或纯后端、文档任务使用空截图数组，须在顶层 `skipReason` 说明原因。界面变更必须有截图。响应包含总结果 `passed` 及逐字段判定和原因。HTTP 422 会记录未通过的清单。HTTP 200 表示字段完整，仍需核对引用的原始证据。
+3. 派发 `role: "verifier"`，用 `parentTaskId` 指向执行任务，在提示词中提供任务卡与差异或可读取的引用。系统自动传入校验通过的证据包。请求和实际路由的执行器都必须与父任务不同，否则返回 HTTP 400 且不创建任务。无父任务时不限制执行器。
+4. 任务详情与 `GET /api/tasks/:id/report` 的 `verification` 显示验收结果。只读验收者返回 JSON，包含总裁决 `verdict`（`pass` 或 `fail`）与 `checks` 数组。每项给出 `check`、`result` 和证据引用 `evidence`，失败时用 `missing` 说明缺失或未通过的内容。证据包缺失或校验失败时不能通过。替换证据或开始新一轮执行会清除旧裁决。验收不会触发合并。
+
 ### 交接 Brief
 
 在更换执行器或继续长对话前，使用 `GET /api/tasks/:id/brief`。它读取任意状态的已保存快照，不调用模型，对未知任务返回 HTTP 404。请将响应视为私有数据。它包含报告的 `id`、`title`、`parentTaskId`、`provider`、`routedFrom`、`model`、可选的 `actualModel`、`status`、`source`、`jobCardPath`、`role`、脱敏的 `cwd`、`observedTurns` 和 `usage`，不可用值的 null 规则相同。

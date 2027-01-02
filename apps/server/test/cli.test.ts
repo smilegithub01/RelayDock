@@ -69,6 +69,29 @@ async function setup(t: TestContext, enabled: readonly CliProvider[], persist = 
   return { root, post, get, dispatch, action, detail, until, tick: () => server.tick(), restart, resources, secret: env.FIXTURE_API_KEY! }
 }
 
+test('verifier receives the package read-only and the independent verdict survives restart', async t => {
+  const { dispatch, post, until, restart, detail } = await setup(t, ['codex', 'opencode'], true)
+  const parentTaskId = await dispatch('codex', 'Make a change')
+  await until(parentTaskId, d => d.task.status === 'completed')
+  const result = await post('tasks/' + parentTaskId + '/evidence', {
+    commit: 'abcdef1', tests: { command: 'pnpm test', passed: 1, total: 1 },
+    changedFiles: ['hello world.txt'], screenshots: [], skipReason: 'Local CLI fixture'
+  })
+  assert.equal(result.status, 200)
+  restart()
+  const child = await post('tasks/dispatch', {
+    parentTaskId, provider: 'opencode', role: 'verifier', taskType: 'general', prompt: 'Review tests'
+  })
+  assert.equal(child.status, 201)
+  const { id } = await child.json()
+  const review = await until(id, d => d.task.status === 'completed')
+  assert.deepEqual(review.diffs, [])
+  assert.equal(review.verification?.verdict?.verdict, 'pass')
+  restart()
+  assert.deepEqual(detail(parentTaskId).verification, detail(id).verification)
+  assert.equal(detail(parentTaskId).verification?.verdict?.checks[0]?.evidence, 'test.log')
+})
+
 test('CLI fallback selects the target default, projects quotas and preserves routing across restart', async t => {
   const { get, post, restart, until } = await setup(t, ['codex', 'opencode'], true)
   const health = async (): Promise<ExecutorHealth[]> => (await get('executors/health')).json()

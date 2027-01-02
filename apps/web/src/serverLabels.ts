@@ -12,6 +12,7 @@ const seedTitles = new Map([
 ])
 
 const demoLabels = new Map([
+  ['读取任务卡', 'Read job card'], ['核对差异', 'Check diff'], ['检查证据', 'Check evidence'], ['输出裁决', 'Issue verdict'],
   ['检查工作区', 'Inspect workspace'], ['应用变更', 'Apply changes'],
   ['运行检查', 'Run checks'], ['申请审批', 'Request approval'], ['发布产物', 'Publish artifacts'],
   ['解析导入项', 'Resolve imports'], ['更新实现', 'Update implementation'],
@@ -33,6 +34,15 @@ const demoLabels = new Map([
 ])
 
 const checks = new Map([
+  ['有效', 'Valid'], ['需要 Git 提交哈希', 'Git commit hash required'],
+  ['需要测试命令', 'Test command required'], ['测试总数必须为正整数', 'Expected a positive integer'],
+  ['通过数必须等于测试总数', 'Passed count must equal total'], ['测试全部通过', 'All tests passed'],
+  ['需要非空的文件路径列表', 'Expected a nonempty list of paths'],
+  ['仅纯后端或文档变更可跳过截图', 'Only backend or docs changes can skip screenshots'],
+  ['需要截图列表，空列表须说明原因', 'Provide a screenshot list and explain an empty list'],
+  ['已说明跳过原因', 'Skip explained'], ['已提供截图引用', 'Screenshot references provided'],
+  ['需要 HTTP 2xx 状态码', 'Expected HTTP 2xx'], ['需要带时区的 ISO 时间戳', 'Expected an ISO timestamp with time zone'],
+  ['需要非空的跳过原因', 'Explain why this was skipped'],
   ['已到终态', 'Task finished'], ['有最终回复', 'Final reply present'],
   ['已上报用量', 'Usage reported'], ['无工具错误', 'No tool errors'],
   ['已捕获净变更', 'Net changes captured'], ['未被服务中断', 'No service interruption'],

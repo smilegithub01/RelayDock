@@ -94,6 +94,7 @@ function Card({ task, resources }: { task: TaskCardState; resources: ResourceSna
         if (prompt === undefined) throw new UiError('noPrompt')
         await commands.dispatch({
           provider: task.provider, model: task.model, taskType: task.taskType, role: task.role,
+          parentTaskId: task.role === 'verifier' ? task.parentTaskId ?? undefined : undefined,
           prompt, title: task.explicitTitle && isDispatchTitle(task.title) ? task.title : undefined
         })
         return 'dispatchedAgain'
@@ -309,13 +310,16 @@ function Dispatch({ resources }: { resources: ResourceSnapshot }) {
         </Select>
         <Select label={t('taskType')} value={taskType} options={taskTypes} onChange={setTaskType}>{key => t(typeNames[key])}</Select>
         <Select label={t('taskRole')} value={role ?? ''} options={['', ...roles]}
-          onChange={key => setRole(key === '' ? undefined : key as TaskRole)}>
+          onChange={key => {
+            if (key === 'verifier') setWorktree(false)
+            setRole(key === '' ? undefined : key as TaskRole)
+          }}>
           {key => key === '' ? t('noRole') : t(roleNames[key])}
         </Select>
         <Select label={t('taskModel')} value={model} options={['', ...models]} onChange={select}>
           {id => id || (loading ? t('loadingModels') : defaultModel ? t('default') + ' ' + defaultModel : t('defaultModel'))}
         </Select>
-        {!standalone && <label className="row gap-2 switch worktree-switch">
+        {!standalone && role !== 'verifier' && <label className="row gap-2 switch worktree-switch">
           <input type="checkbox" role="switch" checked={worktree} disabled={busy}
             onChange={event => { setSending(''); setWorktree(event.target.checked) }}/>
           {t('separateTree')}

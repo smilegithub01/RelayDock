@@ -15,8 +15,9 @@ function resultUsage(value: unknown): CliUpdate['usage'] {
 
 const claude: CliDriver = {
   provider: 'claude', name: 'Claude Code', command: commands.claude,
-  turn(prompt, session, model) {
+  turn(prompt, session, model, readOnly) {
     const args = ['--print', '--verbose', '--output-format', 'stream-json']
+    if (readOnly) args.push('--permission-mode', 'dontAsk', '--tools', 'Read,Glob,Grep', '--strict-mcp-config')
     if (model) args.push('--model', model)
     if (session) args.push('--resume', session)
 

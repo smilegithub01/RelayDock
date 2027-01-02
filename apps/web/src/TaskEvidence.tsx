@@ -2,8 +2,8 @@ import { asError } from './errors'
 import { useI18n } from './i18n'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { TaskWorktree } from '@relaydock/protocol'
-import { ClipboardCheck, TriangleAlert } from 'lucide-react'
+import type { EvidenceField, TaskVerification, TaskWorktree } from '@relaydock/protocol'
+import { ClipboardCheck, ListChecks, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { statusNames } from './shared'
 import { api } from './feed'
 
@@ -69,6 +69,41 @@ export function EvidencePanel({ id, worktree }: { id: string; worktree?: TaskWor
         <p>{t('steps')} {fmt.number(steps.total)} · {t('done')} {fmt.number(steps.done)} · {t('failed')} {fmt.number(steps.failed)} · {t('active')} {fmt.number(steps.active)} · {t('pending')} {fmt.number(steps.pending)}</p>
       </>
     }}</Snapshot>
+  </section>
+}
+
+function Result({ passed }: { passed: boolean }) {
+  const { t } = useI18n()
+  return <strong className={passed ? 'added' : 'removed'}>{t(passed ? 'passed' : 'notPassed')}</strong>
+}
+
+export function VerificationPanel({ value }: { value?: TaskVerification }) {
+  const { t, fmt, checkLabel } = useI18n()
+  const { validation, verdict, evidencePackage: pack } = value ?? {}
+  const values: Partial<Record<EvidenceField, string | number>> = pack ? {
+    commit: pack.commit.slice(0, 12), 'tests.command': pack.tests.command,
+    'tests.passed': fmt.number(pack.tests.passed), 'tests.total': fmt.number(pack.tests.total),
+    changedFiles: fmt.number(pack.changedFiles.length), screenshots: pack.screenshots.length || undefined,
+    'tunnelCheck.status': pack.tunnelCheck?.status,
+    'tunnelCheck.checkedAt': pack.tunnelCheck && fmt.dateTime(pack.tunnelCheck.checkedAt),
+    skipReason: pack.skipReason
+  } : {}
+  return <section className="verification" aria-label={t('evidenceChecklist')}>
+    <h2><ListChecks size={16}/>{t('evidenceChecklist')}{validation && <Result passed={validation.passed}/>}</h2>
+    {validation ? <ul>
+      {validation.checks.map(({ field, passed, reason }) => <li key={field}>
+        <span>{t(field)}</span><small>{values[field] ?? checkLabel(reason)}</small><Result passed={passed}/>
+      </li>)}
+    </ul> : <small>{t('noEvidencePackage')}</small>}
+    <h2><ShieldCheck size={16}/>{t('verifierVerdict')}{verdict && <Result passed={verdict.verdict === 'pass'}/>}</h2>
+    {verdict ? <>
+      {verdict.issue && <p className="failed">{t(verdict.issue)}</p>}
+      {verdict.checks.map(({ check, result, evidence, missing }, index) => <div className="verdict-check" key={index}>
+        <div><b>{check}</b><Result passed={result === 'pass'}/></div>
+        <p><small>{t('evidenceReference')}</small> {evidence}</p>
+        {missing && <p><small>{t('missingProof')}</small> {missing}</p>}
+      </div>)}
+    </> : <small>{t('noVerdict')}</small>}
   </section>
 }
 

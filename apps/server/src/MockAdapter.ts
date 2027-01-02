@@ -23,6 +23,7 @@ const budgets: Record<AgentProvider, [previous: number, limit: number]> = {
   antigravity: [48_000, 200_000], ollama: [113_000, 240_000], mock: [18_000, 100_000]
 }
 const labels = ['检查工作区', '应用变更', '运行检查', '申请审批', '发布产物']
+const verifierLabels = ['读取任务卡', '核对差异', '检查证据', '申请审批', '输出裁决']
 const work: Record<TaskType, TaskStatus> = {
   coding: 'running', streaming_doc: 'streaming', building: 'building',
   review: 'running', audit: 'running', general: 'running'
@@ -100,7 +101,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     const { taskId: id } = input
     const run: Run = {
       ticks: 0, interval, file, readyAt: this.clock,
-      steps: this.steps(1),
+      steps: this.steps(1, input.role === 'verifier'),
       card: {
         observedTurns: 0, suspectedStuck: false,
         id, executor: 'mock', cwdLabel: 'demo', provider: input.provider, ...(input.model && { model: input.model }),
@@ -124,8 +125,8 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     return run
   }
 
-  private steps(turnIndex: number): TaskStep[] {
-    return labels.map((label, index) => ({ turnIndex, index: index + 1, label, status: 'pending' }))
+  private steps(turnIndex: number, verifier: boolean): TaskStep[] {
+    return (verifier ? verifierLabels : labels).map((label, index) => ({ turnIndex, index: index + 1, label, status: 'pending' }))
   }
 
   private state(run: Run) {
@@ -148,7 +149,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
   private move(run: Run, index: number, seeded = false) {
     const card = run.card
     card.stepCurrent = index
-    card.stepLabel = labels[index - 1]
+    card.stepLabel = run.steps[index - 1]!.label
     if (card.worktree) card.worktree = { ...card.worktree, cleanup: index >= 4 ? 'clean' : 'unchecked' }
     setStatus(card, index === 5 ? 'completed' : index === 4 ? 'needs_review' : work[card.taskType])
     delete card.queuePosition
@@ -162,20 +163,20 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       return payload
     })
     if (seeded) this.tool(run, 'ok', 1)
-    this.log(run, labels[index - 1]!)
+    this.log(run, card.stepLabel)
     if (index <= 3) this.tool(run, 'running', index)
-    if (index === 2) this.diff(run)
+    if (index === 2 && card.role !== 'verifier') this.diff(run)
   }
 
   private tool(run: Run, status: ToolCallRecord['status'], step = run.card.stepCurrent) {
-    const name = step === 1 ? 'Read' : step === 2 ? 'Write' : 'Shell'
+    const name = step === 1 || run.card.role === 'verifier' ? 'Read' : step === 2 ? 'Write' : 'Shell'
     this.emit({
       type: 'task.tool', taskId: run.card.id,
       payload: {
         turnIndex: run.card.turn.index, id: `${run.card.id}-${run.card.turn.index}-${step}`, name, status, startedAt: run.steps[step - 1]?.startedAt,
-        inputPreview: step === 3 ? 'pnpm test' : run.file,
+        inputPreview: name === 'Shell' ? 'pnpm test' : run.file,
         ...(status !== 'running' && {
-          outputPreview: status === 'error' ? '已取消' : step === 3 ? '检查通过' : '已处理 1 个文件',
+          outputPreview: status === 'error' ? '已取消' : name === 'Shell' ? '检查通过' : '已处理 1 个文件',
           durationMs: 120 * step + run.ticks * 10
         })
       }
@@ -218,7 +219,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       if (awaitingFollowUp(card)) {
         if (card.turn.status === 'needs_review') this.move(run, 5)
         startFollowUp(card)
-        run.steps = this.steps(card.turn.index)
+        run.steps = this.steps(card.turn.index, card.role === 'verifier')
       }
       delete card.queuePosition
       if (!card.stepCurrent) this.move(run, 1)
@@ -234,14 +235,25 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       this.consume(run, run.ticks === 1 ? 320 + run.file.length : 0, 24 + run.ticks % 13)
       if (run.ticks >= run.interval) {
         this.tool(run, 'ok')
-        if (card.stepCurrent === 3) this.reply(run, '**检查通过。** 变更已就绪，等待审批。')
-        if (card.stepCurrent === 3 && card.pending.length) {
+        if (card.role === 'verifier' && card.stepCurrent === 3) {
+          this.reply(run, JSON.stringify({
+            checks: [{ check: 'Demo review', result: 'fail', evidence: 'MockAdapter', missing: 'Independent review required' }],
+            verdict: 'fail'
+          }))
+        } else if (card.stepCurrent === 3) this.reply(run, '**检查通过。** 变更已就绪，等待审批。')
+        if (card.stepCurrent === 3 && (card.pending.length || card.role === 'verifier')) {
           this.move(run, 5)
-          card.status = 'queued'
-          this.queue.push(run)
-          this.state(run)
+          if (card.pending.length) {
+            card.status = 'queued'
+            this.queue.push(run)
+            this.state(run)
+          }
         } else this.move(run, card.stepCurrent + 1)
       } else {
+        if (card.role === 'verifier') {
+          this.log(run, card.stepLabel!)
+          continue
+        }
         const script = scripts[card.taskType]
         if (card.taskType === 'streaming_doc' && card.stepCurrent === 2 && run.ticks <= reference.length) {
           this.reply(run, reference.slice(0, run.ticks).join(''))

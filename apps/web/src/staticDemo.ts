@@ -67,6 +67,8 @@ export function createStaticDemo() {
   }
 
   async function dispatch(input: DispatchInput) {
+    if (input.role === 'verifier' && input.parentTaskId && detail(input.parentTaskId).task.provider === input.provider)
+      throw new RequestError('Verifier must use a different provider from its parent')
     const target = registry.resolve(input.provider)
     if (!target || !resources.enabled[input.provider]) throw new RequestError('Provider is disabled')
     const taskId = 't_' + crypto.randomUUID()

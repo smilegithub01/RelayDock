@@ -183,6 +183,7 @@ export function taskReport(detail: TaskDetail, cwd: string | null): TaskReport {
     changedFiles: evidence.totals.files,
     finalReply: result.text, finalReplyLimit, finalReplyTruncated: result.truncated,
     evidence,
+    ...(detail.verification && { verification: detail.verification }),
     checks: [
       { id: 'terminal', label: '已到终态', passed: terminal },
       { id: 'reply_present', label: '有最终回复', passed: terminal ? /\S/.test(text) : null },

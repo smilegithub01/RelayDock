@@ -114,10 +114,12 @@ test('dispatch, pause, resume, steer, review and terminal action guards', async 
   assert.equal((await action('approve')).status, 200)
   assert.equal(current().status, 'completed')
   assert.equal((await action('stop')).status, 409)
+  assert.equal((await request(path + '/evidence', {})).status, 422)
   assert.equal((await request(path + '/steer', { instruction: 'again' })).status, 200)
   assert.equal(current().status, 'queued')
   tick()
   assert.equal(current().turn.index, 3)
+  assert.equal(store.detail(task.id)?.verification, undefined)
   const events: AgentEvent[] = []
   let next = store.next(start)
   while (next) { events.push(next); next = store.next(next.id) }

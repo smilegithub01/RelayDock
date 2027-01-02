@@ -85,7 +85,7 @@ export class EventStore {
   // Only adapter events count as activity. Derived state, archive changes and
   // host metrics must never reset the clock or change the task's updatedAt.
   append(incoming: Incoming<AgentEvent>) {
-    if (incoming.type === 'metrics.snapshot') return this.publish(incoming)
+    if (incoming.type === 'metrics.snapshot' || incoming.type === 'task.verification') return this.publish(incoming)
     if (incoming.type === 'task.state') {
       const task = incoming.payload
       this.recordActivity(task.provider, incoming.ts, task.status)

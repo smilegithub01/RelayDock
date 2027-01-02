@@ -20,8 +20,9 @@ export interface CliDriver {
   provider: CliProvider
   name: string
   command: string
-  turn(prompt: string, session?: string, model?: string): {
+  turn(prompt: string, session?: string, model?: string, readOnly?: boolean): {
     args: string[]
+    env?: NodeJS.ProcessEnv
     stdin?: string
     read(event: Record<string, unknown>): CliUpdate | CliUpdate[] | undefined
   }
@@ -107,10 +108,10 @@ export class CliProcess {
   }
 
   async run(cwd: string, env: NodeJS.ProcessEnv, prompt: string, session: string | undefined,
-    onUpdate: (update: CliUpdate) => void, model?: string) {
+    onUpdate: (update: CliUpdate) => void, model?: string, readOnly = false) {
     const { command, name, turn } = this.driver
-    const { args, stdin, read } = turn(prompt, session, model)
-    const child = spawn(command, args, { cwd, env, detached: true, stdio: 'pipe', shell: false })
+    const { args, stdin, read, env: overrides } = turn(prompt, session, model, readOnly)
+    const child = spawn(command, args, { cwd, env: { ...env, ...overrides }, detached: true, stdio: 'pipe', shell: false })
     this.pid = child.pid
     const lines = createInterface({ input: child.stdout })
     let diagnostics = ''

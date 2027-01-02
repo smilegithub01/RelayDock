@@ -2,6 +2,8 @@ import { messages, type MessageKey } from './messages'
 
 // Keep server diagnostics available for recovery without matching translated copy.
 const requestMessages = new Map([
+  ['Verifier must use a different provider from its parent', '独立验收必须使用与父任务不同的执行器'],
+  ['A read-only verifier cannot create a worktree', '只读验收不能创建工作树'],
   ['Access token required', '请输入访问令牌'],
   ['Remove the access token from the instruction', '请从指令中移除访问令牌'],
   ['Enter 1–2000 characters', '请输入 1 到 2000 个字符'],
