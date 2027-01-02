@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { eventNames, providers, resolveBotState } from '@relaydock/protocol'
-import type { AgentEvent, HubSettings, TaskBrief, TaskCardState, TaskDetail } from '@relaydock/protocol'
+import type { AgentEvent, HubSettings, TaskBrief, TaskCardState, TaskDetail, TaskReport } from '@relaydock/protocol'
 import { createApp } from '../src/app.js'
 
 function setup(capacity?: number) {
@@ -124,7 +124,7 @@ test('wait observes the requested task through a queued follow-up and returns te
   assert.equal((await (await request(path + '/wait')).json()).status, 'completed')
   const review = store.tasks().find(task => task.status === 'needs_review')!
   await request('tasks/' + review.id + '/action', { action: 'reject' })
-  assert.equal((await (await request('tasks/' + review.id + '/wait')).json()).status, 'failed')
+  assert.equal((await (await request('tasks/' + review.id + '/wait')).json()).status, 'stopped')
 })
 
 test('wait validates timeouts and returns the latest nonterminal state without claiming a slot', async () => {
@@ -190,6 +190,71 @@ test('reports show live status, null unknowns and a Unicode-safe bounded reply f
   assert.equal((await report()).finalReply, null)
 })
 
+test('report caps net files at 50 but counts all changes, tools and steps across turns', async () => {
+  const { store, request, dispatch } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const read = async (): Promise<TaskReport> => (await request('tasks/' + id + '/report')).json()
+  const ts = new Date().toISOString()
+  const patch = { patch: 'private patch', additions: 1, deletions: 2 }
+  for (let i = 0; i < 50; i++) {
+    store.append({ taskId: id, ts, type: 'task.diff', payload: { ...patch, filePath: 'file-' + i } })
+  }
+  store.append({ taskId: id, ts, type: 'task.diff', payload: { ...patch, filePath: 'reverted', cumulative: null } })
+  store.append({ taskId: id, ts, type: 'task.diff', payload: {
+    ...patch, filePath: 'file-0', cumulative: { ...patch, additions: 8, deletions: 0 }
+  } })
+  const { evidence } = await read()
+  assert.equal(evidence.filesTruncated, false)
+  assert.deepEqual(evidence.files[0], { path: 'file-0', additions: 8, deletions: 0 })
+  assert.deepEqual(evidence.totals, { files: 50, additions: 57, deletions: 98 })
+  store.append({ taskId: id, ts, type: 'task.diff', payload: { ...patch, filePath: 'extra', additions: 5 } })
+  for (const [index, status] of (['done', 'failed', 'active'] as const).entries()) {
+    store.append({ taskId: id, ts, type: 'task.step', payload: { index: index + 1, turnIndex: 1, label: 'Step', status } })
+  }
+  for (const [index, status] of (['ok', 'error', 'ok', 'running'] as const).entries()) {
+    store.append({ taskId: id, ts, type: 'task.tool', payload: {
+      id: String(index), turnIndex: index < 2 ? 1 : 2, name: 'Read', inputPreview: 'private input', status
+    } })
+  }
+  const report = await read()
+  assert.equal(report.changedFiles, 51)
+  assert.equal(report.evidence.files.length, 50)
+  assert.deepEqual(report.evidence, {
+    files: evidence.files, filesTruncated: true,
+    totals: { files: 51, additions: 62, deletions: 100 },
+    tools: { total: 4, ok: 2, error: 1, running: 1 },
+    steps: { total: 5, done: 1, failed: 1, active: 1, pending: 2 }
+  })
+  assert.equal(report.checks.find(check => check.id === 'no_tool_errors')?.passed, false)
+})
+
+test('report checks distinguish unknowns, active work, review and a stopped turn without a reply', async () => {
+  const { store, request, dispatch, tick } = setup()
+  const { id }: TaskCardState = await (await dispatch()).json()
+  const path = 'tasks/' + id
+  async function checks() {
+    const report: TaskReport = await (await request(path + '/report')).json()
+    assert.ok(report.checks.every(check => check.label.trim()))
+    return Object.fromEntries(report.checks.map(check => [check.id, check.passed]))
+  }
+  const queued = {
+    terminal: false, reply_present: null, usage_reported: null, no_tool_errors: null,
+    diff_captured: null, not_interrupted: true, not_stuck: null
+  }
+  assert.deepEqual(await checks(), queued)
+  tick()
+  assert.deepEqual(await checks(), { ...queued, no_tool_errors: true, not_stuck: true })
+  for (let i = 0; i < 11; i++) tick()
+  const task = store.detail(id)!.task
+  assert.equal(task.status, 'needs_review')
+  store.append({ type: 'task.state', ts: task.updatedAt, payload: { ...task, metrics: { input_tokens: 10 } } })
+  assert.deepEqual(await checks(), { ...queued, terminal: true, reply_present: true, no_tool_errors: true })
+  await request(path + '/steer', { instruction: 'Next' })
+  tick()
+  await request(path + '/action', { action: 'stop' })
+  assert.deepEqual(await checks(), { ...queued, terminal: true, reply_present: false, no_tool_errors: false })
+})
+
 test('brief projects mock metadata, caps Unicode excerpts and net paths, and estimates all stored text', async () => {
   const { request, store, tick } = setup()
   const metadata = { provider: 'codex', model: 'test/model', source: 'window', jobCardPath: '/remote/card.md' }
@@ -240,7 +305,7 @@ test('validation, stop, reject and slot and adapter switches', async () => {
   const { store, tick, request, dispatch } = setup()
   const review = store.overview().tasks.find(t => t.status === 'needs_review')!
   await request(`tasks/${review.id}/action`, { action: 'reject' })
-  assert.equal(store.detail(review.id)?.task.status, 'failed')
+  assert.equal(store.detail(review.id)?.task.status, 'stopped')
   const enabled = Object.fromEntries(providers.map(p => [p, true])) as HubSettings['enabled']
   const config = { maxSlots: 1, enabled }
   assert.equal((await request('settings', config)).status, 200)

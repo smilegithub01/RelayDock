@@ -276,10 +276,10 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     this.snapshot()
   }
 
-  async stop(id: string) { await this.finish(id, 'stopped') }
-  async reject(id: string) { await this.finish(id, 'failed') }
+  async stop(id: string) { await this.finish(id, 'Stopped by operator') }
+  async reject(id: string) { await this.finish(id, 'Review rejected') }
 
-  private async finish(id: string, status: 'stopped' | 'failed') {
+  private async finish(id: string, reason: string) {
     const run = this.runs.get(id)!
     if (awaitingFollowUp(run.card)) {
       await this.steer(id, { cancel: run.card.pending.map(item => item.id) })
@@ -292,9 +292,9 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     }
     run.card.pending = []
     delete run.card.queuePosition
-    setStatus(run.card, status)
+    setStatus(run.card, 'stopped')
     run.card.paused = false
-    this.log(run, status === 'failed' ? 'Review rejected' : 'Stopped by operator', 'stderr')
+    this.log(run, reason, 'stderr')
     this.snapshot()
   }
 

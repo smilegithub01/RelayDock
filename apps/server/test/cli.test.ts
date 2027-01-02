@@ -266,10 +266,21 @@ test('CLI report matches the waited task, accumulated counters and net file chan
   }
   const updatedAt = await wait()
   const first = await report()
-  assert.deepEqual(first, {
+  const { evidence, checks, ...original } = first
+  assert.deepEqual(original, {
     ...input, id, observedTurns: 1, suspectedStuck: false, model: 'fixture/model', status: 'completed', createdAt, updatedAt,
     durationMs: Date.parse(updatedAt) - Date.parse(createdAt!), usage: { input_tokens: 30, output_tokens: 5 },
     changedFiles: 1, finalReply: 'OK', finalReplyLimit: 2000, finalReplyTruncated: false
+  })
+  assert.deepEqual(evidence, {
+    files: [{ path: 'sample.txt', additions: 1, deletions: 1 }], filesTruncated: false,
+    totals: { files: 1, additions: 1, deletions: 1 },
+    tools: { total: 1, ok: 1, error: 0, running: 0 },
+    steps: { total: 2, done: 2, failed: 0, active: 0, pending: 0 }
+  })
+  assert.deepEqual(Object.fromEntries(checks.map(check => [check.id, check.passed])), {
+    terminal: true, reply_present: true, usage_reported: true, no_tool_errors: true,
+    diff_captured: true, not_interrupted: true, not_stuck: null
   })
   const handoff = await brief()
   assert.deepEqual(handoff.changedFilePaths, ['sample.txt'])
@@ -285,6 +296,8 @@ test('CLI report matches the waited task, accumulated counters and net file chan
   const next = await report()
   assert.equal(next.observedTurns, 2)
   assert.equal(next.changedFiles, 0)
+  assert.deepEqual(next.evidence.totals, { files: 0, additions: 0, deletions: 0 })
+  assert.equal(next.checks.find(check => check.id === 'diff_captured')?.passed, false)
   assert.equal(next.finalReply, 'Revised')
   assert.deepEqual(next.usage, { input_tokens: 60, output_tokens: 10 })
   assert.deepEqual(await brief(), {
@@ -310,12 +323,15 @@ test('reports preserve explicit zero, missing counters, CLI defaults and absent 
   }
   const partial = await run('codex', 'partial usage')
   assert.deepEqual(partial.usage, { input_tokens: 0 })
+  assert.equal(partial.checks.find(check => check.id === 'usage_reported')?.passed, true)
   assert.equal(partial.model, null)
   assert.equal(partial.jobCardPath, null)
   assert.equal(partial.source, 'unknown')
   assert.equal(partial.cwd, join(root, partial.id))
   assert.equal(partial.finalReply, 'OK')
-  assert.equal((await run('opencode', 'no usage')).usage, null)
+  const missing = await run('opencode', 'no usage')
+  assert.equal(missing.usage, null)
+  assert.equal(missing.checks.find(check => check.id === 'usage_reported')?.passed, null)
   const failed = await run('opencode', 'fail')
   assert.equal(failed.status, 'failed')
   assert.equal(failed.finalReply, null)

@@ -2,7 +2,7 @@ import { defaultStuckThresholdMs } from './config.js'
 import { Visibility } from './visibility.js'
 import { hostSampler, todayUsage } from './dashboard.js'
 import { randomUUID } from 'node:crypto'
-import { logLimit, projectTurns, updateDetail } from '@relaydock/protocol'
+import { isRunningTask, logLimit, projectTurns, updateDetail } from '@relaydock/protocol'
 import type { AgentEvent, LogEntry, Overview, ResourceSnapshot, TaskDetail, TaskCardState } from '@relaydock/protocol'
 
 type Incoming<T> = T extends AgentEvent ? Omit<T, 'id'> : never
@@ -53,7 +53,7 @@ export class EventStore {
     if (incoming.type === 'metrics.snapshot') return this.publish(incoming)
     if (incoming.type === 'task.state') {
       const task = incoming.payload
-      if (!task.paused && ['running', 'streaming', 'building'].includes(task.status))
+      if (isRunningTask(task))
         this.lastActivity.set(task.id, Date.now())
       else this.lastActivity.delete(task.id)
       return this.publish({ ...incoming, payload: { ...task, suspectedStuck: false } })

@@ -144,6 +144,20 @@ export interface TaskBrief extends TaskSummary {
   }
 }
 
+export interface TaskEvidence {
+  files: { path: string; additions: number; deletions: number }[]
+  filesTruncated: boolean
+  totals: { files: number; additions: number; deletions: number }
+  tools: Record<'total' | ToolCallRecord['status'], number>
+  steps: Record<'total' | TaskStep['status'], number>
+}
+
+export interface TaskCheck {
+  id: 'terminal' | 'reply_present' | 'usage_reported' | 'no_tool_errors' | 'diff_captured' | 'not_interrupted' | 'not_stuck'
+  label: string
+  passed: boolean | null
+}
+
 export interface TaskReport extends TaskSummary, Pick<TaskCardState, 'updatedAt' | 'interrupted' | 'suspectedStuck'> {
   createdAt: string | null
   durationMs: number | null
@@ -151,10 +165,16 @@ export interface TaskReport extends TaskSummary, Pick<TaskCardState, 'updatedAt'
   finalReply: string | null
   finalReplyLimit: number
   finalReplyTruncated: boolean
+  evidence: TaskEvidence
+  checks: TaskCheck[]
 }
 
 export function isTerminalStatus(status: TaskStatus) {
   return ['completed', 'failed', 'stopped', 'needs_review'].includes(status)
+}
+
+export function isRunningTask(task: TaskCardState) {
+  return !task.paused && ['running', 'streaming', 'building'].includes(task.status)
 }
 
 export interface HostUsage {

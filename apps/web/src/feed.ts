@@ -1,7 +1,7 @@
 import { eventNames, logLimit, updateDetail } from '@relaydock/protocol'
 import type {
   ActionInput, AgentEvent, AgentProvider, DispatchInput, HubSettings, LogSnapshot, ModelCatalog, Overview,
-  SteerInput, TaskCommandResult, TaskCardState, TaskDetail, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult
+  SteerInput, TaskBrief, TaskCommandResult, TaskCardState, TaskDetail, TaskReport, HistoryPage, HistoryDetail, ResumeInput, VisibilityInput, VisibilityResult
 } from '@relaydock/protocol'
 
 export class ApiError extends Error {
@@ -82,6 +82,19 @@ export const api = {
   history: (params: URLSearchParams, signal: AbortSignal) => request<HistoryPage>('history?' + params, { signal }),
   transcript: (id: string, signal: AbortSignal) => request<HistoryDetail>('history/' + encodeURIComponent(id), { signal }),
   act: (id: string, input: ActionInput) => post<TaskCardState>(`tasks/${id}/action`, input),
+  async report(id: string, signal: AbortSignal) {
+    const report = await request<TaskReport>(`tasks/${id}/report`, { signal })
+    // A previously deployed hub can return 200 without the evidence fields.
+    const evidence = report?.evidence
+    if (!Array.isArray(report?.checks) || !Array.isArray(evidence?.files) ||
+        !evidence.totals || !evidence.tools || !evidence.steps) throw new Error('Missing task evidence')
+    return report
+  },
+  async brief(id: string, signal: AbortSignal) {
+    const brief = await request<TaskBrief>(`tasks/${id}/brief`, { signal })
+    if (!brief?.contextEstimate) throw new Error('Missing context estimate')
+    return brief
+  },
   configure: (input: HubSettings) => post<Overview>('settings', input),
 }
 

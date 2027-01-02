@@ -13,6 +13,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { logLimit } from '@relaydock/protocol'
+import type { TaskCardState } from '@relaydock/protocol'
 import { createApp } from '../../server/src/app.js'
 import { Markdown } from '../src/Markdown.js'
 import { Detail } from '../src/Detail.js'
@@ -49,7 +50,8 @@ test('overview and route panels render data from the same adapter, including all
   const bots = Array.from(container.querySelectorAll('svg.bot'), svg => svg.getAttribute('data-bot'))
   assert.equal(new Set(bots).size, 6)
   for (const item of overview.tasks) {
-    const summary = container.querySelector(`a[href="/tasks/${item.id}"] .summary`)
+    const card = container.querySelector(`a[href="/tasks/${item.id}"]`)!.closest('article')!
+    const summary = card.querySelector('.summary, .approval-card .muted')
     assert.equal(summary?.textContent, item.recentLogs.at(-1) || '—')
   }
   assert.equal(container.querySelectorAll('.dispatch').length, 1)
@@ -276,21 +278,28 @@ test('terminal drafts survive failed POST, clear on success and render a grouped
   assert.match(container.querySelector('.detail-heading')!.textContent, /Turn 2/)
 })
 
+function failCompletedTask(store: ReturnType<typeof createApp>['store']) {
+  const completed = store.overview().tasks.find(t => t.status === 'completed')!
+  const failed: TaskCardState = { ...completed, status: 'failed', turn: { ...completed.turn, status: 'failed' } }
+  store.append({ type: 'task.state', ts: failed.updatedAt, payload: failed })
+  return failed
+}
+
 test('failed and stopped prompts stay editable, and expired sessions can dispatch the previous summary', async t => {
   const { app, store } = createApp(undefined, {})
-  const review = store.overview().tasks.find(t => t.status === 'needs_review')!
+  const failed = failCompletedTask(store)
   const running = store.overview().tasks.find(t => t.status === 'running')!
   const container = document.getElementById('root')!
   const root = createRoot(container)
   t.after(() => act(() => root.unmount()))
   t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
-  for (const [task, action, placeholder] of [
-    [review, 'reject', 'Tell agent how to retry or fix...'],
-    [running, 'stop', 'Resume with new instructions...']
+  await api.act(running.id, { action: 'stop' })
+  for (const [task, placeholder] of [
+    [failed, 'Tell agent how to retry or fix...'],
+    [running, 'Resume with new instructions...']
   ] as const) {
-    await api.act(task.id, { action })
     const detail = store.detail(task.id)!
-    if (action === 'stop') detail.task = { ...detail.task, sessionIssue: 'expired' }
+    if (detail.task.status === 'stopped') detail.task = { ...detail.task, sessionIssue: 'expired' }
     await act(() => root.render(<MemoryRouter><Detail key={task.id} now={store.overview().resources.ts}
       task={detail.task} detail={detail}/></MemoryRouter>))
     const field = container.querySelector('textarea')!
@@ -357,6 +366,7 @@ test('CLI overview, filters and detail show only reported usage, including turns
     PATH: fixtures + ':' + process.env.PATH, RELAYDOCK_WORKSPACE_ROOT: workspace,
     RELAYDOCK_OPENCODE: '1', RELAYDOCK_OPENCODE_MODEL: 'fixture/model'
   })
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
   const container = document.getElementById('root')!
   const root = createRoot(container)
   t.after(async () => {
@@ -512,18 +522,20 @@ test('inbox groups review and failure, retries the same turn and stops a running
   assert.equal(container.querySelectorAll('.inbox article').length, 1)
   assert.equal(container.querySelectorAll('.running .stop').length, 3)
   assert.equal(container.querySelectorAll('.remaining .stop').length, 1)
-  assert.match(container.querySelector('.inbox')!.textContent, /Accept/)
+  assert.match(container.querySelector('.inbox')!.textContent, /接受/)
   assert.doesNotMatch(container.querySelector('.inbox')!.textContent, /重试/)
-  await api.act(review.id, { action: 'reject' })
+  const failed = failCompletedTask(store)
   await render()
-  assert.equal(container.querySelector('.inbox .button')?.getAttribute('href'), '/tasks/' + review.id)
-  const retry = container.querySelector<HTMLButtonElement>('.inbox .accept')!
-  assert.equal(retry.textContent, '重试')
+  assert.equal(container.querySelectorAll('.inbox article').length, 2)
+  assert.equal(container.querySelector('.inbox .button')?.getAttribute('href'), '/tasks/' + failed.id)
+  const retry = buttonIn('.inbox .card-footer', '重试')
   await act(async () => { retry.click() })
   tick()
   await render()
   assert.equal(store.overview().tasks.length, 6)
-  assert.deepEqual(store.detail(review.id)?.turns.map(turn => turn.prompt), [review.turn.prompt, review.turn.prompt])
+  assert.deepEqual(store.detail(failed.id)?.turns.map(turn => turn.prompt), [failed.turn.prompt, failed.turn.prompt])
+  await api.act(review.id, { action: 'reject' })
+  await render()
   assert.equal(container.querySelector('.inbox'), null)
   const stop = container.querySelector<HTMLAnchorElement>(`.running a[href="/tasks/${running.id}"]`)!
     .closest('article')!.querySelector<HTMLButtonElement>('.stop')!
@@ -599,4 +611,185 @@ test('attention cards and detail show measured Codex warnings separately from ex
   assert.match(container.querySelector('.task-heading .turn-count[data-warning]')!.textContent, /65 轮/)
   assert.equal(container.querySelector('.detail-heading .badge')?.textContent, '疑似卡住')
   assert.match(container.querySelector('.detail-heading .actions')!.textContent, /Stop/)
+})
+
+function buttonIn(selector: string, text: string) {
+  const button = Array.from(document.querySelectorAll<HTMLButtonElement>(selector + ' button'))
+    .find(item => item.textContent === text)
+  assert.ok(button, 'Missing button ' + text)
+  return button
+}
+
+test('inbox approval posts once and locks all controls through the live update', async t => {
+  const { app, store } = createApp(undefined, {})
+  const review = store.tasks().find(task => task.status === 'needs_review')!
+  const sent: string[] = []
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  t.mock.method(globalThis, 'fetch', async (path: string, init: RequestInit) => {
+    if (path.endsWith('/action')) {
+      sent.push([init.method, path, init.body].join(' '))
+      await wait
+    }
+    return app.request(path, init)
+  })
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const render = () => act(() => root.render(<MemoryRouter><Overview overview={store.overview()}/></MemoryRouter>))
+  await render()
+  const approve = buttonIn('.inbox .approval-card', '接受')
+  await act(() => { approve.click(); approve.click() })
+  assert.equal(container.querySelectorAll('.approval-card button:disabled').length, 3)
+  assert.deepEqual(sent, ['POST /api/tasks/' + review.id + '/action {"action":"approve"}'])
+  await act(async () => { release() })
+  assert.equal(store.detail(review.id)?.task.status, 'completed')
+  assert.equal(approve.disabled, true)
+  await render()
+  assert.equal(container.querySelector('.approval-card'), null)
+})
+
+test('approval is unavailable on read-only cards and unlocks after a failed action', async t => {
+  const { app, store } = createApp(undefined, {})
+  const overview = store.overview()
+  const review = overview.tasks.find(task => task.status === 'needs_review')!
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => {
+    if (path.endsWith('/action') && ++requests === 1) return new Response(null, { status: 503 })
+    return app.request(path, init)
+  })
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const render = (mode: 'demo' | 'real') => act(() => root.render(<MemoryRouter>
+    <Overview overview={{ ...overview, resources: { ...overview.resources, mode } }}/>
+  </MemoryRouter>))
+  await render('real')
+  assert.equal(container.querySelector('.approval-card'), null)
+  assert.match(container.querySelector('.inbox')!.textContent, /Read only/)
+  await render('demo')
+  const approve = buttonIn('.approval-card', '接受')
+  await act(() => approve.click())
+  assert.match(container.querySelector('.approval-card')!.textContent, /审批提交失败/)
+  assert.equal(approve.disabled, false)
+  assert.equal(store.detail(review.id)?.task.status, 'needs_review')
+  await act(() => approve.click())
+  assert.equal(store.detail(review.id)?.task.status, 'completed')
+  assert.equal(requests, 2)
+})
+
+test('detail has one approval entry, cancellation sends nothing and confirmed rejection stops the task', async t => {
+  const { app, store } = createApp(undefined, {})
+  const review = store.tasks().find(task => task.status === 'needs_review')!
+  const actions: string[] = []
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => {
+    if (path.endsWith('/action')) actions.push([init.method, path, init.body].join(' '))
+    return app.request(path, init)
+  })
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const render = (readOnly = false) => {
+    const detail = store.detail(review.id)!
+    return act(() => root.render(<MemoryRouter initialEntries={['/?tab=logs']}>
+      <Detail task={detail.task} detail={detail} now={review.updatedAt} readOnly={readOnly}/>
+    </MemoryRouter>))
+  }
+  await render(true)
+  assert.equal(container.querySelector('.approval-card'), null)
+  await render()
+  assert.equal(container.querySelectorAll('.approval-card').length, 1)
+  assert.equal(container.querySelector('.detail-heading .actions'), null)
+  const click = (text: string) => act(() => buttonIn('.approval-card', text).click())
+  await click('查看变更')
+  assert.ok(container.querySelector('.drawer-open .diff'))
+  await click('拒绝')
+  assert.match(container.querySelector('.approval-card')!.textContent, /停止任务/)
+  await click('取消')
+  await click('拒绝')
+  assert.equal(actions.length, 0)
+  await click('确认拒绝')
+  assert.deepEqual(actions, ['POST /api/tasks/' + review.id + '/action {"action":"reject"}'])
+  assert.equal(store.detail(review.id)?.task.status, 'stopped')
+  await render()
+  assert.equal(container.querySelector('.approval-card'), null)
+  assert.match(container.querySelector('.evidence')!.textContent, /失败 1/)
+})
+
+test('terminal evidence retries a failed report, renders three check states and only previews net files', async t => {
+  const { app, store } = createApp(undefined, {})
+  const task = store.tasks().find(item => item.status === 'running')!
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => {
+    if (path === '/api/tasks/' + task.id + '/report') {
+      requests++
+      if (requests === 1) return new Response(null, { status: 503 })
+      if (requests === 2) return Response.json({ id: task.id, changedFiles: 5 })
+    }
+    return app.request(path, init)
+  })
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const render = () => {
+    const detail = store.detail(task.id)!
+    return act(() => root.render(<MemoryRouter>
+      <Detail task={detail.task} detail={detail} now={task.updatedAt}/>
+    </MemoryRouter>))
+  }
+  await render()
+  assert.equal(requests, 0)
+  assert.equal(container.querySelector('.evidence'), null)
+  for (let i = 0; i < 4; i++) store.append({ type: 'task.diff', ts: task.updatedAt, taskId: task.id,
+    payload: { filePath: 'extra-' + i, additions: 2, deletions: 0, patch: '' } })
+  await api.act(task.id, { action: 'stop' })
+  await render()
+  assert.match(container.querySelector('.evidence [role=alert]')!.textContent, /无法加载验收证据/)
+  assert.equal(container.querySelector('.checks, .evidence-files'), null)
+  await act(() => buttonIn('.evidence', '重试').click())
+  assert.match(container.querySelector('.evidence [role=alert]')!.textContent, /无法加载验收证据/)
+  await act(() => buttonIn('.evidence', '重试').click())
+  const panel = container.querySelector('.evidence')!
+  assert.equal(panel.querySelectorAll('.checks li').length, 7)
+  assert.match(panel.textContent, /✓已到终态.*—已上报用量.*✗无工具错误/)
+  assert.match(panel.textContent, /5 个文件\+11 −1.*工具 2.*错误 1.*步骤 5.*失败 1/)
+  assert.equal(panel.querySelectorAll('code').length, 3)
+  assert.equal(requests, 3)
+})
+
+test('only nonterminal Codex tasks from turn 65 offer a lazy, retryable brief with a labeled estimate', async t => {
+  const { app, store } = createApp(undefined, {})
+  const task = store.tasks().find(item => item.provider === 'codex' && item.status === 'streaming')!
+  const detail = store.detail(task.id)!
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => {
+    if (path === '/api/tasks/' + task.id + '/brief' && ++requests === 1)
+      return new Response(null, { status: 503 })
+    return app.request(path, init)
+  })
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const render = (changes: Partial<TaskCardState>) => {
+    const card = { ...task, ...changes }
+    return act(() => root.render(<MemoryRouter>
+      <Detail task={card} now={task.updatedAt} detail={{ ...detail, task: card }}/>
+    </MemoryRouter>))
+  }
+  await render({ observedTurns: 64 })
+  assert.equal(container.querySelector('.turn-warning'), null)
+  await render({ observedTurns: 80, provider: 'opencode' })
+  assert.equal(container.querySelector('.turn-warning'), null)
+  await render({ observedTurns: 65 })
+  assert.match(container.textContent, /接近会话轮数上限/)
+  assert.equal(requests, 0)
+  await act(() => buttonIn('.turn-warning', '查看交接 brief').click())
+  assert.match(container.querySelector('.brief [role=alert]')!.textContent, /无法加载交接 brief/)
+  await act(() => buttonIn('.brief', '重试').click())
+  assert.match(container.querySelector('.brief')!.textContent, /上下文估算 · 10 tokens.*Generate API reference.*Reading API schema/)
+  await act(() => buttonIn('.turn-warning', '收起').click())
+  assert.equal(container.querySelector('.brief'), null)
+  await render({ observedTurns: 66, status: 'needs_review' })
+  assert.equal(container.querySelector('.turn-warning'), null)
+  assert.equal(requests, 2)
 })

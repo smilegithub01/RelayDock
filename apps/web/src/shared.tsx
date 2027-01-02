@@ -65,8 +65,12 @@ export function Status({ task }: { task: TaskCardState }) {
     title={warning && taskLabel(task)}><i className="dot"/>{warning ?? taskLabel(task)}</span>
 }
 
+export function warnAboutTurns(task: TaskCardState) {
+  return task.provider === 'codex' && task.observedTurns >= 65
+}
+
 export function ObservedTurns({ task }: { task: TaskCardState }) {
-  const warning = task.provider === 'codex' && task.observedTurns >= 65
+  const warning = warnAboutTurns(task)
   const explanation = 'RelayDock 实测启动轮数，不含导入历史和排队中的追问'
   return <small className="turn-count" data-warning={warning || undefined}
     title={warning ? explanation + '。已达 65 轮提醒水位，建议检查上下文。' : explanation}>

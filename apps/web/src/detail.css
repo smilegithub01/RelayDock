@@ -93,6 +93,23 @@ button.dismiss, button.dismiss:enabled:hover { position: fixed; inset: 0; width:
 .stream-content, .steer, .read-only { width: min(100%, 808px); padding: 0 24px; margin: auto; }
 .stream-content { display: flex; flex-direction: column; gap: 10px; padding-block: 22px; font-size: 15px; line-height: 1.6; }
 .stream-content > * { min-width: 0; }
+.stream-content .approval-card, .evidence {
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+}
+.stream-content .approval-card { border-color: #3b344b; }
+.evidence, .turn-warning { font-size: 13px; color: #d4d4d8; }
+.evidence h2 { font-size: 14px; color: #f4f4f5; margin-bottom: 8px; }
+.checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(138px,100%),1fr)); gap: 4px 8px; }
+.checks span { display: inline-block; width: 20px; font-weight: 600; }
+.evidence-files { padding-block: 8px; margin-block: 8px; border-block: 1px solid var(--line); }
+.evidence-files code { font-size: 12px; color: var(--muted); }
+.turn-warning { background: #211c14; border-bottom: 1px solid #473921; padding: 6px 16px; }
+.turn-warning b { color: var(--amber); }
+.turn-warning button { min-height: 44px; padding-inline: 10px; margin-left: auto; }
+.brief { max-height: 34dvh; overflow: auto; padding-block: 8px; }
+.brief small { display: block; }
+.brief h3 { font-size: 13px; margin-block: 12px 4px; }
+.brief p { white-space: pre-wrap; color: var(--muted); }
 .divider { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
 .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .turn-meta, .divider, .outgoing, .thinking, .resume-path { font-size: 11.5px; line-height: 1.4; color: var(--quiet); overflow-wrap: anywhere; }

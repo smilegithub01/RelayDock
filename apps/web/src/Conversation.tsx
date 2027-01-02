@@ -1,5 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { ArrowDown, ChevronRight, FileDiff, RotateCw } from 'lucide-react'
+import { isRunningTask } from '@relaydock/protocol'
 import type { ConversationBlock, DiffHunk, TaskDetail, TaskTurn, ToolCallRecord } from '@relaydock/protocol'
 import { statusNames, time } from './shared'
 
@@ -104,7 +106,8 @@ function Footer({ turn, diffs, inspect, retry }: {
       <FileDiff size={15}/>{diffs.length} 个文件
       <span className="added">+{diffs.reduce((n, d) => n + d.additions, 0)}</span>
       <span className="removed">−{diffs.reduce((n, d) => n + d.deletions, 0)}</span>
-      {turn.status === 'needs_review' && <b>待审</b>}<span className="ml-auto">查看变更</span>
+      {turn.status === 'needs_review' && <b>待审</b>}
+      <span className="ml-auto">{turn.status === 'needs_review' ? '查看本轮变更' : '查看变更'}</span>
     </button>}
     <div className={'turn-meta ' + turn.status}>
       {turn.status !== 'completed' && statusNames[turn.status]} {usage.join(' · ')}
@@ -136,8 +139,9 @@ function streamRows(detail: TaskDetail) {
 
 const pageSize = 60
 
-export function Conversation({ detail, delivery, inspect, resend, disabled }: {
+export function Conversation({ detail, delivery, inspect, resend, disabled, children }: {
   detail: TaskDetail; delivery?: Delivery; inspect: (index: number) => void; resend: (prompt: string) => void; disabled: boolean
+  children?: ReactNode
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const following = useRef(true)
@@ -215,7 +219,7 @@ export function Conversation({ detail, delivery, inspect, resend, disabled }: {
           </Suspense>
           if (row.kind === 'tools') return <Operations key={row.key} tools={row.tools}/>
           const current = task.turn.index === row.turn.index
-          const active = current && !task.paused && ['running', 'streaming', 'building'].includes(task.status)
+          const active = current && isRunningTask(task)
           return <div key={row.key} className="turn-end">
             {active && (row.last?.kind === 'reply' ? <i aria-label="Streaming" className="cursor"/> :
               <span role="status" className="thinking">思考中…</span>)}
@@ -223,6 +227,7 @@ export function Conversation({ detail, delivery, inspect, resend, disabled }: {
               retry={current && !disabled ? () => resend(row.turn.prompt) : undefined}/>
           </div>
         })}
+        {children}
         {pending && <Outgoing {...pending} retry={() => resend(pending.prompt)}/>}
       </div>
     </div>

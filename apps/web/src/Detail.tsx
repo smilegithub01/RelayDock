@@ -2,16 +2,17 @@ import { lazy, Suspense, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
 import { ArrowLeft, Activity, Download, FileCode2, PanelRight, X } from 'lucide-react'
-import { availableActions, cumulativeDiffs, turnIndex } from '@relaydock/protocol'
+import { availableActions, cumulativeDiffs, isTerminalStatus, turnIndex } from '@relaydock/protocol'
 import type { DiffHunk, HistoryDetail, TaskCardState, TaskDetail } from '@relaydock/protocol'
-import { api } from './feed'
-import { connectionLabel } from './feed'
+import { api, connectionLabel } from './feed'
 import type { Connection } from './feed'
 import { Steer } from './Steer'
+import { ApprovalCard } from './ApprovalCard'
+import { EvidencePanel, TurnWarning } from './TaskEvidence'
 import { Conversation } from './Conversation'
 import type { Delivery } from './Conversation'
 import { LogList } from './Logs'
-import { botKey, MetricSummary, ObservedTurns, ProviderIcon, providerNames, Status, elapsed, StepProgress, useCommand } from './shared'
+import { botKey, MetricSummary, ObservedTurns, ProviderIcon, providerNames, Status, elapsed, StepProgress, useCommand, warnAboutTurns } from './shared'
 
 const Chart = lazy(() => import('./Chart'))
 const tabs = ['Diff', 'Artifacts', '原始日志'] as const
@@ -57,9 +58,9 @@ function Heading({ task, detail, now, readOnly, open }: {
   const { run, busy, message } = useCommand()
   const [show, toggle] = useState(false)
   const { metrics } = task
-  const actions = !readOnly && <div className="actions">
+  const actions = !readOnly && task.status !== 'needs_review' && <div className="actions">
       {availableActions(task).map(action =>
-        <button key={action} disabled={busy} className={action === 'approve' ? 'primary' : action === 'stop' ? 'stop' : ''} onClick={() => void run(async () => {
+        <button key={action} disabled={busy} className={action === 'stop' ? 'stop' : ''} onClick={() => void run(async () => {
           await api.act(task.id, { action })
           return ''
         })}>{action[0]!.toUpperCase() + action.slice(1)}</button>)}
@@ -111,10 +112,16 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
 }) {
   const [params] = useSearchParams()
   const [tab, select] = useState<Tab>(params.get('tab') === 'logs' ? '原始日志' : 'Diff')
-  const [drawer, open] = useState(tab === '原始日志')
+  const [drawer, open] = useState(tab === '原始日志' || params.get('tab') === 'diff')
   const [turn, filter] = useState<number>()
   const [delivery, deliver] = useState<Delivery>()
   const composer = useRef<{ send: (text: string) => void }>(null)
+  const terminal = isTerminalStatus(task.status)
+  function inspect(index?: number) {
+    filter(index)
+    select('Diff')
+    open(true)
+  }
   return <main className="detail-page" onKeyDown={e => { if (e.key === 'Escape') open(false) }}>
     <Heading task={task} detail={detail} now={now} readOnly={readOnly} open={() => open(true)}/>
     {detail ? <div className={'detail-grid' + (drawer ? ' drawer-open' : '')}>
@@ -128,8 +135,13 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
         {connection && <small className="row gap-2"><i className={'dot ' + connection}/>{connectionLabel(connection)}</small>}
       </nav>
       <section className="conversation">
+        {!archive && !terminal && warnAboutTurns(task) && <TurnWarning key={task.turn.index} id={task.id}/>}
         <Conversation detail={detail} delivery={delivery} disabled={!!readOnly || !!task.sessionIssue}
-          resend={text => composer.current?.send(text)} inspect={index => { filter(index); select('Diff'); open(true) }}/>
+          resend={text => composer.current?.send(text)} inspect={inspect}>
+          {!archive && terminal && <EvidencePanel key={task.status + task.turn.index} id={task.id}/>}
+          {!archive && !readOnly && task.status === 'needs_review' &&
+            <ApprovalCard key={task.turn.index} task={task} inspect={() => inspect()}/>}
+        </Conversation>
         {readOnly ? <p className="muted read-only">CLI disabled · Read only</p> :
           <Steer ref={composer} detail={detail} archive={archive} deliver={deliver}/>}
       </section>
