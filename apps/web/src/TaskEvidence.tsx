@@ -61,7 +61,7 @@ export function EvidencePanel({ id }: { id: string }) {
   </section>
 }
 
-export function TurnWarning({ id }: { id: string }) {
+export function TurnWarning({ id, onHandoff }: { id: string; onHandoff?: () => void }) {
   const [expanded, toggle] = useState(false)
   return <section className="turn-warning">
     <div className="row justify-between flex-wrap gap-2">
@@ -69,7 +69,10 @@ export function TurnWarning({ id }: { id: string }) {
         <b className="row gap-2"><TriangleAlert size={16}/>接近会话轮数上限</b>
         <small>基于实测轮数提醒，CLI 上限未知。</small>
       </div>
-      <button onClick={() => toggle(!expanded)} aria-expanded={expanded}>{expanded ? '收起' : '查看交接 brief'}</button>
+      <div className="row gap-2 flex-wrap">
+        {onHandoff && <button type="button" className="primary" onClick={onHandoff}>交接续跑</button>}
+        <button type="button" onClick={() => toggle(!expanded)} aria-expanded={expanded}>{expanded ? '收起' : '查看交接 brief'}</button>
+      </div>
     </div>
     {expanded && <div className="brief">
       <Snapshot id={id} name="交接 brief" load={api.brief}>{brief => {
@@ -84,5 +87,65 @@ export function TurnWarning({ id }: { id: string }) {
         </>
       }}</Snapshot>
     </div>}
+  </section>
+}
+
+export function HandoffConfirm({ id, title, onComplete, onCancel }: {
+  id: string; title?: string; onComplete: (childId: string) => void; onCancel: () => void
+}) {
+  const [brief, setBrief] = useState<Awaited<ReturnType<typeof api.brief>>>()
+  const [instruction, setInstruction] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    setBrief(undefined)
+    setError('')
+    void api.brief(id, controller.signal).then(value => {
+      if (!controller.signal.aborted) setBrief(value)
+    }, reason => {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '无法加载交接 brief')
+    })
+    return () => controller.abort()
+  }, [id])
+  async function confirm() {
+    if (!brief || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const child = await api.handoff(id, instruction.trim() ? { prompt: instruction.trim() } : {})
+      onComplete(child.id)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '交接失败')
+      setBusy(false)
+    }
+  }
+  return <section className="handoff-confirm" aria-label="交接续跑确认">
+    <div className="row justify-between gap-2">
+      <div>
+        <h2>交接续跑</h2>
+        <small>将创建新的子任务，当前任务不会自动交接。</small>
+      </div>
+      <button type="button" onClick={onCancel} disabled={busy}>取消</button>
+    </div>
+    {error && <p role="alert" className="failed">{error}</p>}
+    {!brief && !error && <small role="status">正在加载交接 brief…</small>}
+    {brief && <>
+      <div className="handoff-preview">
+        {title && <p><b>标题</b> {title}</p>}
+        <p><b>状态</b> {brief.status} · <b>实测轮数</b> {brief.observedTurns}</p>
+        <p><b>改动文件</b> {brief.changedFilePaths.length ? brief.changedFilePaths.join(', ') : '暂无记录'}
+          {brief.changedFilePathsTruncated && ' …（已截断）'}</p>
+        <h3>最后回复摘录{brief.lastReplyExcerptTruncated && '（已截断）'}</h3>
+        <p>{brief.lastReplyExcerpt ?? '暂无回复'}</p>
+      </div>
+      <label className="handoff-instruction">追加指令（可选）
+        <textarea aria-label="追加交接指令" value={instruction} onChange={event => setInstruction(event.target.value)}
+          maxLength={2000} rows={3} placeholder="例如：先运行剩余检查，再继续修复。" disabled={busy}/>
+      </label>
+      <button type="button" className="primary" onClick={() => void confirm()} disabled={busy}>
+        {busy ? '交接中…' : '确认交接续跑'}
+      </button>
+    </>}
   </section>
 }

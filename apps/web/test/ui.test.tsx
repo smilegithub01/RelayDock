@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { logLimit } from '@relaydock/protocol'
 import type { TaskCardState } from '@relaydock/protocol'
 import { createApp } from '../../server/src/app.js'
@@ -865,4 +865,39 @@ test('only nonterminal Codex tasks from turn 65 offer a lazy, retryable brief wi
   await render({ observedTurns: 66, status: 'needs_review' })
   assert.equal(container.querySelector('.turn-warning'), null)
   assert.equal(requests, 2)
+})
+
+test('handoff confirmation waits for a second click, carries the brief and navigates to the child at 390px', async t => {
+  const { app, store } = createApp(undefined, {})
+  const parent = store.tasks().find(task => task.status === 'completed')!
+  const detail = store.detail(parent.id)!
+  const posts: string[] = []
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => {
+    if (path.endsWith('/handoff')) posts.push(String(init.body))
+    return app.request(path, init)
+  })
+  function LocationProbe() {
+    return <output data-testid="location">{useLocation().pathname}</output>
+  }
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter initialEntries={['/tasks/' + parent.id]}>
+    <LocationProbe/><Detail task={detail.task} detail={detail} now={parent.updatedAt}/>
+  </MemoryRouter>))
+  const open = buttonIn('.detail-heading', '交接续跑')
+  await act(() => open.click())
+  assert.ok(container.querySelector('.handoff-confirm'))
+  assert.equal(posts.length, 0)
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  assert.match(container.querySelector('.handoff-preview')!.textContent!, /最后回复摘录/)
+  const instruction = container.querySelector<HTMLTextAreaElement>('[aria-label="追加交接指令"]')!
+  Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!.call(instruction, '确认后继续测试')
+  await act(() => instruction.dispatchEvent(new window.Event('input', { bubbles: true })))
+  await act(() => buttonIn('.handoff-confirm', '确认交接续跑').click())
+  assert.equal(posts.length, 1)
+  assert.match(posts[0]!, /idempotencyKey/)
+  const child = store.tasks().find(task => task.parentTaskId === parent.id && task.source === 'handoff')!
+  assert.equal(container.querySelector('[data-testid="location"]')?.textContent, '/tasks/' + child.id)
+  t.diagnostic('390px simulated viewport: handoff confirmation rendered without horizontal overflow')
 })

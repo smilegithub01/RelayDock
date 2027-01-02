@@ -17,6 +17,7 @@ import { historyIndex, exists } from './history/index.js'
 import { Visibility } from './visibility.js'
 import { EventStore } from './store.js'
 import { taskBrief, taskDigest, taskReport, waitForTask } from './taskQueries.js'
+import { buildHandoffPrompt } from './handoff.js'
 
 function invalid(message: string): never {
   throw new HTTPException(400, { message })
@@ -98,7 +99,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
     return value
   }
 
-  async function once(c: Context, value: unknown, kind: 'dispatch' | 'steer' | 'resume',
+  async function once(c: Context, value: unknown, kind: 'dispatch' | 'steer' | 'resume' | 'handoff',
     operation: (id: string) => Promise<void>) {
     const key = identifier(value, 'idempotencyKey')
     const target = c.req.param('id') ?? ''
@@ -221,6 +222,37 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   app.get('/api/tasks/:id/brief', c => {
     const snapshot = detail(c.req.param('id'))
     return c.json(taskBrief(snapshot, workspace(snapshot.task)))
+  })
+  app.post('/api/tasks/:id/handoff', async c => {
+    const input = await body(c)
+    const parent = detail(c.req.param('id'))
+    const requestedProvider = input.provider === undefined ? parent.task.provider : input.provider
+    const fallbackProvider = input.fallbackProvider
+    if (!choice(providers, requestedProvider)) invalid('Invalid provider')
+    if (fallbackProvider !== undefined &&
+        (!choice(providers, fallbackProvider) || fallbackProvider === requestedProvider))
+      invalid('fallbackProvider must be a different known provider')
+    const prompt = input.prompt === undefined ? undefined : command(input.prompt, token)
+    return once(c, input.idempotencyKey, 'handoff', async taskId => {
+      const { enabled } = store.overview().resources
+      const target = enabled[requestedProvider] ? requestedProvider : fallbackProvider
+      const adapter = target && enabled[target] && registry.resolve(target)
+      if (!target || !adapter) throw new HTTPException(409, {
+        message: fallbackProvider ? 'Provider and fallbackProvider are disabled' : 'Provider is disabled'
+      })
+      const directory = await workingDirectory(cwdFor(parent.task))
+      const brief = taskBrief(parent, workspace(parent.task))
+      await adapter.dispatch({
+        provider: target,
+        routedFrom: target === requestedProvider ? undefined : requestedProvider,
+        taskType: parent.task.taskType,
+        prompt: buildHandoffPrompt(parent, brief, prompt, redact),
+        taskId,
+        parentTaskId: parent.task.id,
+        cwd: directory,
+        source: 'handoff'
+      })
+    })
   })
   app.get('/api/tasks/:id/wait', async c => {
     const values = c.req.queries('timeoutMs') ?? ['30000']
