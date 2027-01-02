@@ -8,8 +8,6 @@ import { Restore, VisibilityControls } from './Visibility'
 import { api } from './feed'
 import { Panel, ProviderIcon, providerNames, useCommand } from './shared'
 
-export { Quotas } from './Quotas'
-
 export function Settings({ resources }: { resources: ResourceSnapshot }) {
   const [draft, setDraft] = useState<HubSettings>()
   const config = draft ?? { enabled: resources.enabled, maxSlots: resources.global.maxSlots }

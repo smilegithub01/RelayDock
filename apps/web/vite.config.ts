@@ -13,6 +13,15 @@ export default defineConfig(({ mode }) => {
   return {
     customLogger: logger,
     plugins: [react(), tailwindcss()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (/\/node_modules\/(react|react-dom|react-router|lucide-react)\//.test(id)) return 'framework'
+          }
+        }
+      }
+    },
     server: { port: 5173, strictPort: true, proxy },
     preview: { port: Number(env.RELAYDOCK_WEB_PORT), strictPort: true, proxy },
   }

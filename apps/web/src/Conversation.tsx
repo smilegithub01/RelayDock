@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { ArrowDown, ChevronRight, FileDiff, RotateCw } from 'lucide-react'
 import { isRunningTask } from '@relaydock/protocol'
 import type { ConversationBlock, DiffHunk, TaskDetail, TaskTurn, ToolCallRecord } from '@relaydock/protocol'
+import { Bubble, Outgoing } from './Outgoing'
 import { statusNames, time } from './shared'
 
 const Markdown = lazy(async () => ({ default: (await import('./Markdown')).Markdown }))
@@ -12,32 +13,6 @@ export interface Delivery {
   turn: number
   pending: number
   error?: string
-}
-
-export function Bubble({ text }: { text: string }) {
-  const ref = useRef<HTMLParagraphElement>(null)
-  const [long, setLong] = useState(text.split('\n').length > 6)
-  const [open, setOpen] = useState(false)
-  useLayoutEffect(() => {
-    const p = ref.current!
-    const check = () => setLong(p.scrollHeight > 144 || text.split('\n').length > 6)
-    check()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(check)
-    observer.observe(p)
-    return () => observer.disconnect()
-  }, [text])
-  return <div className="bubble">
-    <p ref={ref} className={open ? '' : 'clamped'}>{text}</p>
-    {long && <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '收起' : '展开全部'}</button>}
-  </div>
-}
-
-export function Outgoing({ prompt, error, retry }: { prompt: string; error?: string; retry: () => void }) {
-  return <div role="status" className={'outgoing' + (error ? ' failed' : '')}>
-    <Bubble text={prompt}/>
-    {error ? <div>{error} <button onClick={retry}><RotateCw size={12}/>重发</button></div> : '发送中…'}
-  </div>
 }
 
 type Piece = { kind: 'tools'; tools: ToolCallRecord[] } | { kind: 'reply'; text: string }

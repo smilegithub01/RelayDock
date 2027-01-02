@@ -1,4 +1,7 @@
 .task-area, .list-item { min-width: 0; }
+.task-pager { justify-content: center; color: var(--muted); font-size: 12px; }
+.task-pager button { padding: 8px; }
+.task-group + .task-pager { margin-top: 14px; }
 .task-group { margin-top: 18px; }
 .task-group h2 { font-size: 14px; margin-bottom: 8px; }
 .inbox h2 { color: var(--violet); }
@@ -145,6 +148,9 @@
   .dashboard { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
   .overview-body, .task-area { display: contents; }
   .task-group, .filters { margin: 0; }
+  .task-area:has(.task-pager) { display: grid; gap: 14px; order: -5; }
+  .task-area:has(.task-pager) .task-group { order: 0; }
+  .task-pager button { padding: 12px; }
   .inbox { order: -4; }
   .running { order: -3; }
   .kpis { order: -2; }

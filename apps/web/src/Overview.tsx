@@ -9,10 +9,11 @@ import { modelLabel, unspecifiedModel } from './model'
 import { useDispatchModel } from './useDispatchModel'
 import { Cleanup, ListItem, VisibilityControls } from './Visibility'
 import { HistoryList } from './History'
-import { Outgoing } from './Conversation'
+import { Outgoing } from './Outgoing'
 import { ApprovalCard } from './ApprovalCard'
 import { WorktreeSummary } from './Worktree'
 import { Bot } from './Bot'
+import { TaskPager, taskPage } from './TaskPager'
 import { InstallPrompt } from './InstallPrompt'
 import { botKey, canControl, enabledProviders, MetricSummary, ObservedTurns, elapsed, Panel, ProviderIcon, providerNames, roleNames, Select, Status, statusNames, typeNames, useCommand } from './shared'
 
@@ -312,26 +313,40 @@ export function Overview({ overview }: { overview: Snapshot }) {
   const provider = choices.find(p => p === params.get('provider')) ?? 'all'
   const status = statuses.find(s => s === params.get('status')) ?? 'all'
   const query = params.get('q')?.trim() ?? ''
+  const dashboard = useRef<HTMLDivElement>(null)
+  function changePage(page: number) {
+    const next = new URLSearchParams(params)
+    if (page === 1) next.delete('page')
+    else next.set('page', String(page))
+    setParams(next)
+    dashboard.current?.scrollIntoView?.({ block: 'start' })
+  }
   function filter(key: string, value: string) {
     const next = new URLSearchParams(params)
+    next.delete('page')
     if (value === 'all') next.delete(key)
     else next.set(key, value)
     setParams(next)
   }
   const tasks = overview.tasks.filter(t => (provider === 'all' || t.provider === provider) &&
     (status === 'all' || t.status === status) && matchesTitle(t.title, query))
-  const groups = {
-    inbox: tasks.filter(attentionReason),
-    running: tasks.filter(task => !attentionReason(task) && ['running', 'streaming', 'building'].includes(task.status)),
-    remaining: tasks.filter(task => !attentionReason(task) && ['queued', 'stopped', 'completed'].includes(task.status))
+  const range = taskPage(tasks.length, Number(params.get('page')))
+  const inbox: TaskCardState[] = []
+  const running: TaskCardState[] = []
+  const remaining: TaskCardState[] = []
+  for (const task of tasks) {
+    if (attentionReason(task)) inbox.push(task)
+    else if (['running', 'streaming', 'building'].includes(task.status)) running.push(task)
+    else remaining.push(task)
   }
-  function group(name: keyof typeof groups, label: string) {
-    const items = groups[name]
-    if (!items.length) return null
+  // The three groups share one page budget, in display order.
+  function group(name: string, label: string, items: TaskCardState[], offset: number) {
+    const visible = items.slice(Math.max(0, range.start - offset), Math.max(0, range.end - offset))
+    if (!visible.length) return null
     return <section className={'task-group ' + name}>
       <h2>{label} <span className="count">{items.length}</span></h2>
       <div className="task-grid">
-        {items.map(task => <ListItem scope="tasks" id={task.id} key={task.id}>
+        {visible.map(task => <ListItem scope="tasks" id={task.id} key={task.id}>
           <Card task={task} resources={overview.resources}/>
         </ListItem>)}
       </div>
@@ -339,7 +354,7 @@ export function Overview({ overview }: { overview: Snapshot }) {
   }
   return <VisibilityControls>
     <InstallPrompt/>
-    <div className="dashboard">
+    <div className="dashboard" ref={dashboard}>
       <Resources overview={overview}/>
       <div className="overview-body">
         <div className="task-area">
@@ -356,9 +371,11 @@ export function Overview({ overview }: { overview: Snapshot }) {
               <Cleanup/>
             </div>
           </div>
-          {group('inbox', '待处理')}
-          {group('running', '运行中')}
-          {group('remaining', '其他任务')}
+          <TaskPager range={range} onChange={changePage}/>
+          {group('inbox', '待处理', inbox, 0)}
+          {group('running', '运行中', running, inbox.length)}
+          {group('remaining', '其他任务', remaining, inbox.length + running.length)}
+          <TaskPager range={range} onChange={changePage}/>
           {!tasks.length && (overview.tasks.length || query ? <p className="empty">没有匹配的任务</p> :
             <Panel className="first-task">
               <Terminal size={26}/>

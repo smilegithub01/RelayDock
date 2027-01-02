@@ -20,7 +20,8 @@ import { Detail } from '../src/Detail.js'
 import { LogList, Logs } from '../src/Logs.js'
 import { Overview } from '../src/Overview.js'
 import { Search } from '../src/Search.js'
-import { Quotas, Settings } from '../src/Workspace.js'
+import { Quotas } from '../src/Quotas.js'
+import { Settings } from '../src/Workspace.js'
 
 const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true, url: 'http://localhost' })
 const { window } = dom
@@ -723,6 +724,105 @@ test('title filter composes with provider and status while real KPI scope remain
   assert.equal(container.querySelectorAll('article').length, 0)
   await render('q=AUDIT')
   assert.match(container.querySelector('article')!.textContent, /Audit dependencies/)
+})
+
+test('overview pages the ordered groups together and clamps the last page after live removals', async t => {
+  const { app, store } = createApp(undefined, {})
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
+  const overview = store.overview()
+  const review = overview.tasks.find(task => task.status === 'needs_review')!
+  const queued = overview.tasks.find(task => task.status === 'queued')!
+  const running = overview.tasks.filter(task => ['running', 'streaming', 'building'].includes(task.status))
+  const reviews = Array.from({ length: 13 }, (_, i) => ({ ...review, id: 'review_' + i }))
+  const queue = Array.from({ length: 9 }, (_, i) => ({ ...queued, id: 'queued_' + i }))
+  const ordered = [...reviews, ...running, ...queue].map(task => '/tasks/' + task.id)
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  const render = (tasks: TaskCardState[]) => act(() => root.render(
+    <MemoryRouter><Overview overview={{ ...overview, tasks }}/></MemoryRouter>))
+  const cards = () => Array.from(container.querySelectorAll('.card-link'), link => link.getAttribute('href'))
+  const prev = () => container.querySelector<HTMLButtonElement>('[aria-label="上一页任务"]')!
+  const next = () => container.querySelector<HTMLButtonElement>('[aria-label="下一页任务"]')!
+  await render([...queue, ...running, ...reviews])
+  assert.ok(prev().disabled)
+  assert.deepEqual(cards(), ordered.slice(0, 12))
+  assert.equal(container.querySelector('.filters .count')!.textContent, '25')
+  assert.equal(container.querySelector('.inbox .count')!.textContent, '13')
+  await act(() => next().click())
+  assert.deepEqual(cards(), ordered.slice(12, 24))
+  await act(() => next().click())
+  assert.deepEqual(cards(), ordered.slice(24))
+  assert.ok(next().disabled)
+  await render([...queue.slice(0, -1), ...running, ...reviews])
+  assert.deepEqual(cards(), ordered.slice(12, 24))
+  assert.ok(next().disabled)
+  await act(() => prev().click())
+  assert.deepEqual(cards(), ordered.slice(0, 12))
+  await render(queue)
+  assert.equal(container.querySelector('.task-pager'), null)
+})
+
+test('overview filters all pages, keeps the query on navigation and resets page on filter changes', async t => {
+  const { app, store } = createApp(undefined, {})
+  t.mock.method(globalThis, 'fetch', (path: string, init: RequestInit) => app.request(path, init))
+  const overview = store.overview()
+  const queued = overview.tasks.find(task => task.status === 'queued')!
+  const tasks = Array.from({ length: 26 }, (_, i) => ({
+    ...queued, id: 'task_' + i, title: 'Build ' + i, provider: i % 2 ? 'claude' as const : 'codex' as const
+  }))
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  function Location() { return <output>{useLocation().search}</output> }
+  const render = (search: string) => act(() => root.render(
+    <MemoryRouter key={search} initialEntries={['/?' + search]}>
+      <Location/><Overview overview={{ ...overview, tasks: [...tasks, ...overview.tasks] }}/>
+    </MemoryRouter>))
+  const query = () => new URLSearchParams(container.querySelector('output')!.textContent)
+  const titles = () => Array.from(container.querySelectorAll('.card-link h3'), el => el.textContent)
+  async function filter(name: string, value: string) {
+    const field = container.querySelector<HTMLSelectElement>('[aria-label="Filter by ' + name + '"]')!
+    field.value = value
+    await act(() => { field.dispatchEvent(new window.Event('change', { bubbles: true })) })
+    assert.equal(query().has('page'), false)
+  }
+  await render('q=BUILD&page=bad')
+  assert.equal(titles().length, 12)
+  assert.ok(container.querySelector<HTMLButtonElement>('[aria-label="上一页任务"]')!.disabled)
+  await render('q=BUILD&page=99')
+  assert.deepEqual(titles(), ['Build 23', 'Build 24', 'Build 25'])
+  await filter('provider', 'codex')
+  assert.equal(titles()[0], 'Build 0')
+  await act(() => container.querySelector<HTMLButtonElement>('[aria-label="下一页任务"]')!.click())
+  assert.deepEqual(Object.fromEntries(query()), { q: 'BUILD', provider: 'codex', page: '2' })
+  assert.deepEqual(titles(), ['Build 24'])
+  await filter('status', 'queued')
+  assert.equal(titles()[0], 'Build 0')
+  await render('q=build+25&provider=claude&status=queued')
+  assert.deepEqual(titles(), ['Build 25'])
+  await render('q=build+25&provider=codex&status=queued')
+  assert.match(container.textContent, /没有匹配的任务/)
+  assert.equal(container.querySelector('.task-pager'), null)
+})
+
+test('detail switcher starts on the current task and pages without changing the conversation', async t => {
+  const { store } = createApp(undefined, {})
+  const task = store.tasks()[0]!
+  const tasks = [...Array.from({ length: 24 }, (_, i) => ({ ...task, id: 'task_' + i })), task]
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => act(() => root.unmount()))
+  await act(() => root.render(<MemoryRouter>
+    <Detail task={task} detail={store.detail(task.id)} tasks={tasks} now={task.updatedAt}/>
+  </MemoryRouter>))
+  const links = () => container.querySelectorAll('.task-switcher a[href^="/tasks/"]')
+  assert.equal(links().length, 1)
+  assert.equal(links()[0]!.getAttribute('aria-current'), 'page')
+  await act(() => container.querySelector<HTMLButtonElement>('[aria-label="上一页任务"]')!.click())
+  assert.equal(links().length, 12)
+  assert.equal(links()[0]!.getAttribute('href'), '/tasks/task_12')
+  assert.equal(container.querySelector('.task-heading h1')!.textContent, task.title)
 })
 
 test('window dispatch keeps the key through a lost response and rapid clicks, then renews it', async t => {

@@ -1,20 +1,25 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, startTransition, Suspense, useEffect, useState } from 'react'
 import { Shell } from './Shell'
 import { Link, Route, Routes, useLocation, useMatch } from 'react-router'
 import { accessRequired, connect, saveAccessToken } from './feed'
 import type { Connection, Feed } from './feed'
-import { HistoryView } from './History'
-import { Detail } from './Detail'
 import { canControl } from './shared'
-import { Logs } from './Logs'
 import { Overview } from './Overview'
-import { Inbox } from './Inbox'
+// The controlled search input navigates on every keystroke. Its route must be ready immediately.
 import { Search } from './Search'
 
-const Quotas = lazy(() => import('./Workspace').then(module => ({ default: module.Quotas })))
+const Detail = lazy(() => import('./Detail').then(module => ({ default: module.Detail })))
+const HistoryView = lazy(() => import('./HistoryView'))
+const Inbox = lazy(() => import('./Inbox').then(module => ({ default: module.Inbox })))
+const Logs = lazy(() => import('./Logs').then(module => ({ default: module.Logs })))
+const Quotas = lazy(() => import('./Quotas').then(module => ({ default: module.Quotas })))
 const Settings = lazy(() => import('./Workspace').then(module => ({ default: module.Settings })))
 
 export function App() {
+  return <Suspense fallback={<p className="empty">Loading…</p>}><ConnectedApp/></Suspense>
+}
+
+function ConnectedApp() {
   const { pathname } = useLocation()
   const id = useMatch('/tasks/:id')?.params.id
   const archive = useMatch('/history/:id')?.params.id
@@ -29,7 +34,8 @@ export function App() {
       setLocked(true)
     }
     accessRequired.addEventListener('unauthorized', lock)
-    const disconnect = connect(scope, setFeed, setConnection)
+    // Keep the shell visible while the first snapshot loads the requested route.
+    const disconnect = connect(scope, snapshot => startTransition(() => setFeed(snapshot)), setConnection)
     return () => {
       accessRequired.removeEventListener('unauthorized', lock)
       disconnect()
@@ -62,7 +68,7 @@ export function App() {
   const title = ({ '/quotas': 'Quotas', '/logs': 'Logs', '/settings': 'Settings', '/inbox': 'Needs you', '/search': 'Search' } as Record<string,string>)[pathname]
   return <Shell overview={feed?.overview} task={task} connection={connection}>
       {title && <h1 className="page-title">{title}</h1>}
-      {feed ? <Suspense fallback={<p className="empty">Loading…</p>}><Routes>
+      {feed ? <Routes>
         <Route path="/" element={<Overview overview={feed.overview}/>}/>
         <Route path="/inbox" element={<Inbox overview={feed.overview}/>}/>
         <Route path="/quotas" element={<Quotas overview={feed.overview}/>}/>
@@ -71,6 +77,6 @@ export function App() {
         <Route path="/settings" element={<Settings resources={feed.overview.resources}/>}/>
         <Route path="/search" element={<Search/>}/>
         <Route path="*" element={<Link to="/">Back to overview</Link>}/>
-      </Routes></Suspense> : <div className="empty">{connection === 'Offline' ? 'Hub offline. Retrying…' : 'Connecting to hub…'}</div>}
+      </Routes> : <div className="empty">{connection === 'Offline' ? 'Hub offline. Retrying…' : 'Connecting to hub…'}</div>}
   </Shell>
 }
