@@ -8,6 +8,18 @@ import './detail.css'
 import './dashboard.css'
 import './quotas.css'
 
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return
+  const hadController = Boolean(navigator.serviceWorker.controller)
+  let reloaded = false
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return
+    reloaded = true
+    window.location.reload()
+  })
+  void navigator.serviceWorker.register('/sw.js', { scope: '/' })
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
@@ -17,3 +29,5 @@ createRoot(document.getElementById('root')!).render(
     </BrowserRouter>
   </StrictMode>
 )
+
+registerServiceWorker()

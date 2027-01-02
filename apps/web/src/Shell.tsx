@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Bell, Boxes, ChevronRight, CircleUserRound, Gauge, LayoutGrid, ListTodo, Menu, Plus, ScrollText, Search, Server, Settings2, Waypoints, X } from 'lucide-react'
+import { Bell, Boxes, ChevronRight, CircleUserRound, Gauge, Inbox as InboxIcon, LayoutGrid, ListTodo, Menu, Plus, ScrollText, Search, Server, Settings2, Waypoints, X } from 'lucide-react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
-import { attentionReason, type Overview, type TaskCardState } from '@relaydock/protocol'
+import type { Overview, TaskCardState } from '@relaydock/protocol'
 import { connectionLabel } from './feed'
 import type { Connection } from './feed'
 import { enabledProviders, ProviderIcon, providerNames } from './shared'
+import { inboxItems } from './inbox'
 
 const nav = [
   { path: '/', name: 'Overview', icon: LayoutGrid },
@@ -48,6 +49,12 @@ function Sidebar({ overview, connection, close }: { overview?: Overview; connect
         </Link>
       })}
       <h2>Workspace</h2>
+      {(() => {
+        const count = overview ? inboxItems(overview.tasks).length : 0
+        return <Link to="/inbox" className={pathname === '/inbox' ? 'selected' : ''}>
+          <InboxIcon size={16}/>Needs you{count > 0 && <span className="nav-count" aria-label={`${count} items need attention`}>{count}</span>}
+        </Link>
+      })()}
       {nav.map(({ path, name, icon: Icon }) => <Link key={path} to={path}
         className={(queue ? path.includes('queued') : pathname === path) ? 'selected' : ''}>
         <Icon size={16}/>{name}
@@ -68,8 +75,8 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
   const [params] = useSearchParams()
   const search = useRef<HTMLInputElement>(null)
   const [show, setShow] = useState(false)
-  const title = nav.find(item => item.path === pathname)?.name
-  const pending = overview?.tasks.filter(attentionReason) ?? []
+  const title = pathname === '/inbox' ? 'Needs you' : nav.find(item => item.path === pathname)?.name
+  const pending = overview ? inboxItems(overview.tasks) : []
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -107,7 +114,7 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
     {show && <section className="panel notices">
       <h2>待处理</h2>
       {!pending.length && <p className="muted">No tasks waiting</p>}
-      {pending.map(item => <Link key={item.id} to={'/tasks/' + item.id} onClick={() => setShow(false)}>{item.title}</Link>)}
+      {pending.map(({ task, kind }) => <Link key={task.id} to={'/tasks/' + task.id} onClick={() => setShow(false)}>{task.title}<small>{kind.replace('_', ' ')}</small></Link>)}
     </section>}
     <Link to="/settings" aria-label="Local operator settings"><CircleUserRound size={24}/></Link>
   </header>

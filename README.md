@@ -12,6 +12,10 @@ A multi-agent command workbench for running **Codex**, **Antigravity**, and **Op
 
 [llms.txt](llms.txt) lists the API contracts for automation and agent handoffs.
 
+### PWA and temporary tunnel domains
+
+RelayDock includes an installable PWA shell and a needs-you inbox at `/inbox`. The service worker caches only same-origin static shell assets. Overview, inbox, SSE, and every `/api/*` request stay network-backed so task data remains fresh. A temporary tunnel hostname is a different browser origin, so an installed PWA and its cache do not carry over when that hostname changes. Reinstall from the new HTTPS hostname when a tunnel rotates.
+
 > [!WARNING]
 > **Test and practice data only.** Agents can run local commands with the server account's permissions. Public access requires a token and HTTPS. Read [Security](#security) before enabling a CLI.
 
