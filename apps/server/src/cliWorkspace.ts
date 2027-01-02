@@ -3,6 +3,7 @@ import { lstatSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { withGitLockRetry } from './gitWorktree.js'
 import type { DiffHunk } from '@relaydock/protocol'
 
 const execute = promisify(execFile)
@@ -52,14 +53,17 @@ export class CliWorkspace {
       ...this.env, GIT_INDEX_FILE: join(this.storage, 'index'), GIT_OBJECT_DIRECTORY: join(this.storage, 'objects')
     } : { ...this.env, GIT_INDEX_FILE: join(this.cwd, '.git', 'relaydock-index') }
     if (this.external) args.unshift('-c', 'core.splitIndex=false', '-c', 'core.hooksPath=/dev/null')
-    const command = execute('git', args, {
-      cwd: this.cwd, signal, maxBuffer: 4 * 1024 * 1024, env
+    return withGitLockRetry(async () => {
+      signal.throwIfAborted()
+      const command = execute('git', args, {
+        cwd: this.cwd, signal, maxBuffer: 4 * 1024 * 1024, env: { ...env, LC_ALL: 'C' }
+      })
+      if (input) {
+        // A failed Git command may close its pipe early. Its exit status reports the failure.
+        command.child.stdin?.on('error', () => {}).end(input)
+      }
+      return (await command).stdout
     })
-    if (input) {
-      // A failed Git command may close its pipe early. Its exit status reports the failure.
-      command.child.stdin?.on('error', () => {}).end(input)
-    }
-    return (await command).stdout
   }
 
   async init(signal: AbortSignal) {

@@ -1,7 +1,7 @@
 import { awaitingFollowUp } from '@relaydock/protocol'
 import type {
   HubSettings, ResourceSnapshot,
-  SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep, TaskType, ToolCallRecord
+  SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep, TaskType, ToolCallRecord, WorktreeInput
 } from '@relaydock/protocol'
 import type { AdapterDispatch, AgentAdapter } from './adapter.js'
 import { changePending, setStatus, startFollowUp } from './turns.js'
@@ -86,6 +86,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
       card: {
         observedTurns: 0, suspectedStuck: false,
         id, executor: 'mock', cwdLabel: 'demo', provider: input.provider, ...(input.model && { model: input.model }),
+        ...(input.worktree && { worktree: { ...input.worktree, path: 'demo/' + input.worktree.branch } }),
         parentTaskId: input.parentTaskId ?? null,
         ...(input.routedFrom && { routedFrom: input.routedFrom }),
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
@@ -129,6 +130,7 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     const card = run.card
     card.stepCurrent = index
     card.stepLabel = labels[index - 1]
+    if (card.worktree) card.worktree = { ...card.worktree, cleanup: index >= 4 ? 'clean' : 'unchecked' }
     setStatus(card, index === 5 ? 'completed' : index === 4 ? 'needs_review' : work[card.taskType])
     delete card.queuePosition
     run.ticks = 0
@@ -249,6 +251,14 @@ export class MockAdapter extends AdapterEvents implements AgentAdapter {
     // The API validates cwd in demo mode too. Simulated tasks never use the directory.
     this.create(input, input.taskType === 'streaming_doc' ? 'docs/guide.md' : 'src/options.ts', 4)
     this.snapshot()
+  }
+
+  async worktree(id: string, input: WorktreeInput) {
+    const run = this.runs.get(id)!
+    const { card } = run
+    card.worktree = { ...card.worktree!, cleanup: input.action === 'cleanup' ? 'removed' : 'clean' }
+    if (input.action === 'cleanup') card.sessionIssue = 'workspace_missing'
+    this.emit({ type: 'task.state', payload: { ...card } })
   }
 
   async pause(id: string) {

@@ -6,6 +6,7 @@ import { availableActions, cumulativeDiffs, handoffSuggested, isTerminalStatus, 
 import type { DiffHunk, HistoryDetail, TaskCardState, TaskDetail } from '@relaydock/protocol'
 import { api, connectionLabel } from './feed'
 import type { Connection } from './feed'
+import { WorktreePanel } from './Worktree'
 import { Steer } from './Steer'
 import { ApprovalCard } from './ApprovalCard'
 import { EvidencePanel, HandoffConfirm, TurnWarning } from './TaskEvidence'
@@ -144,7 +145,7 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
   const navigate = useNavigate()
   const composer = useRef<{ send: (text: string) => void }>(null)
   const terminal = isTerminalStatus(task.status)
-  const handoffAvailable = !archive && (terminal || handoffSuggested(task))
+  const handoffAvailable = !archive && task.worktree?.cleanup !== 'removed' && (terminal || handoffSuggested(task))
   function inspect(index?: number) {
     filter(index)
     select('Diff')
@@ -171,7 +172,8 @@ export function Detail({ task, tasks = [], detail, now, readOnly, archive, conne
           onHandoff={() => setHandoffOpen(true)}/>}
         <Conversation detail={detail} delivery={delivery} disabled={!!readOnly || !!task.sessionIssue}
           resend={text => composer.current?.send(text)} inspect={inspect}>
-          {!archive && terminal && <EvidencePanel key={task.status + task.turn.index} id={task.id}/>}
+          {!archive && terminal && <EvidencePanel key={task.status + task.turn.index} id={task.id} worktree={task.worktree}/>}
+          {task.worktree && <WorktreePanel key={task.turn.index} task={task} readOnly={readOnly}/>}
           {!archive && !readOnly && task.status === 'needs_review' &&
             <ApprovalCard key={task.turn.index} task={task} inspect={() => inspect()}/>}
         </Conversation>

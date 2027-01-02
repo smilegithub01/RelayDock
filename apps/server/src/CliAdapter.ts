@@ -7,13 +7,14 @@ import { isModelId } from './modelId.js'
 import { changePending, setStatus, startFollowUp } from './turns.js'
 import type {
   CliProvider, HubSettings, ResourceSnapshot, SteerInput, TaskCardState, TaskDetail, TaskStatus, TaskStep,
-  TokenMetrics, ToolCallRecord
+  TokenMetrics, ToolCallRecord, WorktreeInput
 } from '@relaydock/protocol'
 import { AdapterEvents } from './adapter.js'
 import type { CliCheckpoint } from './taskFiles.js'
 import type { AdapterDispatch, AgentAdapter } from './adapter.js'
 import { CliProcess } from './cliProcess.js'
 import type { CliDriver, CliUpdate } from './cliProcess.js'
+import { checkWorktree, createWorktree, verifyWorktree, withGitLockRetry, WorktreeError } from './gitWorktree.js'
 import { childEnvironment, CliWorkspace } from './cliWorkspace.js'
 
 export class FollowUpUnavailable extends Error {}
@@ -135,7 +136,9 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
   }
 
   async dispatch(input: AdapterDispatch) {
-    const { taskId, taskType, prompt, cwd, model = this.defaultModel } = input
+    const { taskId, taskType, prompt, worktree, model = this.defaultModel } = input
+    if (worktree) await createWorktree(input.cwd!, worktree, this.env)
+    const cwd = worktree?.path ?? input.cwd
     const workspace = this.workspace(taskId, cwd)
     const job: Job = {
       workspace,
@@ -145,6 +148,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
         observedTurns: 0, suspectedStuck: false,
         id: taskId, taskType, ...(model && { model }), cwdLabel: this.redact(basename(workspace.cwd)), title: this.redact(prompt),
         provider: this.provider, executor: this.provider,
+        ...(worktree && { worktree }),
         parentTaskId: input.parentTaskId ?? null,
         ...(input.routedFrom && { routedFrom: input.routedFrom }),
         source: input.source ?? 'unknown', ...(input.jobCardPath && { jobCardPath: input.jobCardPath }),
@@ -177,7 +181,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       session: cli?.session, step: detail.steps.at(-1), tools: new Map(),
       process: new CliProcess(this.driver), abort: new AbortController()
     }
-    if (cli?.cwd !== workspace.cwd || (job.initialized && !workspace.available())) {
+    if (task.worktree?.cleanup === 'removed' || cli?.cwd !== workspace.cwd || (job.initialized && !workspace.available())) {
       job.card.sessionIssue = 'workspace_missing'
     } else if (!job.session && task.turn.status !== 'queued') job.card.sessionIssue = 'expired'
     task.sessionIssue = job.card.sessionIssue
@@ -231,6 +235,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     job.abort = new AbortController()
     const { signal } = job.abort
     const timer = setTimeout(() => this.terminate(job, 'failed', this.driver.name + ' timeout'), this.timeout)
+    if (card.worktree) card.worktree = { ...card.worktree, cleanup: 'unchecked', mergeTree: null }
     this.state(job, 'running')
     try {
       if (card.sessionIssue === 'workspace_missing' || (job.initialized && !job.workspace.available())) {
@@ -242,6 +247,11 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
         card.sessionIssue = !job.session ? 'expired' : 'workspace_missing'
         this.finish(job, 'failed', 'Cannot resume. Start a new task with summary.')
         return
+      }
+      if (card.worktree) {
+        const tree = card.worktree
+        await withGitLockRetry(() => verifyWorktree(card.id, job.workspace.cwd, tree, this.env))
+        signal.throwIfAborted()
       }
       if (!job.initialized) {
         this.step(job, 'active', 'Initialize workspace')
@@ -265,6 +275,11 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       const error = await job.process.run(job.workspace.cwd, this.env, card.turn.prompt, job.session,
         event => { if (!signal.aborted) this.receive(job, event, started) }, card.model)
       signal.throwIfAborted()
+      if (card.worktree) {
+        const checked = await checkWorktree(card.id, job.workspace.cwd, card.worktree, this.env)
+        signal.throwIfAborted()
+        card.worktree = checked
+      }
       if (error) {
         if (card.turn.index > 1 && /(?:session|conversation|thread|rollout).*(?:not found|expired|missing|invalid|does not exist)|(?:unknown|invalid|no|missing|cannot find|could not find).*(?:session|thread|conversation|rollout)/i.test(error)) {
           card.sessionIssue = 'expired'
@@ -387,12 +402,35 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
     job.process.control('SIGKILL')
     job.wake?.()
     this.finish(job, status, reason)
+    const { card, workspace } = job
+    const tree = card.worktree
+    if (!tree || card.interrupted) return
+    // A killed CLI may have written files before it stopped. Do not let this
+    // late result overwrite a newer turn or an operator's manual check.
+    return checkWorktree(card.id, workspace.cwd, tree, this.env).then(checked => {
+      if (card.worktree !== tree || card.status !== status) return
+      card.worktree = checked
+      this.emit({ type: 'task.state', payload: { ...card } })
+    })
+  }
+
+  async worktree(id: string, input: WorktreeInput) {
+    const job = this.jobs.get(id)!
+    if (this.active.has(job)) throw new WorktreeError('Executor still active')
+    const { card, workspace } = job
+    const remove = input.action === 'cleanup'
+    card.worktree = await checkWorktree(id, workspace.cwd, card.worktree!, this.env, remove)
+    if (card.worktree.cleanup === 'removed') card.sessionIssue = 'workspace_missing'
+    // Preserve the turn's original completion time and report duration.
+    this.emit({ type: 'task.state', payload: { ...card } })
+    if (remove && card.worktree.cleanup !== 'removed') throw new WorktreeError(card.worktree.cleanup === 'dirty'
+      ? 'Uncommitted files found. Worktree retained.' : 'Unable to remove worktree. Check its path and Git status.')
   }
 
   async stop(id: string) {
     const job = this.jobs.get(id)!
     if (awaitingFollowUp(job.card)) return this.steer(id, { cancel: job.card.pending.map(item => item.id) })
-    this.terminate(job, 'stopped', 'Stopped by operator')
+    await this.terminate(job, 'stopped', 'Stopped by operator')
     this.refresh()
   }
   async approve(id: string) { this.finish(this.jobs.get(id)!, 'completed') }
