@@ -228,3 +228,14 @@ button.accept { color: var(--green); border-color: #234a3b; }
   .dispatch .select { flex: 1 1 42%; }
   .dispatch button { width: 100%; }
 }
+
+.language-select { position: relative; flex: none; border: 1px solid var(--line); border-radius: 7px; padding-left: 10px; }
+.language-select select { appearance: auto; padding: 7px 8px 7px 0; }
+.language-select.compact { padding: 6px 8px; font-size: 12px; color: #d6d6df; }
+.language-select.compact select { position: absolute; inset: 0; opacity: 0; }
+@media (max-width: 760px) {
+  .language-select.compact { padding: 6px; gap: 4px; }
+  .detail-bar .language-select.compact svg { display: none; }
+}
+.language-select:hover { background: #212128; }
+.language-select:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }

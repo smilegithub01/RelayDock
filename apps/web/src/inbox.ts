@@ -1,3 +1,4 @@
+import type { MessageKey } from './messages'
 import { inboxKind, type InboxKind } from '@relaydock/protocol'
 import type { TaskCardState } from '@relaydock/protocol'
 
@@ -19,11 +20,11 @@ export function inboxCount(tasks: TaskCardState[]) {
   return inboxItems(tasks).length
 }
 
-export const inboxKindLabels: Record<InboxKind, string> = {
-  needs_review: '待审批',
-  failed: '失败',
-  suspected_stuck: '疑似卡住',
-  handoff: '交接建议',
+export const inboxKindLabels: Record<InboxKind, MessageKey> = {
+  needs_review: 'reviewNeeded',
+  failed: 'failed',
+  suspected_stuck: 'stuck',
+  handoff: 'handoffSuggested',
 }
 
 export function relativeTime(date: string, now: string) {

@@ -1,3 +1,4 @@
+import { useI18n } from './i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Clock3, Info } from 'lucide-react'
 import { Link } from 'react-router'
@@ -11,43 +12,17 @@ import {
   type QuotaMetric, type QuotaTask, type QuotaWindow, unreportedTaskCount
 } from './quotas'
 
-const inputLabel = '输入 Token（含重复缓存上下文，≠ 实际计费量）'
-const outputLabel = '输出 Token（生成量，更能反映实际产出）'
-const trendLabel = '按任务创建时的浏览器本地日期汇总，跨天长任务整体归入创建日；仅涵盖当前可查任务，不含已清理归档差额'
-const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 })
-const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 })
-
-function formatTokens(value: number) {
-  return value >= 100_000 ? compact.format(value) : value.toLocaleString()
-}
-
-function formatOptional(value: number | undefined) {
-  return value === undefined ? '未上报' : formatTokens(value)
-}
-
 function executorLabel(executor: string) {
   return providerNames[executor as keyof typeof providerNames] ?? executor
 }
 
-function dateLabel(date: string, now: string) {
-  const today = localDateKey(now)
-  if (date === today) return '今'
-  return date.slice(5)
-}
-
-function timeLabel(value: string | undefined) {
-  if (!value) return '时间未记录'
-  const date = new Date(value)
-  if (!Number.isFinite(date.getTime())) return '时间未记录'
-  return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
-}
-
 function HealthMeta({ health }: { health?: ExecutorHealth }) {
-  if (!health) return <span className="quota-health muted">实时健康暂不可用</span>
+  const { t, fmt } = useI18n()
+  if (!health) return <span className="quota-health muted">{t('healthUnavailable')}</span>
   return <span className="quota-health">
-    运行 {health.runningTasks} · 排队 {health.queuedTasks} · 疑似卡住 {health.suspectedStuckTasks}
-    <br />最近事件 · {health.lastEventAt ? timeLabel(health.lastEventAt) : '暂无记录'}
-    <br />最近终态 · {health.lastTerminal ? `${statusNames[health.lastTerminal.status]} · ${timeLabel(health.lastTerminal.at)}` : '暂无记录'}
+    {t('activeTasks')} {fmt.number(health.runningTasks)} · {t('waiting')} {fmt.number(health.queuedTasks)} · {t('stuck')} {fmt.number(health.suspectedStuckTasks)}
+    <br />{t('lastEvent')} {health.lastEventAt ? fmt.monthTime(health.lastEventAt) : t('noRecords')}
+    <br />{t('lastTerminal')} {health.lastTerminal ? `${t(statusNames[health.lastTerminal.status])} · ${fmt.monthTime(health.lastTerminal.at)}` : t('noRecords')}
   </span>
 }
 
@@ -58,6 +33,7 @@ function ExecutorCard({ executor, overview, health, window, tasks }: {
   window: QuotaWindow
   tasks: QuotaTask[]
 }) {
+  const { t, fmt } = useI18n()
   const quota = overview.resources.providerQuotas[executor]
   const demoLimit = overview.resources.mode === 'demo' && quota?.demoLimitTokens
   const windowTasks = tasksInWindow(tasks, window, overview.resources.ts, executor)
@@ -65,25 +41,25 @@ function ExecutorCard({ executor, overview, health, window, tasks }: {
   const input = usage.reduce((sum, day) => sum + day.input, 0)
   const output = usage.reduce((sum, day) => sum + day.output, 0)
   const unreported = usage.reduce((sum, day) => sum + day.unreportedCount, 0)
-  const status = health ? !health.enabled ? '已停用' : (health.quota?.online ?? quota?.online) ? '在线' : '离线'
-    : quota ? quota.online ? '在线' : '离线' : '状态暂不可用'
-  const statusTone = status === '在线' ? 'online' : status === '离线' ? 'offline' : 'disabled'
+  const status = health ? !health.enabled ? 'disabled' : (health.quota?.online ?? quota?.online) ? 'online' : 'offline'
+    : quota ? quota.online ? 'online' : 'offline' : 'statusUnavailable'
+  const statusTone = status === 'online' ? 'online' : status === 'offline' ? 'offline' : 'disabled'
   return <Panel className={'quota-executor-card ' + statusTone}>
     <div className="quota-card-head">
-      <span className="row gap-2"><ProviderIcon provider={executor}/><b>{executorLabel(executor)}</b><span className="quota-status">{status}</span></span>
-      <span className="quota-slots">槽位 {quota ? `${quota.activeSlots}/${overview.resources.global.maxSlots}` : '暂不可用'}</span>
+      <span className="row gap-2"><ProviderIcon provider={executor}/><b>{executorLabel(executor)}</b><span className="quota-status">{t(status)}</span></span>
+      <span className="quota-slots">{t('slotCount')} {quota ? `${fmt.number(quota.activeSlots)}/${fmt.number(overview.resources.global.maxSlots)}` : t('notAvailable')}</span>
     </div>
     {demoLimit && quota ? <>
       <DemoQuota used={quota.usedTokens} limit={demoLimit}/>
-      <div className="quota-card-foot"><span>近{window}天 · {windowTasks.length} 个会话</span><span>出 {formatTokens(output)} · 入 {formatTokens(input)}</span></div>
+      <div className="quota-card-foot"><span>{t('sessionsInWindow', { days: window, count: windowTasks.length })}</span><span>{t('out')} {fmt.tokens(output)} · {t('in')} {fmt.tokens(input)}</span></div>
     </> : <>
       <div className="quota-card-value">
-        {quota?.reported ? <><strong title={quota.usedTokens.toLocaleString()}>{formatTokens(quota.usedTokens)}</strong><small>Token</small><span className="quota-reported-compat">{quota.usedTokens.toLocaleString()} 个 Token 已上报</span></> : <strong className="unreported">未上报</strong>}
+        {quota?.reported ? <><strong title={fmt.number(quota.usedTokens)}>{fmt.tokens(quota.usedTokens)}</strong><small>Token</small><span className="quota-reported-compat">{fmt.number(quota.usedTokens)} {t('tokensReported')}</span></> : <strong className="unreported">{t('unreported')}</strong>}
       </div>
       <div className="quota-card-foot">
-        <span>累计已上报（含归档）</span>
-        {quota?.reported ? windowTasks.length ? <span>近{window}天 出 {formatOptional(output)} · 入 {formatOptional(input)}{unreported ? `（${unreported} 条未上报）` : ''}</span> : <span>近{window}天无任务</span>
-          : <span>该执行器暂不上报用量，不代表零消耗</span>}
+        <span>{t('allReported')}</span>
+        {quota?.reported ? windowTasks.length ? <span>{t('lastDays', { days: window })} {t('out')} {fmt.optional(output)} · {t('in')} {fmt.optional(input)}{unreported ? t('missingCount', { count: unreported }) : ''}</span> : <span>{t('emptyWindow', { days: window })}</span>
+          : <span>{t('unreportedHint')}</span>}
       </div>
       <HealthMeta health={health}/>
     </>}
@@ -97,38 +73,41 @@ function FilterBar({ executor, window, setExecutor, setWindow, options }: {
   setWindow: (value: QuotaWindow) => void
   options: readonly (QuotaExecutorFilter)[]
 }) {
-  return <div className="quota-filters panel" aria-label="用量筛选">
+  const { t } = useI18n()
+  return <div className="quota-filters panel" aria-label={t('usageFilters')}>
     <div className="quota-filter-group">
-      <span className="quota-filter-label">执行器</span>
+      <span className="quota-filter-label">{t('executor')}</span>
       {options.map(value => <button key={value} className={executor === value ? 'selected' : ''}
-        aria-pressed={executor === value} onClick={() => setExecutor(value)}>{value === 'all' ? '全部' : executorLabel(value)}</button>)}
+        aria-pressed={executor === value} onClick={() => setExecutor(value)}>{value === 'all' ? t('all') : executorLabel(value)}</button>)}
     </div>
     <div className="quota-filter-group">
-      <span className="quota-filter-label">时间窗</span>
+      <span className="quota-filter-label">{t('window')}</span>
       {([7, 14, 30] as const).map(value => <button key={value} className={window === value ? 'selected' : ''}
-        aria-pressed={window === value} onClick={() => setWindow(value)}>{value}天</button>)}
+        aria-pressed={window === value} onClick={() => setWindow(value)}>{t('days', { days: value })}</button>)}
     </div>
   </div>
 }
 
 function DaySummary({ day, selectedExecutor, now, window }: { day: DailyUsage; selectedExecutor: QuotaExecutorFilter; now: string; window: QuotaWindow }) {
+  const { t, fmt } = useI18n()
   const totalReported = day.inputReported || day.outputReported
   const executorSummary = selectedExecutor === 'all' ? Object.entries(day.byExecutor)
     .filter(([, item]) => item && (item.input + item.output > 0 || item.unreported > 0))
-    .map(([executor, item]) => `${executorLabel(executor)} ${item!.input + item!.output > 0 ? formatTokens(item!.input + item!.output) : '未上报'}`)
+    .map(([executor, item]) => `${executorLabel(executor)} ${item!.input + item!.output > 0 ? fmt.tokens(item!.input + item!.output) : t('unreported')}`)
     .join(' · ') : ''
   return <div className="quota-day-summary" aria-live="polite">
-    <div><b>{dateLabel(day.date, now)}</b> · 共 {day.tasks} 条任务 {day.unreportedCount > 0 && <span className="missing-badge">{day.unreportedCount} 条未上报</span>}</div>
-    <div>总上报 {totalReported ? formatTokens(day.input + day.output) : '未上报'} · 输出 {formatOptional(day.outputReported ? day.output : undefined)} · 输入 {formatOptional(day.inputReported ? day.input : undefined)}</div>
+    <div><b>{day.date === localDateKey(now) ? t('today') : fmt.day(day.date + 'T00:00:00')}</b> · {t('totalTasks', { count: day.tasks })} {day.unreportedCount > 0 && <span className="missing-badge">{fmt.number(day.unreportedCount)} {t('missingReports')}</span>}</div>
+    <div>{t('totalReported')} {totalReported ? fmt.tokens(day.input + day.output) : t('unreported')} · {t('output')} {fmt.optional(day.outputReported ? day.output : undefined)} · {t('input')} {fmt.optional(day.inputReported ? day.input : undefined)}</div>
     {executorSummary && <div>{executorSummary}</div>}
-    {day.partialCount > 0 && <small>部分字段缺失 · {inputLabel}</small>}
-    {!day.tasks && <small>近{window}天该日暂无任务记录</small>}
+    {day.partialCount > 0 && <small>{t('partial')} {t('inputLabel')}</small>}
+    {!day.tasks && <small>{t('noDayTasks', { days: window })}</small>}
   </div>
 }
 
 function Trend({ tasks, now, executor, window, metric, setMetric }: {
   tasks: QuotaTask[]; now: string; executor: QuotaExecutorFilter; window: QuotaWindow; metric: QuotaMetric; setMetric: (value: QuotaMetric) => void
 }) {
+  const { t, fmt } = useI18n()
   const days = aggregateDailyUsage(tasks, window, now, executor)
   const scrollRef = useRef<HTMLDivElement>(null)
   const latest = days.toReversed().find(day => day.tasks > 0)?.date ?? days.at(-1)?.date
@@ -141,14 +120,14 @@ function Trend({ tasks, now, executor, window, metric, setMetric }: {
   const total = days.reduce((sum, day) => sum + day.input + day.output, 0)
   const selected = days.find(day => day.date === selectedDate) ?? days.at(-1)!
   return <Panel className="quota-trend">
-    <div className="quota-section-head"><div><h2>按天用量趋势</h2><small>{trendLabel}</small></div><div className="quota-toggle" role="group" aria-label="趋势口径">
-      <button className={metric === 'total' ? 'selected' : ''} onClick={() => setMetric('total')}>总上报</button>
-      <button className={metric === 'output' ? 'selected' : ''} onClick={() => setMetric('output')}>仅输出</button>
+    <div className="quota-section-head"><div><h2>{t('dailyTrend')}</h2><small>{t('trendLabel')}</small></div><div className="quota-toggle" role="group" aria-label={t('trendMetric')}>
+      <button className={metric === 'total' ? 'selected' : ''} onClick={() => setMetric('total')}>{t('totalReported')}</button>
+      <button className={metric === 'output' ? 'selected' : ''} onClick={() => setMetric('output')}>{t('outputOnly')}</button>
     </div></div>
-    <div className="quota-legend"><span><i className="legend-output"/>输出</span><span><i className="legend-input"/>输入（含重复上下文）</span><span className="quota-average">{window}日均值 {total ? formatTokens(total / window) : '未上报'}</span></div>
+    <div className="quota-legend"><span><i className="legend-output"/>{t('output')}</span><span><i className="legend-input"/>{t('cachedInput')}</span><span className="quota-average">{t('average', { days: window })} {total ? fmt.tokens(total / window) : t('unreported')}</span></div>
     <div className={'quota-chart-scroll window-' + window} ref={scrollRef}>
       <div className="quota-chart" style={{ '--quota-days': days.length } as React.CSSProperties}>
-        <div className="quota-average-line" style={{ bottom: `${Math.min(100, total / window / max * 100)}%` }}><span>{window}日均值</span></div>
+        <div className="quota-average-line" style={{ bottom: `${Math.min(100, total / window / max * 100)}%` }}><span>{t('average', { days: window })}</span></div>
         {days.map(day => {
           const totalValue = day.input + day.output
           const value = metric === 'total' ? totalValue : day.output
@@ -156,76 +135,81 @@ function Trend({ tasks, now, executor, window, metric, setMetric }: {
           const inputHeight = totalValue ? day.input / max * 100 : 0
           const missing = day.tasks > 0 && !day.inputReported && !day.outputReported
           return <button key={day.date} className={'quota-bar-column' + (day.date === selectedDate ? ' selected' : '')}
-            aria-label={`${day.date} ${day.tasks} 条任务`} aria-pressed={day.date === selectedDate} onClick={() => setSelectedDate(day.date)}>
+            aria-label={fmt.day(day.date + 'T00:00:00') + ' ' + t('taskCount', { count: day.tasks })} aria-pressed={day.date === selectedDate} onClick={() => setSelectedDate(day.date)}>
             <span className="quota-bar-area">
               {value > 0 && <><i className="quota-bar-input" style={{ height: `${inputHeight}%` }}/><i className="quota-bar-output" style={{ height: `${outputHeight}%` }}/></>}
               {missing && <i className="quota-bar-missing"/>}
-            </span><small>{dateLabel(day.date, now)}</small>
+            </span><small>{day.date === localDateKey(now) ? t('today') : fmt.day(day.date + 'T00:00:00')}</small>
           </button>
         })}
       </div>
     </div>
     {selected && <DaySummary day={selected} selectedExecutor={executor} now={now} window={window}/>}
-    <div className="quota-trend-empty muted">{!days.some(day => day.tasks) ? `近 ${window} 天暂无任务记录` : days.every(day => !day.inputReported && !day.outputReported) ? `近 ${window} 天有 ${days.reduce((sum, day) => sum + day.tasks, 0)} 条任务，均未上报用量` : ''}</div>
+    <div className="quota-trend-empty muted">{!days.some(day => day.tasks) ? t('noWindowTasks', { days: window }) : days.every(day => !day.inputReported && !day.outputReported) ? t('noneReported', { days: window, count: days.reduce((sum, day) => sum + day.tasks, 0) }) : ''}</div>
   </Panel>
 }
 
 function Composition({ tasks, now, executor, window, share }: {
   tasks: QuotaTask[]; now: string; executor: QuotaExecutorFilter; window: QuotaWindow; share: ReturnType<typeof inputShare>
 }) {
+  const { t, fmt } = useI18n()
   const [mode, setMode] = useState<'source' | 'model' | 'ratio'>('source')
-  const buckets = mode === 'ratio' ? [] : compositionBuckets(tasks, window, now, executor, mode)
+  const buckets = mode === 'ratio' ? [] : compositionBuckets(tasks, window, now, executor, mode, t)
   const total = buckets.reduce((sum, bucket) => sum + bucket.total, 0)
   return <Panel className="quota-composition">
-    <div className="quota-section-head"><div><h2>消耗构成</h2><small>{inputLabel} · {outputLabel}</small></div></div>
+    <div className="quota-section-head"><div><h2>{t('composition')}</h2><small>{t('inputLabel')} · {t('outputLabel')}</small></div></div>
     <div className="quota-tabs" role="tablist">
-      <button role="tab" aria-selected={mode === 'source'} className={mode === 'source' ? 'selected' : ''} onClick={() => setMode('source')}>按来源</button>
-      <button role="tab" aria-selected={mode === 'model'} className={mode === 'model' ? 'selected' : ''} onClick={() => setMode('model')}>按模型</button>
-      <button role="tab" aria-selected={mode === 'ratio'} className={mode === 'ratio' ? 'selected' : ''} onClick={() => setMode('ratio')}>出/入比</button>
+      <button role="tab" aria-selected={mode === 'source'} className={mode === 'source' ? 'selected' : ''} onClick={() => setMode('source')}>{t('bySource')}</button>
+      <button role="tab" aria-selected={mode === 'model'} className={mode === 'model' ? 'selected' : ''} onClick={() => setMode('model')}>{t('byModel')}</button>
+      <button role="tab" aria-selected={mode === 'ratio'} className={mode === 'ratio' ? 'selected' : ''} onClick={() => setMode('ratio')}>{t('ratio')}</button>
     </div>
     {mode === 'ratio' ? <div className="quota-ratio">
       {share ? <>
         <div className="quota-ratio-track"><i className="quota-bar-output" style={{ width: `${(1 - share.ratio) * 100}%` }}/><i className="quota-bar-input" style={{ width: `${share.ratio * 100}%` }}/></div>
-        <div className="row justify-between"><span>输出 {formatTokens(share.output)} ({percent.format(1 - share.ratio)})</span><span>输入 {formatTokens(share.input)} ({percent.format(share.ratio)})</span></div>
-      </> : '暂无可计算占比的完整用量'}
-    </div> : !total ? <p className="quota-no-data">当前筛选无已上报用量，无法统计构成</p> : <div className="quota-buckets">{buckets.map(bucket => <CompositionRow key={bucket.label} bucket={bucket} total={total}/>)}</div>}
+        <div className="row justify-between"><span>{t('output')} {fmt.tokens(share.output)} ({fmt.percent(1 - share.ratio)})</span><span>{t('input')} {fmt.tokens(share.input)} ({fmt.percent(share.ratio)})</span></div>
+      </> : t('noRatio')}
+    </div> : !total ? <p className="quota-no-data">{t('noBreakdown')}</p> : <div className="quota-buckets">{buckets.map(bucket => <CompositionRow key={bucket.label} bucket={bucket} total={total}/>)}</div>}
   </Panel>
 }
 
 function CompositionRow({ bucket, total }: { bucket: CompositionBucket; total: number }) {
-  return <div className="quota-bucket"><div className="row justify-between gap-2"><span className="truncate">{bucket.label}</span><small>{formatTokens(bucket.total)} · {bucket.tasks} 条</small></div><div className="quota-bucket-track"><div style={{ width: `${bucket.total / total * 100}%` }}/></div></div>
+  const { t, fmt } = useI18n()
+  return <div className="quota-bucket"><div className="row justify-between gap-2"><span className="truncate">{bucket.label}</span><small>{fmt.tokens(bucket.total)} · {t('bucketCount', { count: bucket.tasks })}</small></div><div className="quota-bucket-track"><div style={{ width: `${bucket.total / total * 100}%` }}/></div></div>
 }
 
 function TopTasks({ tasks, now, executor, window, metric }: { tasks: QuotaTask[]; now: string; executor: QuotaExecutorFilter; window: QuotaWindow; metric: QuotaMetric }) {
+  const { t, fmt } = useI18n()
   const [expanded, setExpanded] = useState(false)
   const ranked = rankedQuotaTasks(tasks, window, now, executor, metric)
   const visible = ranked.slice(0, expanded ? 30 : 10)
   const allFiltered = tasksInWindow(tasks, window, now, executor, true)
   const missing = unreportedTaskCount(tasks, window, now, executor)
   return <Panel className="quota-top">
-    <div className="quota-section-head"><div><h2>高消耗任务前 10 名</h2><small>默认隐藏任务标题；点选条目进入任务详情查看内容</small></div></div>
-    {!visible.length ? <p className="quota-no-data">当前筛选暂无带用量的任务</p> : <div className="quota-task-list">{visible.map(task => {
+    <div className="quota-section-head"><div><h2>{t('topTasks')}</h2><small>{t('privacyHint')}</small></div></div>
+    {!visible.length ? <p className="quota-no-data">{t('noTopTasks')}</p> : <div className="quota-task-list">{visible.map(task => {
       const total = tokenTotal(task)
       const input = task.metrics.input_tokens
       const output = task.metrics.output_tokens
       return <Link key={task.id} to={'/tasks/' + encodeURIComponent(task.id)} className="quota-task-row">
-        <div className="quota-task-primary"><code>{shortTaskId(task.id)}</code><span className="quota-chip">{executorLabel(quotaProvider(task))}</span><span className="quota-chip">{task.source || '未记录来源'}</span>{task.parentTaskId && <span className="quota-child">↳ 子任务</span>}<strong>{metric === 'output' ? formatOptional(output) : formatOptional(total)}</strong><ArrowRight size={14}/></div>
-        <div className="quota-task-secondary"><span>{modelLabel(task)}</span><span>{statusNames[task.status]}</span><span className={task.observedTurns >= 10 ? 'turn-warning' : ''}>{task.observedTurns} 轮</span><span>{timeLabel(task.createdAt)}</span><span>出 {formatOptional(output)} / 入 {formatOptional(input)}</span></div>
+        <div className="quota-task-primary"><code>{shortTaskId(task.id)}</code><span className="quota-chip">{executorLabel(quotaProvider(task))}</span><span className="quota-chip">{task.source || t('unknownSource')}</span>{task.parentTaskId && <span className="quota-child">↳ {t('child')}</span>}<strong>{metric === 'output' ? fmt.optional(output) : fmt.optional(total)}</strong><ArrowRight size={14}/></div>
+        <div className="quota-task-secondary"><span>{modelLabel(task, t)}</span><span>{t(statusNames[task.status])}</span><span className={task.observedTurns >= 10 ? 'turn-warning' : ''}>{fmt.turns(task.observedTurns)}</span><span>{task.createdAt ? fmt.monthTime(task.createdAt) : t('unknownTime')}</span><span>{t('out')} {fmt.optional(output)} / {t('in')} {fmt.optional(input)}</span></div>
       </Link>
     })}</div>}
-    {missing > 0 && <p className="quota-missing-note">已隐藏当前筛选内 {missing} 条未上报用量的任务</p>}
-    {ranked.length > 10 && !expanded && <button className="quota-expand" onClick={() => setExpanded(true)}>展开查看前 30 名</button>}
-    {expanded && allFiltered.length > 30 && <p className="quota-missing-note">完整任务列表请前往任务页</p>}
+    {missing > 0 && <p className="quota-missing-note">{t('hiddenTasks', { count: missing })}</p>}
+    {ranked.length > 10 && !expanded && <button className="quota-expand" onClick={() => setExpanded(true)}>{t('showThirty')}</button>}
+    {expanded && allFiltered.length > 30 && <p className="quota-missing-note">{t('taskListHint')}</p>}
   </Panel>
 }
 
 function ExecutorCards({ overview, health, window, tasks }: { overview: Overview; health: ExecutorHealth[]; window: QuotaWindow; tasks: QuotaTask[] }) {
+  const { t } = useI18n()
   const configured = quotaExecutors.filter(executor => overview.resources.providerQuotas[executor] || health.some(row => row.provider === executor))
-  if (!configured.length) return <Panel className="quota-executors-empty"><p>暂无执行器配置</p></Panel>
+  if (!configured.length) return <Panel className="quota-executors-empty"><p>{t('noExecutors')}</p></Panel>
   return <div className="quota-executor-grid quota-grid">{configured.map(executor => <ExecutorCard key={executor} executor={executor} overview={overview} health={health.find(row => row.provider === executor)} window={window} tasks={tasks}/>)}</div>
 }
 
 export function Quotas({ overview }: { overview: Overview }) {
+  const { t, fmt } = useI18n()
   const [health, setHealth] = useState<ExecutorHealth[]>([])
   const [executor, setExecutor] = useState<QuotaExecutorFilter>('all')
   const [window, setWindow] = useState<QuotaWindow>(7)
@@ -247,32 +231,32 @@ export function Quotas({ overview }: { overview: Overview }) {
   }, [healthKey, demo])
   return <div className={demo ? 'quotas-page demo-quotas' : 'quotas-page'}>
     <header className="quota-header">
-      <div><p className="eyebrow">RELAYDOCK / {demo ? '演示' : '用量监控'}</p>
-        {demo ? <><h1>模拟配额与负载</h1><p>配额条含模拟历史用量（Token），下方分析仅含当前可见的模拟会话。所有数值均为演示数据。</p></> :
-          <><h1>已上报用量与负载</h1><p>仅统计本地已上报用量，不含上游剩余额度、重置时间或费用</p></>}
+      <div><p className="eyebrow">RELAYDOCK / {demo ? t('demo') : t('monitor')}</p>
+        {demo ? <><h1>{t('demoLoad')}</h1><p>{t('usageDemoHint')}</p></> :
+          <><h1>{t('reportedLoad')}</h1><p>{t('reportedHint')}</p></>}
       </div>
-      <span className="quota-updated"><Clock3 size={14}/> 数据快照 · {timeLabel(overview.resources.ts)}</span>
+      <span className="quota-updated"><Clock3 size={14}/> {t('snapshot')} {fmt.monthTime(overview.resources.ts)}</span>
     </header>
     <ExecutorCards overview={overview} health={health} window={window} tasks={tasks}/>
     <FilterBar executor={effectiveExecutor} window={window} setExecutor={setExecutor} setWindow={setWindow} options={filterOptions}/>
     <Panel className="quota-method-strip">
       <Info size={16}/>
       <div>
-        <strong aria-live="polite">输入占比 {share ? percent.format(share.ratio) : '暂不可用'}</strong>
-        {demo ? <small>模拟会话 · 输入 ÷（输入 + 输出）</small> : <>
-          <small>输入 ÷（输入 + 输出） · 仅计两项均已上报的任务</small>
-          <p>输入含重复读取的上下文，这可能会提高输入占比。请结合任务内容核对，此占比不代表费用。</p>
+        <strong aria-live="polite">{t('inputShare')} {share ? fmt.percent(share.ratio) : t('notAvailable')}</strong>
+        {demo ? <small>{t('demoFormula')}</small> : <>
+          <small>{t('formula')}</small>
+          <p>{t('shareHint')}</p>
         </>}
       </div>
     </Panel>
     <div className="quota-analysis-grid"><Trend tasks={tasks} now={overview.resources.ts} executor={effectiveExecutor} window={window} metric={metric} setMetric={setMetric}/><Composition share={share} tasks={tasks} now={overview.resources.ts} executor={effectiveExecutor} window={window}/></div>
     <TopTasks tasks={tasks} now={overview.resources.ts} executor={effectiveExecutor} window={window} metric={metric}/>
-    {!demo && <details className="quota-footnote panel"><summary>口径与数据缺失说明 ›</summary><div>
-      <p>上游额度与费用：各执行器上游未提供配额上限、剩余量、重置时间及单价接口，本页不做估算或模拟进度条。</p>
-      <p>上报的输入量包含多轮对话中重复送入的缓存上下文，数值通常远高于实际计费量。</p>
-      <p>{inputLabel}</p>
-      <p>{outputLabel}</p>
-      <p>总量与明细差异：执行器卡片「累计已上报」包含归档任务；下方趋势、构成与排行仅统计当前接口可查的任务记录。</p>
+    {!demo && <details className="quota-footnote panel"><summary>{t('method')}</summary><div>
+      <p>{t('providerHint')}</p>
+      <p>{t('cacheHint')}</p>
+      <p>{t('inputLabel')}</p>
+      <p>{t('outputLabel')}</p>
+      <p>{t('totalHint')}</p>
     </div></details>}
   </div>
 }

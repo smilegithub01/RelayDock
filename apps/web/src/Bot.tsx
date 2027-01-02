@@ -1,9 +1,11 @@
+import type { MessageKey } from './messages'
+import { useI18n } from './i18n'
 import { useId } from 'react'
 import type { BotState } from '@relaydock/protocol'
 
-const descriptions: Record<BotState, string> = {
-  coder_typing: '机器人正在打字', courier_beam: '机器人正在传输', engineer_wrench: '机器人正在构建',
-  analyst_clip: '机器人等待审批', idle_sleep: '机器人休眠中', guardian_ok: '机器人已完成任务'
+const descriptions: Record<BotState, MessageKey> = {
+  coder_typing: 'botTyping', courier_beam: 'botStreaming', engineer_wrench: 'botBuilding',
+  analyst_clip: 'botReview', idle_sleep: 'botSleep', guardian_ok: 'botDone'
 }
 
 // Each pose uses the same chassis, with a separate prop and motion cue.
@@ -54,9 +56,10 @@ function Prop({ state }: { state: BotState }) {
 }
 
 export function Bot({ state }: { state: BotState }) {
+  const { t } = useI18n()
   const id = useId()
   const sleeping = state === 'idle_sleep'
-  return <svg className="bot" data-bot={state} viewBox="0 0 110 96" role="img" aria-label={descriptions[state]}>
+  return <svg className="bot" data-bot={state} viewBox="0 0 110 96" role="img" aria-label={t(descriptions[state])}>
     <defs>
       <linearGradient id={id} x1="0" x2=".45" y1="0" y2="1">
         <stop stopColor="#fff"/><stop offset=".58" stopColor="#d1dbe7"/><stop offset="1" stopColor="#77849a"/>

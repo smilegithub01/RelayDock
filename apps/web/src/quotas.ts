@@ -1,3 +1,4 @@
+import { locales, type Translate } from './i18n'
 import { providers as quotaExecutors } from '@relaydock/protocol'
 import type { AgentProvider, TaskCardState } from '@relaydock/protocol'
 import { modelLabel } from './model'
@@ -129,13 +130,13 @@ export function aggregateDailyUsage(tasks: readonly QuotaTask[], window: QuotaWi
 }
 
 export function compositionBuckets(tasks: readonly QuotaTask[], window: QuotaWindow, now: string,
-  executor: QuotaExecutorFilter, mode: 'source' | 'model'): CompositionBucket[] {
+  executor: QuotaExecutorFilter, mode: 'source' | 'model', t: Translate = locales.zh.t): CompositionBucket[] {
   const buckets = new Map<string, CompositionBucket>()
   for (const task of tasksInWindow(tasks, window, now, executor)) {
     const input = validToken(task.metrics.input_tokens)
     const output = validToken(task.metrics.output_tokens)
     if (input === undefined && output === undefined) continue
-    const label = mode === 'source' ? (task.source || '未记录来源') : modelLabel(task)
+    const label = mode === 'source' ? (task.source || t('unknownSource')) : modelLabel(task, t)
     const bucket = buckets.get(label) ?? { label, input: 0, output: 0, total: 0, tasks: 0 }
     bucket.input += input ?? 0
     bucket.output += output ?? 0

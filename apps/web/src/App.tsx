@@ -1,3 +1,4 @@
+import { LanguageProvider, LanguageSelect, useI18n } from './i18n'
 import { lazy, startTransition, Suspense, useEffect, useState } from 'react'
 import { pageNames, Shell } from './Shell'
 import { Link, Route, Routes, useLocation, useMatch } from 'react-router'
@@ -16,10 +17,16 @@ const Quotas = lazy(() => import('./Quotas').then(module => ({ default: module.Q
 const Settings = lazy(() => import('./Workspace').then(module => ({ default: module.Settings })))
 
 export function App() {
-  return <Suspense fallback={<p className="empty">正在加载…</p>}><ConnectedApp/></Suspense>
+  return <LanguageProvider><Suspense fallback={<Loading/>}><ConnectedApp/></Suspense></LanguageProvider>
+}
+
+function Loading() {
+  const { t } = useI18n()
+  return <p className="empty">{t('loading')}</p>
 }
 
 function ConnectedApp() {
+  const { t } = useI18n()
   const { pathname } = useLocation()
   const id = useMatch('/tasks/:id')?.params.id
   const archive = useMatch('/history/:id')?.params.id
@@ -49,11 +56,11 @@ function ConnectedApp() {
       saveAccessToken(value)
       setLocked(false)
     }}>
-      <h1>RelayDock</h1>
-      <label htmlFor="access">请输入有效的访问令牌。</label>
+      <div className="row justify-between"><h1>RelayDock</h1><LanguageSelect compact/></div>
+      <label htmlFor="access">{t('enterToken')}</label>
       <input type="password" id="access" className="panel p-3" required pattern="[!-~]+" autoComplete="off"/>
-      <small>令牌会保存在此浏览器中，请使用可信设备。</small>
-      <button type="submit" className="primary">连接</button>
+      <small>{t('trustedDevice')}</small>
+      <button type="submit" className="primary">{t('connect')}</button>
     </form>
   </main>
   const task = feed?.overview.tasks.find(task => task.id === id)
@@ -63,20 +70,20 @@ function ConnectedApp() {
     const current = detail?.task ?? task
     if (current) return <Detail key={id} task={current} now={feed.overview.resources.ts} tasks={feed.overview.tasks}
       readOnly={!canControl(current, feed.overview.resources)} detail={detail} connection={connection}/>
-    return <p className="empty">{feed.missing === id ? '找不到任务。' : '正在加载任务…'} <Link to="/">返回总览</Link></p>
+    return <p className="empty">{feed.missing === id ? t('notFound') : t('loadingTask')} <Link to="/">{t('backToOverview')}</Link></p>
   }
   const title = pathname === '/' ? undefined : pageNames[pathname]
   return <Shell overview={feed?.overview} task={task} connection={connection}>
-      {title && <h1 className="page-title">{title}</h1>}
+      {title && <h1 className="page-title">{t(title)}</h1>}
       {feed ? <Routes>
         <Route path="/" element={<Overview overview={feed.overview}/>}/>
         <Route path="/inbox" element={<Inbox overview={feed.overview}/>}/>
         <Route path="/quotas" element={<Quotas overview={feed.overview}/>}/>
         <Route path="/logs" element={feed.globalLogs ?
-          <Logs logs={feed.globalLogs.logs} tasks={feed.overview.tasks}/> : <p className="empty">正在加载日志…</p>}/>
+          <Logs logs={feed.globalLogs.logs} tasks={feed.overview.tasks}/> : <p className="empty">{t('loadingLogs')}</p>}/>
         <Route path="/settings" element={<Settings resources={feed.overview.resources}/>}/>
         <Route path="/search" element={<Search/>}/>
-        <Route path="*" element={<Link to="/">返回总览</Link>}/>
-      </Routes> : <div className="empty">{connection === 'Offline' ? '服务已离线，正在重试…' : '正在连接服务…'}</div>}
+        <Route path="*" element={<Link to="/">{t('backToOverview')}</Link>}/>
+      </Routes> : <div className="empty">{connection === 'Offline' ? t('offlineRetry') : t('connectingService')}</div>}
   </Shell>
 }

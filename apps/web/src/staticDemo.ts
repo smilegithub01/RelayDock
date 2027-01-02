@@ -1,3 +1,4 @@
+import { RequestError } from './errors'
 import { availableActions, isRunningTask, isTerminalStatus, logLimit, providers, updateDetail } from '@relaydock/protocol'
 import type {
   ActionInput, AgentProvider, DispatchInput, ExecutorHealth, HandoffInput, HubSettings,
@@ -44,7 +45,7 @@ export function createStaticDemo() {
   }
   function detail(id: string) {
     const item = details.get(id)
-    if (!item) throw new Error('找不到任务')
+    if (!item) throw new RequestError('Task not found')
     return { ...item, cursor }
   }
   function connect(scope: string, publish: (feed: Feed) => void, batchMs: number) {
@@ -67,7 +68,7 @@ export function createStaticDemo() {
 
   async function dispatch(input: DispatchInput) {
     const target = registry.resolve(input.provider)
-    if (!target || !resources.enabled[input.provider]) throw new Error('执行器已停用')
+    if (!target || !resources.enabled[input.provider]) throw new RequestError('Provider is disabled')
     const taskId = 't_' + crypto.randomUUID()
     const text = withoutRoleTemplate(input.prompt, input.role ?? undefined)
     await target.dispatch({
@@ -107,7 +108,7 @@ export function createStaticDemo() {
       async act(id: string, { action, reviewTurn }: ActionInput) {
         const { task } = detail(id)
         if (!availableActions(task).includes(action) || (reviewTurn !== undefined && reviewTurn !== task.turn.index))
-          throw new Error('当前状态下无法执行此操作')
+          throw new RequestError('Action unavailable in this state')
         await adapter[action](id)
         return detail(id).task
       },
