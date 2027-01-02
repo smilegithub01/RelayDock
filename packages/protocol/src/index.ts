@@ -360,6 +360,34 @@ export interface HistoryDetail {
   workspaceMissing: boolean
 }
 
+export const searchFields = ['title', 'reply', 'filePath', 'executor', 'model', 'source', 'status'] as const
+export type SearchField = typeof searchFields[number]
+
+export interface SearchExcerpt {
+  field: SearchField
+  text: string
+  truncated: boolean
+}
+
+export interface TaskSearchResult {
+  id: string
+  title: string
+  executor: TaskCardState['executor']
+  status: TaskStatus
+  updatedAt: string
+  matchedFields: SearchField[]
+  excerpts: SearchExcerpt[]
+}
+
+export interface SearchResponse {
+  query: string
+  limit: number
+  total: number
+  searchedTasks: number
+  archivedIncluded: boolean
+  results: TaskSearchResult[]
+}
+
 export interface TaskDetail extends LogSnapshot {
   imported?: boolean
   importedTurnCount?: number

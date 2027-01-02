@@ -9,6 +9,7 @@ import { canControl } from './shared'
 import { Logs } from './Logs'
 import { Overview } from './Overview'
 import { Inbox } from './Inbox'
+import { Search } from './Search'
 
 const Quotas = lazy(() => import('./Workspace').then(module => ({ default: module.Quotas })))
 const Settings = lazy(() => import('./Workspace').then(module => ({ default: module.Settings })))
@@ -58,7 +59,7 @@ export function App() {
       readOnly={!canControl(current, feed.overview.resources)} detail={detail} connection={connection}/>
     return <p className="empty">{feed.missing === id ? 'Task not found.' : 'Loading task…'} <Link to="/">Back to overview</Link></p>
   }
-  const title = ({ '/quotas': 'Quotas', '/logs': 'Logs', '/settings': 'Settings', '/inbox': 'Needs you' } as Record<string,string>)[pathname]
+  const title = ({ '/quotas': 'Quotas', '/logs': 'Logs', '/settings': 'Settings', '/inbox': 'Needs you', '/search': 'Search' } as Record<string,string>)[pathname]
   return <Shell overview={feed?.overview} task={task} connection={connection}>
       {title && <h1 className="page-title">{title}</h1>}
       {feed ? <Suspense fallback={<p className="empty">Loading…</p>}><Routes>
@@ -68,6 +69,7 @@ export function App() {
         <Route path="/logs" element={feed.globalLogs ?
           <Logs logs={feed.globalLogs.logs} tasks={feed.overview.tasks}/> : <p className="empty">Loading logs…</p>}/>
         <Route path="/settings" element={<Settings resources={feed.overview.resources}/>}/>
+        <Route path="/search" element={<Search/>}/>
         <Route path="*" element={<Link to="/">Back to overview</Link>}/>
       </Routes></Suspense> : <div className="empty">{connection === 'Offline' ? 'Hub offline. Retrying…' : 'Connecting to hub…'}</div>}
   </Shell>

@@ -98,12 +98,12 @@ function TopBar({ task, overview, open }: { task?: TaskCardState; overview?: Ove
       {pathname === '/' && <small> / Active dispatch</small>}
     </div>
     <label className="search row gap-2">
-      <Search size={14}/><input type="search" placeholder="搜索任务与历史标题…" ref={search} aria-label="搜索任务与历史标题"
+      <Search size={14}/><input type="search" placeholder="搜索任务、回复与文件…" ref={search} aria-label="搜索任务、回复与文件"
         value={params.get('q') ?? ''} onChange={e => {
           const next = new URLSearchParams(params)
           if (e.target.value) next.set('q', e.target.value)
           else next.delete('q')
-          navigate('/?' + next, { replace: true })
+          navigate('/search?' + next, { replace: true })
         }}/><kbd>⌘K</kbd>
     </label>
     {overview && <span className="rate row gap-2"><i className="dot"/>{overview.resources.global.activeSlots}/{overview.resources.global.maxSlots}<span> active slots</span></span>}
