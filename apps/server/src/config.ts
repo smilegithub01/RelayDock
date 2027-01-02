@@ -1,15 +1,28 @@
 import { accessSync, constants, readFileSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { CliProvider } from '@relaydock/protocol'
 import { isModelId } from './modelId.js'
 import { redactor } from './redact.js'
+import { defaultTimeZone, usageDay } from './usage.js'
 
 // Explicit demo runs use only MockAdapter and in-memory storage, even in a configured checkout.
 export const demoEnv: NodeJS.ProcessEnv = { RELAYDOCK_PORT: '8790', RELAYDOCK_WEB_PORT: '5173' }
 
 export const defaultStuckThresholdMs = 12 * 60 * 1000
+
+export function dashboardConfig(env: NodeJS.ProcessEnv) {
+  const timeZone = env.RELAYDOCK_TIME_ZONE ?? defaultTimeZone
+  const hostLabel = env.RELAYDOCK_HOST_LABEL
+  const redact = redactor(env)
+  if (hostLabel !== undefined && (!hostLabel.trim() || /[\r\n\0]/.test(hostLabel) || redact(hostLabel) !== hostLabel))
+    throw new Error('hostLabel / RELAYDOCK_HOST_LABEL must be a public, non-empty single line.')
+  let day: Intl.DateTimeFormat
+  try { day = usageDay(timeZone) }
+  catch { throw new Error('timeZone / RELAYDOCK_TIME_ZONE must be a valid time zone, e.g. UTC.') }
+  return { timeZone, day, hostLabel: hostLabel?.trim(), hostname: redact(hostname()) }
+}
 
 export const commands = { claude: 'claude', codex: 'codex', antigravity: 'agy', opencode: 'opencode' } satisfies Record<CliProvider, string>
 const root = fileURLToPath(new URL('../../../', import.meta.url))
@@ -73,7 +86,16 @@ export function loadConfig(input: NodeJS.ProcessEnv = process.env, directory = r
       invalid(field, value, 'Use an absolute path without ~ or variables.')
     return value
   }
-  const config = object(filename, read(directory), ['workspaceRoot', 'dataDir', 'port', 'webPort', 'stuckThresholdMs', 'executors'])
+  const config = object(filename, read(directory), [
+    'workspaceRoot', 'dataDir', 'port', 'webPort', 'timeZone', 'hostLabel', 'stuckThresholdMs', 'executors'
+  ])
+  for (const [key, field] of [['RELAYDOCK_TIME_ZONE', 'timeZone'], ['RELAYDOCK_HOST_LABEL', 'hostLabel']] as const) {
+    const value = config[field]
+    if (value !== undefined && typeof value !== 'string') invalid(field, '[redacted]', 'Use a string.')
+    if (field === 'timeZone') set(key, value, defaultTimeZone)
+    else if (value !== undefined || input[key] !== undefined) set(key, value, '')
+  }
+  dashboardConfig(env)
   const threshold = config.stuckThresholdMs
   const thresholdFix = 'Use a positive integer number of milliseconds.'
   if (threshold !== undefined && (typeof threshold !== 'number' || !Number.isSafeInteger(threshold) || threshold < 1))
@@ -136,7 +158,11 @@ export function loadConfig(input: NodeJS.ProcessEnv = process.env, directory = r
   return { env, sources }
 }
 
-export function startupEnv() {
+export function startupEnv(demo = false): NodeJS.ProcessEnv {
+  if (demo) {
+    const { timeZone, hostLabel } = dashboardConfig(process.env)
+    return { ...demoEnv, RELAYDOCK_TIME_ZONE: timeZone, RELAYDOCK_HOST_LABEL: hostLabel }
+  }
   const { env, sources } = loadConfig()
   for (const name of Object.keys(commands)) {
     const key = 'RELAYDOCK_' + name.toUpperCase()

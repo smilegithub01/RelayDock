@@ -11,7 +11,7 @@ const states = {
 
 export function WorktreeSummary({ tree }: { tree: TaskWorktree }) {
   return <div className="worktree-summary" data-cleanup={tree.cleanup}>
-    <div className="row flex-wrap gap-1"><GitBranch size={14}/>Worktree · {states[tree.cleanup]}</div>
+    <div className="row flex-wrap gap-1"><GitBranch size={14}/>工作树 · {states[tree.cleanup]}</div>
     <code>{tree.branch}</code>
     <code>{tree.path}</code>
   </div>
@@ -36,8 +36,8 @@ export function WorktreePanel({ task, readOnly }: { task: TaskCardState; readOnl
       return input.action === 'check' ? '已重新检查' : '清理完成'
     })
   }
-  return <section ref={panel} className="evidence worktree-panel" aria-label="Worktree">
-    {demo && <small>Demo · 模拟工作树，不会操作文件</small>}
+  return <section ref={panel} className="evidence worktree-panel" aria-label="工作树">
+    {demo && <small>模拟工作树，不会操作文件</small>}
     <WorktreeSummary tree={tree}/>
     {tree.cleanup === 'dirty' && <p>请在上方路径处理未提交、未跟踪或被忽略的文件，再重新检查。</p>}
     {terminal && !demo && <p>

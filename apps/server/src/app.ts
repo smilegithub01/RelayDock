@@ -13,6 +13,7 @@ import { childEnvironment } from './cliWorkspace.js'
 import { FollowUpUnavailable } from './CliAdapter.js'
 import { applyRoleTemplate, withoutRoleTemplate } from './roleTemplates.js'
 import { createHub } from './hub.js'
+import { dashboardConfig } from './config.js'
 import { createModelCatalog } from './modelCatalog.js'
 import { isModelId } from './modelId.js'
 import { redactor } from './redact.js'
@@ -76,7 +77,7 @@ export function createApp(capacity?: number, env: NodeJS.ProcessEnv = process.en
   const app = new Hono()
   const visibility = new Visibility(env.RELAYDOCK_DATA_DIR)
   const store = new EventStore(capacity, visibility,
-    env.RELAYDOCK_STUCK_THRESHOLD_MS ? Number(env.RELAYDOCK_STUCK_THRESHOLD_MS) : undefined)
+    env.RELAYDOCK_STUCK_THRESHOLD_MS ? Number(env.RELAYDOCK_STUCK_THRESHOLD_MS) : undefined, dashboardConfig(env))
   const { registry, cliFor, cwdFor, configured, configure, tick, shutdown, track, flush, submit } = createHub(env, store)
 
   const token = env.RELAYDOCK_TOKEN

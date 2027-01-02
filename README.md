@@ -57,8 +57,8 @@ Run its printed command. Open `http://127.0.0.1:8787`.
 ## First task
 
 1. Enter your Docker token or copy the installer token from `~/.config/relaydock/.env` on a trusted device.
-2. In **Dispatch → 示例任务**, choose **只读检查** to inspect Git status or **新建文件** to create `hi.txt` if absent. Both work in a fresh Git workspace. You can edit the prompt before sending.
-3. Check the mode and provider, then press **Dispatch**. In **Demo · 演示数据**, MockAdapter simulates the conversation and diff. With a [real executor](#executors), the selected CLI receives the prompt and can run local commands.
+2. In **派发任务 → 示例任务**, choose **只读检查** to inspect Git status or **新建文件** to create `hi.txt` if absent. Both work in a fresh Git workspace. You can edit the prompt before sending.
+3. Check the mode and provider, then press **派发**. In **演示数据**, MockAdapter simulates the conversation and diff. With a [real executor](#executors), the selected CLI receives the prompt and can run local commands.
 
 The buttons keep your provider and model, set the task type and clear any role instructions. Clear a custom draft before choosing an example. A read-only prompt is a request to the agent. It does not restrict file permissions.
 
@@ -69,10 +69,10 @@ The buttons keep your provider and model, set the task type and clear any role i
 
 | When you want to… | In RelayDock |
 | --- | --- |
-| Run tasks side by side | Choose an executor and [model](#model-selection) in Dispatch. Each CLI task starts in its own Git workspace by default. Select [独立 Worktree](#linked-git-worktrees) to start from an existing repository. |
+| Run tasks side by side | Choose an executor and [model](#model-selection) in **派发任务**. Each CLI task starts in its own Git workspace by default. Select [独立工作树](#linked-git-worktrees) to start from an existing repository. |
 | Follow a long job | Watch replies and tool calls stream in. Queue a follow-up in the same session or [resume local history](#local-history). |
-| Review changes | Open the inbox for reviews, failures and stalls. Inspect a turn's patch or the cumulative diff and download individual patch files. |
-| Find past work | Press **Ctrl/⌘ + K** to [search](#global-task-search) titles, replies, paths and metadata. Restore archived tasks in Settings. |
+| Review changes | Open **待处理** for reviews, failures and stalls. Inspect a turn's patch or the cumulative diff and download individual patch files. |
+| Find past work | Press **Ctrl/⌘ + K** to [search](#global-task-search) titles, replies, paths and metadata. Restore archived tasks in **设置**. |
 | Check usage | Inspect concurrency, reported tokens and available host metrics. [Executor health](#executor-health) shows recent activity and suspected stalls. |
 
 ## Executors
@@ -85,7 +85,7 @@ All CLI switches default to **off**. Install Git and your chosen CLI, sign in as
 | Codex | `@codex` | `RELAYDOCK_CODEX=1` | Real CLI via `codex exec`. |
 | Antigravity | `@antigravity` | `RELAYDOCK_ANTIGRAVITY=1` | Real CLI via `agy`. |
 | OpenCode | `@opencode` | `RELAYDOCK_OPENCODE=1` | Real CLI via `opencode run`. |
-| Local Ollama | `@ollama` | None | Demo simulation only. |
+| Local Ollama | `@ollama` | None | **Mock-only** in demo mode. A real Ollama executor is **planned**. |
 
 When any switch is on, new tasks run only on enabled CLIs. Failures never switch to simulation. Neither installation path installs or signs in to a provider.
 
@@ -131,7 +131,7 @@ pnpm install --frozen-lockfile
 pnpm dev:demo
 ```
 
-Open `http://127.0.0.1:5173` and look for **Demo** in the header. This command ignores executor settings and tokens, keeps state in memory and uses API port 8790. Press **Ctrl+C** to stop both processes.
+Open `http://127.0.0.1:5173` and look for **演示** in the header. This command ignores executor settings and tokens, keeps state in memory and uses API port 8790. Press **Ctrl+C** to stop both processes.
 
 For configured development, set [server variables](#configuration) in your shell, run `pnpm run doctor` and resolve any failures. Run `pnpm dev` for hot reload at `http://localhost:5173` or `pnpm start` to build and preview at `http://127.0.0.1:4173`. Both proxy to the local API on port 8787 by default.
 
@@ -141,9 +141,9 @@ For configured development, set [server variables](#configuration) in your shell
 <details>
 <summary>Try a review in Demo mode</summary>
 
-1. Enter `@codex Add a cache option` in **Dispatch** and press **Enter**. The task opens in the conversation view.
-2. When **Needs review** appears, choose **查看变更** in the inbox or task detail to inspect the simulated change to `src/options.ts`. Task detail also shows **验收证据** with checks, net changes, tool calls and steps.
-3. Under **Steer agent**, send `Check the cache setting.` with **Follow up**. Watch **Turn 2** in the same conversation, then choose **接受** to approve in one click. To reject, choose **拒绝** and then **确认拒绝**. Rejection sets the task to `stopped` and leaves workspace changes in place.
+1. Enter `@codex Add a cache option` in **派发任务** and press **Enter**. The task opens in the conversation view.
+2. When **待审批** appears, choose **查看变更** in **待处理** or task detail to inspect the simulated change to `src/options.ts`. Task detail also shows **验收证据** with checks, net changes, tool calls and steps.
+3. Under **追加指令**, send `Check the cache setting.` with **追问**. Watch **第 2 轮** in the same conversation, then choose **接受** to approve in one click. To reject, choose **拒绝** and then **确认拒绝**. Rejection sets the task to `stopped` and leaves workspace changes in place.
 
 </details>
 
@@ -151,7 +151,7 @@ For configured development, set [server variables](#configuration) in your shell
 
 After installing dependencies, run `pnpm build:demo` from the repository root. The entire contents of `apps/web/demo/dist/` can be served from a static HTTPS site at the root or a subdirectory. To preview locally, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory apps/web/demo/dist` and open `http://127.0.0.1:8080/`.
 
-MockAdapter runs in the browser and supports dispatch, follow-ups, reviews, logs and Quotas. Hash routes work without rewrites. No API server, CLI or token is required. Refreshing resets simulated tasks. Use practice prompts because the browser can retain drafts.
+MockAdapter runs in the browser and supports dispatch, follow-ups, reviews, logs and the **用量** page. Hash routes work without rewrites. No API server, CLI or token is required. Refreshing resets simulated tasks. Use practice prompts because the browser can retain drafts.
 
 ## Release from a checkout
 
@@ -180,7 +180,7 @@ Use the [server configuration](#configuration) for `RELAYDOCK_PORT` (8787), `REL
 
 The [Adapter Hub](apps/server/src/hub.ts) selects its [execution mode](#executors) at startup. For real tasks, configure the CLI's own auth and keep `RELAYDOCK_TOKEN` out of Vite (no `VITE_*`).
 
-The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `dataDir`, `port`, `webPort`, `stuckThresholdMs`, and `executors`. Each executor (`claude`, `codex`, `antigravity`, `opencode`) accepts `enabled`, `bin` (absolute path), `defaultModel`, `models`, and `discoverModels`. Environment variables take priority over individual config fields. All fields are optional.
+The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `dataDir`, `port`, `webPort`, `timeZone`, `hostLabel`, `stuckThresholdMs`, and `executors`. Each executor (`claude`, `codex`, `antigravity`, `opencode`) accepts `enabled`, `bin` (absolute path), `defaultModel`, `models`, and `discoverModels`. Environment variables take priority over individual config fields. All fields are optional.
 
 <details>
 <summary>Environment variables</summary>
@@ -199,19 +199,23 @@ The optional `relaydock.config.json` in the repo root accepts `workspaceRoot`, `
 | `RELAYDOCK_WORKSPACE_ROOT` | `~/work/relaydock-workspaces` | Parent dir for isolated CLI workspaces. |
 | `RELAYDOCK_<CLI>_MAX` | `2` | Concurrent tasks per executor (`<CLI>` = `CLAUDE`/`CODEX`/`ANTIGRAVITY`/`OPENCODE`). |
 | `RELAYDOCK_<CLI>_TIMEOUT_MS` | `1800000` | Per-turn timeout ms. |
+| `RELAYDOCK_TIME_ZONE` | `Asia/Shanghai` | Time zone for **今日用量** on the overview. Use a name like `America/New_York` or `UTC`. |
+| `RELAYDOCK_HOST_LABEL` | Server hostname in real mode | Public label next to the host metrics. Use a non-sensitive alias to hide the hostname. |
 | `RELAYDOCK_STUCK_THRESHOLD_MS` | `720000` | Warn after 12 minutes without a task event. Accepts positive integer milliseconds. |
 | `RELAYDOCK_<CLI>_BIN` | CLI command on PATH | Absolute path to the executable. |
 | `RELAYDOCK_<CLI>_MODEL` | CLI default | Default model for new tasks. |
 | `RELAYDOCK_<CLI>_MODELS` | Unset | Comma-separated model IDs without spaces. |
 | `RELAYDOCK_<CLI>_DISCOVER_MODELS` | On unless a list is supplied | Set to `1` to try a supported CLI first or `0` to skip discovery. Claude Code uses configured options only. |
 
-In **Settings** you can pause a provider or change the shared concurrency limit (resets on restart). In real mode, daily usage counts CLI-reported tokens by each turn's start date in `Asia/Shanghai` (archived included; simulated/pre-import excluded).
+Restart the server after changing `timeZone` or `hostLabel` in `relaydock.config.json` or their environment overrides. For example, `{"timeZone":"UTC","hostLabel":"build-node"}` changes the overview labels and the midnight cutoff. Demo mode marks host metrics as simulated and omits the system hostname. `pnpm dev:demo` accepts the two environment overrides only. The static demo uses defaults.
+
+In **设置** you can pause an executor or change the shared concurrency limit until restart. In real mode, **今日用量** counts CLI-reported tokens by each turn's start date in the configured zone, including archived tasks and excluding simulated and pre-import turns. The **用量** trend groups visible tasks by creation date in the browser's local time.
 
 </details>
 
 ### Claude Code
 
-Install `claude` and sign in as the server user. Set `RELAYDOCK_CLAUDE=1` or enable `executors.claude` in the config. Use `RELAYDOCK_CLAUDE_BIN` if the command is outside PATH. Run `pnpm run doctor` to check the executable. Select **Claude Code CLI** or type `@claude` in Dispatch. API clients can use `claude` for either `provider` or `fallbackProvider`.
+Install `claude` and sign in as the server user. Set `RELAYDOCK_CLAUDE=1` or enable `executors.claude` in the config. Use `RELAYDOCK_CLAUDE_BIN` if the command is outside PATH. Run `pnpm run doctor` to check the executable. Select **Claude Code CLI** or type `@claude` in **派发任务**. API clients can use `claude` for either `provider` or `fallbackProvider`.
 
 RelayDock sends the prompt over stdin to `claude --print --verbose --output-format stream-json` and keeps Claude's permission checks in place. Configure allowed tools for noninteractive use in Claude Code. Follow-ups pass `--resume` with the private session ID saved for that task. Local history import covers only the [listed sources](#local-history). Old `claude_code` Demo tasks remain simulated.
 
@@ -219,13 +223,13 @@ For the model picker, set `RELAYDOCK_CLAUDE_MODELS` to a comma-separated list of
 
 ### Model selection
 
-In **Dispatch**, choose an executor and then a model. A prompt prefix such as `@codex` also switches the picker. The browser remembers the last selection per executor in local storage. Choose the first option to clear it and use the executor default. The picker shows the configured default or **默认（未指定）**. A saved choice that's no longer in the list falls back to this option.
+In **派发任务**, choose an executor and then a model. A prompt prefix such as `@codex` also switches the picker. The browser remembers the last selection per executor in local storage. Choose the first option to clear it and use the executor default. The picker shows the configured default or **默认（未指定）**. A saved choice that's no longer in the list falls back to this option.
 
 Set a default for new tasks with `RELAYDOCK_CLAUDE_MODEL`, `RELAYDOCK_OPENCODE_MODEL`, `RELAYDOCK_CODEX_MODEL`, or `RELAYDOCK_ANTIGRAVITY_MODEL`. The task's `model` keeps the explicit ID, the configured default or, when both are absent, the first model ID the CLI reports. Follow-ups keep that choice and session across restarts.
 
-Cards, details and Quotas prefer `actualModel`, the latest valid model ID reported by the CLI. This can differ from a selected alias. The UI falls back to `model` and then **默认（未指定）**. Reports and briefs omit `actualModel` when the CLI supplies no ID. A missing `model` remains `null` in those responses.
+Cards, details and the **用量** page prefer `actualModel`, the latest valid model ID reported by the CLI. This can differ from a selected alias. The UI falls back to `model` and then **默认（未指定）**. Reports and briefs omit `actualModel` when the CLI supplies no ID. A missing `model` remains `null` in those responses.
 
-**Quotas** shows the share of input tokens for the selected executor and time window. It divides total input by total input plus output, using only tasks with both counters. A zero denominator shows **暂不可用**. Claude's turn result reports fresh input, cache writes and cache reads separately. RelayDock adds these once. A high share can signal repeated context reads. Review the prompts before drawing conclusions about costs. Real mode does not estimate charges. In Demo, quota bars include simulated prior activity and session costs cover visible simulated tasks only.
+The **用量** page shows the share of input tokens for the selected executor and time window. It divides total input by total input plus output, using only tasks with both counters. A zero denominator shows **暂不可用**. Claude's turn result reports fresh input, cache writes and cache reads separately. RelayDock adds these once. A high share can signal repeated context reads. Review the prompts before drawing conclusions about costs. Real mode does not estimate charges. In Demo, quota bars include simulated prior activity and session costs cover visible simulated tasks only.
 
 RelayDock queries enabled CLIs on demand with `opencode models --standalone`, `codex debug models`, or `agy models`. Each lookup has a five-second timeout and a five-minute cache. Overview loading is independent. The [doctor](#first-run-doctor) reports only configured defaults and model counts. The picker shows live discovery results.
 
@@ -307,7 +311,7 @@ In a Git working tree, `GET /api/tasks/:id` returns `diffs` with file paths rela
 
 ### Linked Git worktrees
 
-Turn on **独立 Worktree** in Dispatch and enter the repository’s absolute path on the server. The equivalent request to `POST /api/tasks/dispatch` is
+Turn on **独立工作树** in **派发任务** and enter the repository’s absolute path on the server. The equivalent request to `POST /api/tasks/dispatch` is
 
 ```json
 {
@@ -483,9 +487,9 @@ RelayDock includes an installable PWA shell and a needs-you inbox at `/inbox`. T
 
 Web Push is opt-in per browser. Use a trusted HTTPS origin (or localhost for development), set `RELAYDOCK_TOKEN` and sign in. The unauthenticated `dev:demo` mode cannot subscribe. On iOS or iPadOS 16.4 or later, first choose **Share → Add to Home Screen** in Safari and open RelayDock from that icon.
 
-1. In **Settings → 手机审批推送**, choose **开启推送** and allow notifications. If blocked, allow notifications for this site or installed app in browser or system settings and reload.
+1. In **设置 → 手机审批推送**, choose **开启推送** and allow notifications. If blocked, allow notifications for this site or installed app in browser or system settings and reload.
 2. Choose **测试推送**. Success means the push service accepted the request. Check the device for actual delivery. Choose **关闭推送** to unsubscribe that browser.
-3. Tap a notification to open the task. Where supported, **Approve** and **Deny** open the corresponding confirmation in the authenticated task view. Check the current turn and choose **确认接受** or **确认拒绝**. Declining stops the task and preserves workspace changes. A link, dismissal, timeout or delivery failure never approves anything. The inbox at `/inbox` remains available without notifications.
+3. Tap a notification to open the task. Where supported, **接受** and **拒绝** open the corresponding confirmation in the authenticated task view. Check the current turn and choose **确认接受** or **确认拒绝**. Declining stops the task and preserves workspace changes. A link, dismissal, timeout or delivery failure never approves anything. The inbox at `/inbox` remains available without notifications.
 
 The hub sends one alert per task, turn and reason for pending review, failure or suspected stall. A Codex handoff reminder fires once when the task reaches the threshold. The inbox priority applies when reasons coincide. Archive changes, restored pending reviews, logs and metrics do not trigger repeated alerts. Only the task ID and a fixed message key enter the encrypted payload. Demo alerts are labeled. Test messages carry only the test key. Delivery is best effort with a five-minute push service TTL.
 

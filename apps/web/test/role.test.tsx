@@ -38,15 +38,15 @@ test('the dispatch form role selection and task cards expose the role', async t 
   await act(() => root.render(<MemoryRouter>
     <Shell overview={overview} connection="Live"><Overview overview={overview}/></Shell>
   </MemoryRouter>))
-  const roleSelect = container.querySelector('select[aria-label="Dispatch role"]')
+  const roleSelect = container.querySelector('select[aria-label="任务角色"]')
   assert.ok(roleSelect)
   const optionValues = Array.from(roleSelect.querySelectorAll('option')).map(option => option.getAttribute('value'))
   assert.deepEqual(optionValues, ['', ...roles])
   const optionLabels = Array.from(roleSelect.querySelectorAll('option')).map(option => option.textContent)
-  assert.deepEqual(optionLabels, ['无角色', 'Research', 'Formalizer', 'Executor', 'Perf', 'Lander'])
+  assert.deepEqual(optionLabels, ['无角色', '调研', '需求整理', '执行', '性能优化', '验收'])
   const card = container.querySelector(`a[href="/tasks/${task.id}"]`)!.closest('article')!
-  assert.match(card.textContent!, /角色 · research/)
+  assert.match(card.textContent!, /角色 · 调研/)
   const detail = store.detail(task.id)!
   await act(() => root.render(<MemoryRouter><Detail now={overview.resources.ts} task={task} detail={detail}/></MemoryRouter>))
-  assert.match(container.textContent!, /角色 · research/)
+  assert.match(container.textContent!, /角色 · 调研/)
 })

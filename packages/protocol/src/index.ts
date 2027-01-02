@@ -241,6 +241,10 @@ export interface HostUsage {
 export interface ResourceSnapshot {
   visibilityRevision?: string
   host?: HostUsage
+  /** Public display name. Demo snapshots omit the server's hostname. */
+  hostLabel?: string
+  /** Time zone used for the per-turn day boundary in today. */
+  timeZone: string
   today: NonNullable<TaskTurn['usage']>
   mode: 'real' | 'demo'
   ts: string

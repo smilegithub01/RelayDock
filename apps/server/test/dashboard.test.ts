@@ -46,3 +46,27 @@ test('demo day starts at Shanghai midnight and excludes saved CLI counters', () 
   assert.deepEqual(todayUsage(details, start), { input_tokens: 9 })
   assert.deepEqual(todayUsage(details, '2027-01-01T16:00:00Z', 'demo'), { input_tokens: 0, output_tokens: 0 })
 })
+
+test('configured day boundaries apply to overview and subsequent metrics snapshots in both modes', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T15:59:59Z') })
+  const demo = createApp(undefined, { RELAYDOCK_TIME_ZONE: 'UTC', RELAYDOCK_HOST_LABEL: '演示节点' })
+  const real = createApp(undefined, { RELAYDOCK_CODEX: '1', RELAYDOCK_TIME_ZONE: 'UTC', RELAYDOCK_HOST_LABEL: '构建机' })
+  const sample = demo.store.detail('t_106')!
+  real.store.restore({ ...sample, task: { ...sample.task, executor: 'codex', provider: 'codex' } })
+  t.mock.timers.tick(1000) // Midnight in the default zone, still the same day in UTC.
+  for (const [hub, label] of [[demo, '演示节点'], [real, '构建机']] as const) {
+    const since = hub.store.cursor
+    hub.tick()
+    const { resources } = await (await hub.app.request('/api/overview')).json()
+    assert.equal(resources.timeZone, 'UTC')
+    assert.equal(resources.hostLabel, label)
+    assert.ok(resources.today.input_tokens > 0)
+    const snapshot = hub.store.eventsSince(since).events.find(event => event.type === 'metrics.snapshot')
+    assert.deepEqual(snapshot?.payload, resources)
+  }
+  t.mock.timers.tick(8 * 3600 * 1000)
+  real.tick()
+  demo.tick()
+  assert.deepEqual(real.store.overview().resources.today, {})
+  assert.deepEqual(demo.store.overview().resources.today, { input_tokens: 0, output_tokens: 0 })
+})

@@ -11,6 +11,8 @@ test('static demo batches live MockAdapter updates, keeps state across routes an
   const close = demo.connect('tasks/t_105', feed => frames.push(feed), batchMs)
   const first = frames[0]!
   assert.equal(first.overview.resources.mode, 'demo')
+  assert.equal(first.overview.resources.timeZone, 'Asia/Shanghai')
+  assert.equal(first.overview.resources.hostLabel, undefined)
   assert.deepEqual(Object.keys(first.overview.resources.providerQuotas), [...providers])
   assert.equal(first.detail?.task.status, 'streaming')
   t.mock.timers.tick(1000)
@@ -34,5 +36,5 @@ test('static demo batches live MockAdapter updates, keeps state across routes an
   await demo.commands.steer(task.id, { instruction: 'Check types' })
   assert.equal((await demo.api.detail(task.id)).task.pending.length, 1)
   assert.equal((await demo.api.report(task.id)).usage, null)
-  await assert.rejects(createStaticDemo().api.detail(task.id), /Task not found/)
+  await assert.rejects(createStaticDemo().api.detail(task.id), /找不到任务/)
 })

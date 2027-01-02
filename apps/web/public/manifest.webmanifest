@@ -1,7 +1,8 @@
 {
   "name": "RelayDock",
   "short_name": "RelayDock",
-  "description": "RelayDock multi-agent workspace",
+  "lang": "zh-CN",
+  "description": "RelayDock 多智能体工作区",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

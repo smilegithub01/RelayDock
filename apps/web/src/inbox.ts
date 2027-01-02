@@ -22,7 +22,7 @@ export function inboxCount(tasks: TaskCardState[]) {
 export const inboxKindLabels: Record<InboxKind, string> = {
   needs_review: '待审批',
   failed: '失败',
-  suspected_stuck: '卡住',
+  suspected_stuck: '疑似卡住',
   handoff: '交接建议',
 }
 

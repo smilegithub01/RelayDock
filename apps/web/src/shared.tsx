@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Box, ChevronDown } from 'lucide-react'
 import type { ReactNode, CSSProperties } from 'react'
-import type { AgentProvider, ResourceSnapshot, TaskCardState, TaskStatus, TaskType, TaskRole, TokenMetrics } from '@relaydock/protocol'
+import type { AgentProvider, ResourceSnapshot, TaskCardState, TaskStatus, TaskType, TaskRole, TaskAction, TokenMetrics } from '@relaydock/protocol'
 import { attentionReason, providers, resolveBotState } from '@relaydock/protocol'
 
 export const providerNames: Record<AgentProvider, string> = {
@@ -17,21 +17,25 @@ export function canControl(task: TaskCardState, resources: ResourceSnapshot) {
 }
 
 export const typeNames: Record<TaskType, string> = {
-  coding: 'Coding', streaming_doc: 'Documentation', building: 'Build',
-  review: 'Review', audit: 'Audit', general: 'General'
+  coding: '编程', streaming_doc: '文档', building: '构建',
+  review: '代码审查', audit: '审计', general: '通用'
 }
 export const statusNames: Record<TaskStatus, string> = {
-  queued: 'Queued', completed: 'Completed', running: 'Running', streaming: 'Streaming',
-  building: 'Building', needs_review: 'Needs review', failed: 'Failed', stopped: 'Stopped'
+  queued: '排队中', completed: '已完成', running: '运行中', streaming: '输出中',
+  building: '构建中', needs_review: '待审批', failed: '失败', stopped: '已停止'
 }
 export const roleNames: Record<TaskRole, string> = {
-  research: 'Research', formalizer: 'Formalizer', executor: 'Executor', perf: 'Perf', lander: 'Lander'
+  research: '调研', formalizer: '需求整理', executor: '执行', perf: '性能优化', lander: '验收'
 }
 
-export const time = (date: string) => new Date(date).toLocaleTimeString('en-GB')
+export const actionNames: Record<TaskAction, string> = {
+  pause: '暂停', resume: '继续', stop: '停止', approve: '接受', reject: '拒绝'
+}
+
+export const time = (date: string) => new Date(date).toLocaleTimeString('zh-CN', { hour12: false })
 export const botKey = (task: TaskCardState) => resolveBotState(task.taskType, task.status)
-export const taskLabel = (task: TaskCardState) => task.paused ? 'Paused' :
-  task.queuePosition ? 'Queued · #' + task.queuePosition : statusNames[task.status]
+export const taskLabel = (task: TaskCardState) => task.paused ? '已暂停' :
+  task.queuePosition ? '排队中 · #' + task.queuePosition : statusNames[task.status]
 
 export function DemoQuota({ used, limit }: { used: number; limit: number }) {
   const percent = 100 * used / limit
@@ -46,9 +50,9 @@ export function DemoQuota({ used, limit }: { used: number; limit: number }) {
 
 export function MetricSummary({ metrics }: { metrics: TokenMetrics }) {
   return <>
-    {metrics.tok_per_sec !== undefined && <span title="Average output rate for the latest turn">{metrics.tok_per_sec} tok/s</span>}
-    {metrics.input_tokens !== undefined && <span>{metrics.input_tokens.toLocaleString()} in</span>}
-    {metrics.output_tokens !== undefined && <span>{metrics.output_tokens.toLocaleString()} out</span>}
+    {metrics.tok_per_sec !== undefined && <span title="最近一轮的平均输出速率">{metrics.tok_per_sec} Token/s</span>}
+    {metrics.input_tokens !== undefined && <span>输入 {metrics.input_tokens.toLocaleString()}</span>}
+    {metrics.output_tokens !== undefined && <span>输出 {metrics.output_tokens.toLocaleString()}</span>}
   </>
 }
 
@@ -85,7 +89,7 @@ export function warnAboutTurns(task: TaskCardState) {
 
 export function ObservedTurns({ task }: { task: TaskCardState }) {
   const warning = warnAboutTurns(task)
-  const explanation = task.executor === 'mock' ? 'Demo · 模拟启动轮数' : 'RelayDock 实测启动轮数，不含导入历史和排队中的追问'
+  const explanation = task.executor === 'mock' ? '模拟启动轮数' : 'RelayDock 实测启动轮数，不含导入历史和排队中的追问'
   return <small className="turn-count" data-warning={warning || undefined}
     title={warning ? explanation + '。已达 65 轮提醒水位，建议检查上下文。' : explanation}>
     {warning && '⚠ '}{task.executor === 'mock' ? '模拟' : '实测'} {task.observedTurns} 轮
@@ -122,7 +126,7 @@ export function useCommand() {
     setBusy(true)
     setMessage('')
     try { setMessage(await operation()) }
-    catch (error) { setMessage(error instanceof Error ? error.message : 'Command failed') }
+    catch (error) { setMessage(error instanceof Error ? error.message : '操作失败') }
     finally { setBusy(false) }
   }
   return { busy, message, run }
@@ -142,12 +146,12 @@ export function elapsed(task: TaskCardState, now: string) {
 export function StepProgress({ task }: { task: TaskCardState }) {
   // The CLI discovers steps as it runs and cannot predict a total.
   if (task.executor !== 'mock') return task.stepCurrent > 0 && <div className="step">
-    Step {task.stepCurrent}{task.stepLabel && ' · ' + task.stepLabel}
+    步骤 {task.stepCurrent}{task.stepLabel && ' · ' + task.stepLabel}
   </div>
   const percent = Math.round(100 * task.stepCurrent / task.stepTotal)
   return <div className="step">
     <div className="row justify-between gap-2">
-      <span>Step {task.stepCurrent}/{task.stepTotal}{task.stepLabel && ' · ' + task.stepLabel}</span>
+      <span>步骤 {task.stepCurrent}/{task.stepTotal}{task.stepLabel && ' · ' + task.stepLabel}</span>
       <b>{percent}%</b>
     </div>
     <Progress percent={percent}/>

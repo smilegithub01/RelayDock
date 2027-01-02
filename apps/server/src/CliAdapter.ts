@@ -255,21 +255,21 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
         signal.throwIfAborted()
       }
       if (!job.initialized) {
-        this.step(job, 'active', 'Initialize workspace')
+        this.step(job, 'active', '初始化工作区')
         await job.workspace.init(signal)
         signal.throwIfAborted()
         job.initialized = true
         this.step(job, 'done')
       } else if (job.workspace.external && card.turn.index === 1) {
         // Imported sessions start with a follow-up and retain their read-only history semantics.
-        this.step(job, 'active', 'Capture workspace baseline')
+        this.step(job, 'active', '记录工作区初始状态')
         await job.workspace.captureBaseline(signal)
         signal.throwIfAborted()
         this.step(job, 'done')
       }
       if (card.paused) await new Promise<void>(resolve => { job.wake = resolve })
       signal.throwIfAborted()
-      this.step(job, 'active', (job.session ? 'Resume ' : 'Run ') + this.driver.name)
+      this.step(job, 'active', (job.session ? '继续运行 ' : '运行 ') + this.driver.name)
       this.state(job)
       const started = Date.now()
       // The saved task owns this choice, even if the server's default changed.
@@ -300,7 +300,7 @@ export class CliAdapter extends AdapterEvents implements AgentAdapter {
       signal.throwIfAborted()
       this.step(job, 'done')
       if (card.taskType === 'review' && !card.pending.length) {
-        this.step(job, 'active', 'Operator review')
+        this.step(job, 'active', '等待审批')
         this.state(job, 'needs_review')
       } else {
         this.finish(job, 'completed')

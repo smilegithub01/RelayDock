@@ -1,6 +1,6 @@
 /* global self, caches, URL, fetch, Response */
 
-const CACHE_VERSION = 'v2'
+const CACHE_VERSION = 'v3'
 const STATIC_CACHE = `relaydock-static-${CACHE_VERSION}`
 const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/relaydock-icon.svg', '/relaydock-icon-192.png', '/relaydock-icon-512.png']
 
@@ -88,14 +88,14 @@ self.addEventListener('push', event => {
   const kind = demo ? payload.kind.slice(5) : payload.kind
   const id = kind === 'test' ? undefined : taskId(payload.taskId)
   if (!Object.hasOwn(messages, kind) || (!id && kind !== 'test')) return
-  const title = demo ? 'RelayDock · Demo' : 'RelayDock'
+  const title = demo ? 'RelayDock · 演示' : 'RelayDock'
   const options = {
     icon: '/relaydock-icon-192.png', body: messages[kind],
     tag: `relaydock-${kind}-${id ?? 'test'}`, data: { taskId: id, kind }
   }
   const show = () => self.registration.showNotification(title, options)
   if (kind === 'needs_review' && self.Notification?.maxActions !== 0) {
-    const actions = [{ action: 'approve', title: 'Approve' }, { action: 'deny', title: 'Deny' }]
+    const actions = [{ action: 'approve', title: '接受' }, { action: 'deny', title: '拒绝' }]
     event.waitUntil(self.registration.showNotification(title, { ...options, actions }).catch(show))
   } else event.waitUntil(show())
 })

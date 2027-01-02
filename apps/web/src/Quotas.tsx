@@ -11,11 +11,11 @@ import {
   type QuotaMetric, type QuotaTask, type QuotaWindow, unreportedTaskCount
 } from './quotas'
 
-const inputLabel = '输入 tokens（含重复缓存上下文，≠ 实际计费量）'
-const outputLabel = '输出 tokens（生成量，更能反映实际产出）'
-const trendLabel = '按任务创建时间所在本地日期汇总，跨天长任务整体归入创建日；仅涵盖当前可查任务，不含已清理归档差额'
+const inputLabel = '输入 Token（含重复缓存上下文，≠ 实际计费量）'
+const outputLabel = '输出 Token（生成量，更能反映实际产出）'
+const trendLabel = '按任务创建时的浏览器本地日期汇总，跨天长任务整体归入创建日；仅涵盖当前可查任务，不含已清理归档差额'
 const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 })
-const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 })
+const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 })
 
 function formatTokens(value: number) {
   return value >= 100_000 ? compact.format(value) : value.toLocaleString()
@@ -78,7 +78,7 @@ function ExecutorCard({ executor, overview, health, window, tasks }: {
       <div className="quota-card-foot"><span>近{window}天 · {windowTasks.length} 个会话</span><span>出 {formatTokens(output)} · 入 {formatTokens(input)}</span></div>
     </> : <>
       <div className="quota-card-value">
-        {quota?.reported ? <><strong title={quota.usedTokens.toLocaleString()}>{formatTokens(quota.usedTokens)}</strong><small>tokens</small><span className="quota-reported-compat">{quota.usedTokens.toLocaleString()} tokens reported</span></> : <strong className="unreported">未上报</strong>}
+        {quota?.reported ? <><strong title={quota.usedTokens.toLocaleString()}>{formatTokens(quota.usedTokens)}</strong><small>Token</small><span className="quota-reported-compat">{quota.usedTokens.toLocaleString()} 个 Token 已上报</span></> : <strong className="unreported">未上报</strong>}
       </div>
       <div className="quota-card-foot">
         <span>累计已上报（含归档）</span>
@@ -203,7 +203,7 @@ function TopTasks({ tasks, now, executor, window, metric }: { tasks: QuotaTask[]
   const allFiltered = tasksInWindow(tasks, window, now, executor, true)
   const missing = unreportedTaskCount(tasks, window, now, executor)
   return <Panel className="quota-top">
-    <div className="quota-section-head"><div><h2>高消耗任务 Top 10</h2><small>默认隐藏任务标题；点选条目进入任务详情查看内容</small></div></div>
+    <div className="quota-section-head"><div><h2>高消耗任务前 10 名</h2><small>默认隐藏任务标题；点选条目进入任务详情查看内容</small></div></div>
     {!visible.length ? <p className="quota-no-data">当前筛选暂无带用量的任务</p> : <div className="quota-task-list">{visible.map(task => {
       const total = tokenTotal(task)
       const input = task.metrics.input_tokens
@@ -214,14 +214,14 @@ function TopTasks({ tasks, now, executor, window, metric }: { tasks: QuotaTask[]
       </Link>
     })}</div>}
     {missing > 0 && <p className="quota-missing-note">已隐藏当前筛选内 {missing} 条未上报用量的任务</p>}
-    {ranked.length > 10 && !expanded && <button className="quota-expand" onClick={() => setExpanded(true)}>展开再看 20 条（Top 30）</button>}
+    {ranked.length > 10 && !expanded && <button className="quota-expand" onClick={() => setExpanded(true)}>展开查看前 30 名</button>}
     {expanded && allFiltered.length > 30 && <p className="quota-missing-note">完整任务列表请前往任务页</p>}
   </Panel>
 }
 
 function ExecutorCards({ overview, health, window, tasks }: { overview: Overview; health: ExecutorHealth[]; window: QuotaWindow; tasks: QuotaTask[] }) {
   const configured = quotaExecutors.filter(executor => overview.resources.providerQuotas[executor] || health.some(row => row.provider === executor))
-  if (!configured.length) return <Panel className="quota-executors-empty"><p>暂无执行器配置 · No CLI usage available.</p></Panel>
+  if (!configured.length) return <Panel className="quota-executors-empty"><p>暂无执行器配置</p></Panel>
   return <div className="quota-executor-grid quota-grid">{configured.map(executor => <ExecutorCard key={executor} executor={executor} overview={overview} health={health.find(row => row.provider === executor)} window={window} tasks={tasks}/>)}</div>
 }
 
@@ -247,8 +247,8 @@ export function Quotas({ overview }: { overview: Overview }) {
   }, [healthKey, demo])
   return <div className={demo ? 'quotas-page demo-quotas' : 'quotas-page'}>
     <header className="quota-header">
-      <div><p className="eyebrow">RELAYDOCK / {demo ? 'DEMO' : 'OBSERVABILITY'}</p>
-        {demo ? <><h1>模拟配额与负载</h1><p>Demo · 配额条含模拟历史用量 (tokens)，下方分析仅含当前可见的模拟会话。所有数值均为演示数据。</p></> :
+      <div><p className="eyebrow">RELAYDOCK / {demo ? '演示' : '用量监控'}</p>
+        {demo ? <><h1>模拟配额与负载</h1><p>配额条含模拟历史用量（Token），下方分析仅含当前可见的模拟会话。所有数值均为演示数据。</p></> :
           <><h1>已上报用量与负载</h1><p>仅统计本地已上报用量，不含上游剩余额度、重置时间或费用</p></>}
       </div>
       <span className="quota-updated"><Clock3 size={14}/> 数据快照 · {timeLabel(overview.resources.ts)}</span>
@@ -261,7 +261,7 @@ export function Quotas({ overview }: { overview: Overview }) {
         <strong aria-live="polite">输入占比 {share ? percent.format(share.ratio) : '暂不可用'}</strong>
         {demo ? <small>模拟会话 · 输入 ÷（输入 + 输出）</small> : <>
           <small>输入 ÷（输入 + 输出） · 仅计两项均已上报的任务</small>
-          <p>输入含重复上下文重读，占比高说明泄漏在重读。请结合任务内容核对，此占比不代表费用。</p>
+          <p>输入含重复读取的上下文，这可能会提高输入占比。请结合任务内容核对，此占比不代表费用。</p>
         </>}
       </div>
     </Panel>
@@ -269,7 +269,7 @@ export function Quotas({ overview }: { overview: Overview }) {
     <TopTasks tasks={tasks} now={overview.resources.ts} executor={effectiveExecutor} window={window} metric={metric}/>
     {!demo && <details className="quota-footnote panel"><summary>口径与数据缺失说明 ›</summary><div>
       <p>上游额度与费用：各执行器上游未提供配额上限、剩余量、重置时间及单价接口，本页不做估算或模拟进度条。</p>
-      <p>重复上下文说明：reported input 包含多轮对话中重复送入的缓存上下文，数值通常远高于实际计费量。</p>
+      <p>上报的输入量包含多轮对话中重复送入的缓存上下文，数值通常远高于实际计费量。</p>
       <p>{inputLabel}</p>
       <p>{outputLabel}</p>
       <p>总量与明细差异：执行器卡片「累计已上报」包含归档任务；下方趋势、构成与排行仅统计当前接口可查的任务记录。</p>

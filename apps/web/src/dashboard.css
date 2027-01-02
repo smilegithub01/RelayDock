@@ -72,8 +72,8 @@
 .health-list small { margin-left: auto; font-size: 11px; }
 .health-list button[aria-pressed=true] { background: #212128; border-color: var(--line); }
 .health-list .dot { color: var(--green); width: 8px; height: 8px; }
-.health-list [data-health="Suspected stall"] :is(.dot, small) { color: var(--amber); }
-.health-list [data-health="Disabled"] .dot { color: var(--quiet); }
+.health-list [data-health="stalled"] :is(.dot, small) { color: var(--amber); }
+.health-list [data-health="disabled"] .dot { color: var(--quiet); }
 .health time { white-space: nowrap; }
 
 .list-item, .item-actions { position: relative; }
@@ -100,7 +100,7 @@
 .dispatch-examples button { padding: 5px 10px; font-size: 12px; }
 .dispatch-examples small:last-child { margin-left: auto; color: var(--accent); }
 .dispatch-options { grid-column: 1 / -1; }
-.dispatch-options .select:has([aria-label="Dispatch model"]) { width: clamp(180px, 23vw, 300px); }
+.dispatch-options .select:nth-child(4) { width: clamp(180px, 23vw, 300px); }
 .dispatch-options select { text-overflow: ellipsis; }
 
 .install-prompt { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 11px 13px; border-color: #3b344b; }
@@ -181,7 +181,7 @@
   .dispatch-options { display: contents; }
   .dispatch-options .select { min-width: 0; font-size: 13px; }
   .dispatch-options .select:nth-child(2) { grid-column: 2 / -1; }
-  .dispatch-options .select:has([aria-label="Dispatch model"]) { grid-column: 2 / -1; width: 100%; }
+  .dispatch-options .select:nth-child(4) { grid-column: 2 / -1; width: 100%; }
   .dispatch select { padding-inline: 8px 23px; height: 42px; }
   .dispatch .primary { grid-area: 2 / 3; width: auto; padding: 7px 12px; min-height: 44px; }
   .dispatch kbd, .dispatch button svg { display: none; }

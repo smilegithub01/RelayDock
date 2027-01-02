@@ -10,7 +10,7 @@ export default function Chart({ history }: { history: TaskDetail['history'] }) {
       <YAxis tick={{ fontSize: 11 }} stroke="var(--muted)" axisLine={false} tickLine={false}/>
       <Tooltip labelFormatter={label => time(String(label))}
         contentStyle={{ background: 'var(--canvas)', border: '1px solid var(--line)', borderRadius: 7 }}/>
-      <Line dataKey="tok_per_sec" name="Tokens/s" isAnimationActive={false} stroke="var(--green)" strokeWidth={2}
+      <Line dataKey="tok_per_sec" name="Token/s" isAnimationActive={false} stroke="var(--green)" strokeWidth={2}
         dot={history.length === 1} activeDot={{ r: 3 }}/>
     </LineChart>
   </ResponsiveContainer>
